@@ -43,6 +43,7 @@ pnpm dev                              # http://localhost:3000
 | `GEMINI_MODEL_REASONING`   | Claim verification (Step 5) | Optional. Default `gemini-3.8-flash`; matches claims to evidence.                    |
 | `NEWS_RESEARCH_MAX_VERIFY` | Claim verification (Step 5) | Optional. Stories verified per run, 1–20 (default 12).                               |
 | `TAVILY_API_KEY`           | Research discovery          | Tavily Search API. Needed for Reuters/NSE/BSE and sitemap fallback. Spends credits.  |
+| `TEST_DATABASE_URL`        | Tests only                  | The QA database; its name must end in `_qa`. Tests never read `DATABASE_URL`.        |
 
 All variables are server-only. Validate new ones with Zod on the server and add a placeholder to
 `.env.example`.
@@ -65,6 +66,14 @@ All variables are server-only. Validate new ones with Zod on the server and add 
 
 - Unit tests go in `tests/unit/` (or next to code as `*.test.ts`), run in jsdom with
   Testing Library matchers available.
+- **Database tests use only the QA database.** Set `TEST_DATABASE_URL` in `.env` to a database
+  whose name ends in `_qa` (locally `lemonn_news_cms_qa`). `tests/setup/env.ts` drops
+  `DATABASE_URL` in every test worker and uses `TEST_DATABASE_URL` instead; any other name stops
+  the run. `tests/setup/migrate-qa.ts` checks `current_database()` on the live connection and applies
+  the committed migrations before the tests. DB-backed files import `tests/unit/qa-db.ts` first,
+  which checks the connection again. Without `TEST_DATABASE_URL` the DB tests are skipped; they
+  never fall back to the dev database.
+- Gemini, Tavily and page fetches are mocked with `vi.mock` in tests; no test spends API credits.
 - E2E tests go in `tests/e2e/`. Playwright starts `pnpm dev` automatically.
 
 ## Adding UI components

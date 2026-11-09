@@ -1,0 +1,226 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { ExtractedClaim } from "@/features/research/gemini";
+import type { ResearchRun } from "@/features/research/types";
+import type { ServerEnv } from "@/lib/env";
+import { candidate } from "./fixtures";
+
+vi.mock("@/features/research/gemini", () => ({ extractClaims: vi.fn(), matchEvidence: vi.fn() }));
+vi.mock("@/features/research/tavily", () => ({ searchOfficial: vi.fn(), searchWeb: vi.fn() }));
+vi.mock("@/features/research/run-store", () => ({
+  saveRun: vi.fn(async () => true),
+  saveEvidence: vi.fn(async () => {}),
+}));
+vi.mock("@/lib/safe-fetch", async (importActual) => ({
+  ...(await importActual<typeof import("@/lib/safe-fetch")>()),
+  fetchApproved: vi.fn(),
+}));
+
+const gemini = await import("@/features/research/gemini");
+const tavily = await import("@/features/research/tavily");
+const store = await import("@/features/research/run-store");
+const safeFetch = await import("@/lib/safe-fetch");
+const { verifyStep } = await import("@/features/research/verify");
+const { prepareVerificationRetry } = await import("@/features/research/pipeline");
+
+/** Runs verification steps until the pass is finished (what the dashboard's step loop does). */
+async function verifyAll(run: ResearchRun, e: ServerEnv = env) {
+  while (!(await verifyStep(run, e)));
+}
+
+const env: ServerEnv = {
+  TAVILY_API_KEY: "t",
+  GEMINI_API_KEY: "g",
+  GEMINI_MODEL_FAST: "fast",
+  GEMINI_MODEL_REASONING: "reason",
+  NEWS_RESEARCH_MAX_VERIFY: 3,
+  SIGNUP_ALLOWED_DOMAINS: undefined,
+};
+
+const COMPANIES = { c1: "TVS Motor Company", c2: "Meesho", c3: "Info Edge" } as const;
+const filingUrl = (id: string) =>
+  `https://www.bseindia.com/xml-data/corpfiling/AttachLive/${id}.pdf`;
+const filingText = (name: string) =>
+  `${name.toUpperCase()} LIMITED Website: www.${name.split(" ")[0]!.toLowerCase()}.com Outcome of board meeting. ` +
+  "Profit After Tax grew by 52% at Rs. 1,377 Crores in Q2 FY27.";
+
+const claimFor = (name: string): ExtractedClaim => ({
+  text: `${name} Q2 profit rose 52% to ₹1,377 crore`,
+  type: "earnings",
+  materiality: "high",
+  entities: [name],
+  authority: name,
+  authorityKind: "company",
+  figures: ["52%", "₹1,377 crore"],
+  authorityWebsite: "",
+  stage: "not_applicable",
+});
+
+function makeRun(): ResearchRun {
+  const candidates = (Object.keys(COMPANIES) as (keyof typeof COMPANIES)[]).map((id, i) =>
+    candidate({
+      id,
+      rank: i + 1,
+      score: 10 - i,
+      headline: `${COMPANIES[id]} Q2 results`,
+      url: `https://www.livemint.com/${id}.html`,
+    }),
+  );
+  return {
+    runId: "11111111-2222-3333-4444-555555555555",
+    sourceIds: [],
+    window: { start: "", end: "" },
+    stage: "ranking",
+    currentStep: "rank",
+    stageDetail: "",
+    startedAt: new Date().toISOString(),
+    finishedAt: null,
+    draftTarget: 10,
+    coverage: [],
+    items: [],
+    excluded: [],
+    draftQueue: [],
+    topicCounts: {},
+    counts: {
+      resultsFound: 0,
+      excludedUndated: 0,
+      excludedStale: 0,
+      duplicatesRemoved: 0,
+      uniqueCandidates: 3,
+      processed: 0,
+      verified: 0,
+      held: 0,
+      drafts: 0,
+      notProcessed: 0,
+      searchesUsed: 0,
+      aiCallsUsed: 0,
+      pagesAttempted: 0,
+      pagesFetched: 0,
+      pagesBlocked: 0,
+    },
+    candidates,
+    drafts: [],
+    warnings: [],
+    errorCounts: {},
+    timings: [],
+    shortfallReasons: [],
+    error: null,
+  };
+}
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  (globalThis as { __evidencePages?: Map<string, unknown> }).__evidencePages?.clear();
+  (globalThis as { __officialDomains?: Map<string, unknown> }).__officialDomains?.clear();
+
+  vi.mocked(safeFetch.fetchApproved).mockImplementation(async (url) => {
+    const text = url.includes("livemint")
+      ? `<html><p>${"The company reported strong quarterly numbers this season. ".repeat(3)}</p></html>`
+      : filingText(
+          Object.values(COMPANIES).find((n) =>
+            url.includes(
+              Object.keys(COMPANIES).find((k) => COMPANIES[k as keyof typeof COMPANIES] === n)!,
+            ),
+          )!,
+        );
+    return {
+      url,
+      kind: url.includes("livemint") ? "html" : "text",
+      bytes: new TextEncoder().encode(text),
+    };
+  });
+  vi.mocked(tavily.searchOfficial).mockImplementation(async ({ query, domains }) => {
+    if (!domains.includes("bseindia.com")) return [];
+    const id = (Object.keys(COMPANIES) as (keyof typeof COMPANIES)[]).find((k) =>
+      query.startsWith(COMPANIES[k]),
+    )!;
+    return [
+      { url: filingUrl(id), title: "Outcome of board meeting", snippet: "", publishedAt: null },
+    ];
+  });
+  vi.mocked(tavily.searchWeb).mockResolvedValue([]);
+  vi.mocked(gemini.extractClaims).mockImplementation(async ({ headline }) => {
+    const name = Object.values(COMPANIES).find((n) => headline.startsWith(n))!;
+    if (name === "Meesho")
+      throw new (await import("@/lib/safe-fetch")).FetchError("timeout", "Gemini timed out");
+    return { entities: [name], claims: [claimFor(name)] };
+  });
+  vi.mocked(gemini.matchEvidence).mockImplementation(async ({ claims, evidence }) =>
+    claims.map((cl) => ({
+      claimId: cl.id,
+      evidenceId: evidence[0]!.id,
+      relation: "supports" as const,
+      explanation: "PAT Rs 1,377 Crores",
+      unconfirmed: "",
+    })),
+  );
+});
+
+describe("verification steps (mocked providers)", () => {
+  it("keeps successful stories when another story fails, and never calls a failure false", async () => {
+    const run = makeRun();
+    await verifyAll(run);
+    const status = Object.fromEntries(run.candidates.map((c) => [c.id, c.status]));
+    expect(status).toEqual({ c1: "verified", c2: "verification_failed", c3: "verified" });
+    expect(run.candidates[1]!.statusReason).toContain("does not mean the story is false");
+    expect(run.counts).toMatchObject({ processed: 3, verified: 2, held: 1 });
+    expect(run.draftQueue.map((d) => d.candidateId)).toEqual(["c1", "c3"]);
+    expect(run.errorCounts["verify:timeout"]).toBe(1);
+    expect(store.saveRun).toHaveBeenCalled(); // persisted after each story
+  });
+
+  it("takes the company's website from its own filing (no web search)", async () => {
+    const run = makeRun();
+    await verifyAll(run);
+    expect(run.candidates[0]!.officialSources[0]).toMatchObject({
+      domain: "tvs.com",
+      reason: expect.stringContaining("own exchange filing"),
+    });
+    expect(tavily.searchWeb).not.toHaveBeenCalled();
+  });
+
+  it("retries only failed stories on the same Run ID, reusing fetched pages", async () => {
+    const run = makeRun();
+    await verifyAll(run);
+    const verifiedClaims = run.candidates[0]!.claims;
+    const fetchesBefore = vi.mocked(safeFetch.fetchApproved).mock.calls.length;
+    vi.mocked(gemini.extractClaims).mockImplementation(async ({ headline }) => {
+      const name = Object.values(COMPANIES).find((n) => headline.startsWith(n))!;
+      return { entities: [name], claims: [claimFor(name)] };
+    });
+    vi.mocked(gemini.extractClaims).mockClear();
+
+    run.stage = "completed";
+    expect(prepareVerificationRetry(run, env)).toBeNull();
+    await verifyAll(run);
+    expect(run.runId).toBe("11111111-2222-3333-4444-555555555555");
+    expect(gemini.extractClaims).toHaveBeenCalledTimes(1); // Meesho only
+    expect(run.candidates[1]!.status).toBe("verified");
+    expect(run.candidates[0]!.claims).toBe(verifiedClaims); // untouched
+    expect(run.draftQueue).toHaveLength(3);
+    // Meesho's article came from the page cache; only its filing is a new download.
+    expect(
+      vi.mocked(safeFetch.fetchApproved).mock.calls.length - fetchesBefore,
+    ).toBeLessThanOrEqual(1);
+  });
+
+  it("preserves the ranking and verifies past the limit while fewer than 5 stories pass", async () => {
+    const run = makeRun();
+    const before = run.candidates.map((c) => [c.id, c.rank, c.score]);
+    await verifyAll(run, { ...env, NEWS_RESEARCH_MAX_VERIFY: 1 });
+    expect(run.candidates.map((c) => [c.id, c.rank, c.score])).toEqual(before);
+    // Limit 1, but only 1 story met the evidence bar, so the next ones were verified too.
+    expect(run.candidates.map((c) => c.status)).toEqual([
+      "verified",
+      "verification_failed",
+      "verified",
+    ]);
+    expect(run.draftQueue.map((d) => d.candidateId)).toEqual(["c1", "c3"]);
+  });
+
+  it("skips verification with a warning (stories stay queued) when a key is missing", async () => {
+    const run = makeRun();
+    await verifyAll(run, { ...env, GEMINI_API_KEY: undefined });
+    expect(run.candidates.every((c) => c.status === "queued")).toBe(true);
+    expect(run.warnings[0]).toContain("GEMINI_API_KEY");
+  });
+});
