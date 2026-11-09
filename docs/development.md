@@ -75,7 +75,11 @@ All variables are server-only. Validate new ones with Zod on the server and add 
   the committed migrations before the tests. DB-backed files import `tests/unit/qa-db.ts` first,
   which checks the connection again. Without `TEST_DATABASE_URL` the DB tests are skipped; they
   never fall back to the dev database.
-- Gemini, Tavily and page fetches are mocked with `vi.mock` in tests; no test spends API credits.
+- Database-backed test files are listed in `DB_TESTS` in `vitest.config.mts` and run one file at
+  a time (they share the QA database, and some assert run-wide rules such as one active run). Add
+  a new DB test file to that list.
+- Gemini, Tavily and page fetches are mocked with `vi.mock` or a stubbed `fetch` in tests; no test
+  spends API credits.
 - E2E tests go in `tests/e2e/`. Playwright starts `pnpm dev` automatically.
 
 ## Adding UI components

@@ -299,6 +299,12 @@ export type ResearchRun = {
     extra: number;
     stopReason: string | null;
   };
+  /**
+   * Identity of each stage's current pass for the operation journal (OperationResult): saved before
+   * the first provider call, so a retried step reuses its completed calls; a new pass (an editor's
+   * retry or resume) starts with none.
+   */
+  passIds?: Partial<Record<"discover" | "rank" | "verify" | "draft", string>>;
   /** Drafting pass in progress, kept between step requests. */
   draftPass?: { startedAt: string; aiCallsAtStart: number; stopReason: string | null };
   window: { start: string; end: string };

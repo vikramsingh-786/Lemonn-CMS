@@ -6,7 +6,8 @@ import { claimFacts, runDraftChecks } from "./draft-checks";
 import { PARTIAL_REASON } from "./draft-score";
 import { relevantExcerpt } from "./extract";
 import { draftArticle, type DraftInput, type GeminiAccess } from "./gemini";
-import { loadEvidence, stepInterrupted, type EvidencePassage } from "./run-store";
+import { passIdFor } from "./operations";
+import { loadEvidence, saveRun, stepInterrupted, type EvidencePassage } from "./run-store";
 import {
   DRAFT_MIN,
   DRAFT_TARGET,
@@ -49,6 +50,7 @@ export async function draftStep(run: ResearchRun, env: ServerEnv): Promise<boole
 
   run.stage = "drafting";
   run.currentStep = "draft";
+  if (!run.draftPass) delete run.passIds?.draft; // a new pass: journaled and budgeted afresh
   const pass = (run.draftPass ??= {
     startedAt: new Date().toISOString(),
     aiCallsAtStart: run.counts.aiCallsUsed,
@@ -63,13 +65,14 @@ export async function draftStep(run: ResearchRun, env: ServerEnv): Promise<boole
   const access: GeminiAccess = {
     apiKey: env.GEMINI_API_KEY,
     model: env.GEMINI_MODEL_REASONING,
-    spendCall: () => {
-      if (run.counts.aiCallsUsed >= pass.aiCallsAtStart + MAX_GEMINI_CALLS)
-        throw new FetchError(
-          "budget",
-          `Gemini call limit for drafting (${MAX_GEMINI_CALLS}) reached`,
-        );
-      run.counts.aiCallsUsed++;
+    spendCall: () => void run.counts.aiCallsUsed++,
+    // Each draft call is reserved against the pass's budget before it is sent, and a draft Gemini
+    // already returned (recorded in the journal) is reused if this step is repeated after a crash.
+    ledger: {
+      runId: run.runId,
+      stage: "draft",
+      passId: await passIdFor(run, "draft"),
+      limits: { gemini: MAX_GEMINI_CALLS },
     },
   };
   const passages = await loadEvidence(run.runId);
@@ -96,6 +99,10 @@ export async function draftStep(run: ResearchRun, env: ServerEnv): Promise<boole
         run.drafts = [...run.drafts.filter((d) => d.candidateId !== c.id), draft];
         c.draftId = draft.id;
         delete q.draftError;
+        run.counts.drafts = run.drafts.length;
+        // Saved at once, not at the end of the step (fenced: only while this step holds the run).
+        // A failed save also fails the step's final save, which reports it.
+        await saveRun(run).catch((e: unknown) => console.error("saveRun failed", run.runId, e));
       }
     } catch (e) {
       if (e instanceof FetchError && e.kind === "budget") {

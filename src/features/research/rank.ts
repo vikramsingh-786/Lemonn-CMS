@@ -2,6 +2,7 @@ import "server-only";
 import { FetchError } from "@/lib/safe-fetch";
 import { SCREEN_BATCH_SIZE, screenBatch, type ScreenVerdict } from "./gemini";
 import { RANK_CONFIG as C } from "./rank-config";
+import { passIdFor } from "./operations";
 import type { CandidateReport, DiscoveredItem, ExcludedItem, ResearchRun } from "./types";
 
 type DatedItem = DiscoveredItem & { publishedAt: string; canonical: string };
@@ -335,13 +336,14 @@ export async function rankRun(run: ResearchRun, gemini: GeminiConfig): Promise<v
           {
             apiKey: gemini.apiKey,
             model: gemini.model,
-            spendCall: () => {
-              if (run.counts.aiCallsUsed >= MAX_GEMINI_CALLS)
-                throw new FetchError(
-                  "budget",
-                  `Gemini call limit for screening (${MAX_GEMINI_CALLS}) reached`,
-                );
-              run.counts.aiCallsUsed++;
+            spendCall: () => void run.counts.aiCallsUsed++,
+            // At most MAX_GEMINI_CALLS for the whole run, crashes and resumes included.
+            ledger: {
+              runId: run.runId,
+              stage: "rank",
+              passId: await passIdFor(run, "rank"),
+              limits: { gemini: MAX_GEMINI_CALLS },
+              perRun: true,
             },
           },
         );

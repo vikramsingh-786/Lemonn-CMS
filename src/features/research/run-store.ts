@@ -217,7 +217,7 @@ export function saveRun(run: ResearchRun): Promise<boolean> {
 }
 
 /** The token of the lock the current step holds on `runId`, if any. */
-function heldLock(runId: string): string | undefined {
+export function heldLock(runId: string): string | undefined {
   const scope = stepScope.getStore();
   return scope?.runId === runId ? scope.lock : undefined;
 }

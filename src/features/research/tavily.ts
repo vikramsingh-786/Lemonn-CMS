@@ -1,6 +1,7 @@
 import "server-only";
 import { z } from "zod";
 import { FetchError } from "@/lib/safe-fetch";
+import { runOperation, type Ledger } from "./operations";
 import type { RawItem } from "./sitemaps";
 
 const ENDPOINT = "https://api.tavily.com/search";
@@ -21,8 +22,21 @@ const responseSchema = z.object({
   ),
 });
 
-/** Key plus a callback run before every HTTP attempt; it throws when the run's budget is spent. */
-export type TavilyAccess = { apiKey: string | undefined; spendCall: () => void };
+/**
+ * Key, a callback run before every HTTP attempt (counts the call for the dashboard; may throw to
+ * refuse it) and the run's operation journal (see GeminiAccess).
+ */
+export type TavilyAccess = { apiKey: string | undefined; spendCall: () => void; ledger?: Ledger };
+
+/** A search result as journaled; a stored result is reused only if it still validates. */
+const itemsSchema = z.array(
+  z.object({
+    url: z.string(),
+    title: z.string(),
+    snippet: z.string(),
+    publishedAt: z.string().nullable(),
+  }),
+);
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -47,47 +61,52 @@ async function tavilySearch(
   access: TavilyAccess,
 ): Promise<RawItem[]> {
   if (!access.apiKey) throw new FetchError("not_configured", "TAVILY_API_KEY is not set");
-  for (let attempt = 0; ; attempt++) {
-    access.spendCall();
-    let res: Response;
-    try {
-      res = await fetch(ENDPOINT, {
-        method: "POST",
-        signal: AbortSignal.timeout(TIMEOUT_MS),
-        cache: "no-store",
-        headers: { Authorization: `Bearer ${access.apiKey}`, "Content-Type": "application/json" },
-        body: JSON.stringify(body),
-      });
-    } catch (e) {
-      const timedOut = e instanceof DOMException && e.name === "TimeoutError";
-      if (attempt < MAX_RETRIES) {
-        await sleep(1000 * 2 ** attempt);
-        continue;
+  // The operation's identity: the request body (the key is only in a header).
+  return runOperation(access.ledger, "tavily", body, itemsSchema, async (reserve) => {
+    for (let attempt = 0; ; attempt++) {
+      access.spendCall();
+      await reserve();
+      let res: Response;
+      try {
+        res = await fetch(ENDPOINT, {
+          method: "POST",
+          signal: AbortSignal.timeout(TIMEOUT_MS),
+          cache: "no-store",
+          headers: { Authorization: `Bearer ${access.apiKey}`, "Content-Type": "application/json" },
+          body: JSON.stringify(body),
+        });
+      } catch (e) {
+        const timedOut = e instanceof DOMException && e.name === "TimeoutError";
+        if (attempt < MAX_RETRIES) {
+          await sleep(1000 * 2 ** attempt);
+          continue;
+        }
+        throw new FetchError(
+          timedOut ? "timeout" : "unavailable",
+          timedOut ? "Tavily timed out" : "Tavily unreachable",
+        );
       }
-      throw new FetchError(
-        timedOut ? "timeout" : "unavailable",
-        timedOut ? "Tavily timed out" : "Tavily unreachable",
-      );
-    }
 
-    if (res.ok) {
-      const parsed = responseSchema.safeParse(await res.json().catch(() => null));
-      if (!parsed.success)
-        throw new FetchError("bad_response", "Tavily returned an unexpected response");
-      return parsed.data.results.map((r) => ({
-        url: r.url,
-        title: r.title,
-        snippet: r.content,
-        publishedAt: toIso(r.published_date),
-      }));
-    }
+      if (res.ok) {
+        const parsed = responseSchema.safeParse(await res.json().catch(() => null));
+        if (!parsed.success)
+          throw new FetchError("bad_response", "Tavily returned an unexpected response");
+        const value = parsed.data.results.map((r) => ({
+          url: r.url,
+          title: r.title,
+          snippet: r.content,
+          publishedAt: toIso(r.published_date),
+        }));
+        return { value };
+      }
 
-    await res.body?.cancel();
-    const retryable = res.status === 429 || res.status >= 500;
-    if (!retryable || attempt >= MAX_RETRIES) throw statusError(res.status);
-    const retryAfter = Number(res.headers.get("retry-after")) * 1000;
-    await sleep(Math.min(retryAfter > 0 ? retryAfter : 1000 * 2 ** attempt, MAX_RETRY_WAIT_MS));
-  }
+      await res.body?.cancel();
+      const retryable = res.status === 429 || res.status >= 500;
+      if (!retryable || attempt >= MAX_RETRIES) throw statusError(res.status);
+      const retryAfter = Number(res.headers.get("retry-after")) * 1000;
+      await sleep(Math.min(retryAfter > 0 ? retryAfter : 1000 * 2 ** attempt, MAX_RETRY_WAIT_MS));
+    }
+  });
 }
 
 /** Discovery: one news search restricted to `domain` (last day, basic depth, up to 20 results). */

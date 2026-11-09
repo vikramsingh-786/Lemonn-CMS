@@ -1,6 +1,19 @@
 import { fileURLToPath } from "node:url";
 import { defineConfig } from "vitest/config";
 
+/**
+ * Files that use the QA database. They share one database and some assert run-wide rules (one
+ * active run at a time), so they run one file at a time; the other files run in parallel.
+ */
+const DB_TESTS = [
+  "tests/unit/article-store.test.ts",
+  "tests/unit/auth.test.ts",
+  "tests/unit/operations.test.ts",
+  "tests/unit/run-store.test.ts",
+  "tests/unit/source-settings.test.ts",
+  "tests/unit/worker.test.ts",
+];
+
 export default defineConfig({
   resolve: {
     alias: {
@@ -10,9 +23,15 @@ export default defineConfig({
   },
   test: {
     environment: "node",
-    include: ["tests/unit/**/*.test.{ts,tsx}"],
     // Tests see only the QA database (TEST_DATABASE_URL, name ending in "_qa"), never DATABASE_URL.
     globalSetup: ["tests/setup/migrate-qa.ts"],
     setupFiles: ["tests/setup/env.ts"],
+    projects: [
+      {
+        extends: true,
+        test: { name: "unit", include: ["tests/unit/**/*.test.{ts,tsx}"], exclude: DB_TESTS },
+      },
+      { extends: true, test: { name: "db", include: DB_TESTS, fileParallelism: false } },
+    ],
   },
 });

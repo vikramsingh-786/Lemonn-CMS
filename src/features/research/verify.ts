@@ -20,6 +20,7 @@ import {
   searchOfficialDomain,
   type DomainCheck,
 } from "./official-domains";
+import { passIdFor, type Ledger } from "./operations";
 import { saveEvidence, saveRun, stepInterrupted } from "./run-store";
 import { searchOfficial, searchWeb, type TavilyAccess } from "./tavily";
 import {
@@ -157,24 +158,6 @@ function countError(run: ResearchRun, provider: string, e: unknown) {
   run.errorCounts[key] = (run.errorCounts[key] ?? 0) + 1;
 }
 
-/** Budget for the pass: `max` calls counted from `atStart` (the counter when the pass began). */
-function budget(
-  run: ResearchRun,
-  field: "searchesUsed" | "aiCallsUsed",
-  atStart: number,
-  max: number,
-  name: string,
-) {
-  return () => {
-    if (run.counts[field] >= atStart + max)
-      throw new FetchError(
-        "budget",
-        `${name} call limit for this verification pass (${max}) reached`,
-      );
-    run.counts[field]++;
-  };
-}
-
 function markNotProcessed(c: CandidateReport, reason: string) {
   c.status = "not_processed";
   c.statusReason = reason;
@@ -243,6 +226,7 @@ export function beginVerifyPass(run: ResearchRun, env: ServerEnv, retry = false)
     extra: 0,
     stopReason: null,
   };
+  delete run.passIds?.verify; // a new pass: its calls are journaled (and budgeted) afresh
   run.stage = "processing";
   run.currentStep = "verify";
 }
@@ -265,6 +249,7 @@ export function queueStory(run: ResearchRun, candidateId: string): string | null
     extra: MAX_EXTRA, // no extension: only the chosen story
     stopReason: null,
   };
+  delete run.passIds?.verify;
   run.stage = "processing";
   run.currentStep = "verify";
   return null;
@@ -330,21 +315,32 @@ export async function verifyStep(run: ResearchRun, env: ServerEnv): Promise<bool
     return true;
   }
 
+  // Every provider call of the pass is journaled and reserved against the pass's budget in the
+  // database before it is sent, so the budget holds across crashed and repeated steps.
+  const ledger: Ledger = {
+    runId: run.runId,
+    stage: "verify",
+    passId: await passIdFor(run, "verify"),
+    limits: { tavily: MAX_TAVILY_CALLS, gemini: MAX_GEMINI_CALLS },
+  };
   const ctx: Ctx = {
     run,
     tavily: {
       apiKey: env.TAVILY_API_KEY,
-      spendCall: budget(run, "searchesUsed", pass.searchesAtStart, MAX_TAVILY_CALLS, "Tavily"),
+      spendCall: () => void run.counts.searchesUsed++,
+      ledger,
     },
     fast: {
       apiKey: env.GEMINI_API_KEY!,
       model: env.GEMINI_MODEL_FAST,
-      spendCall: budget(run, "aiCallsUsed", pass.aiCallsAtStart, MAX_GEMINI_CALLS, "Gemini"),
+      spendCall: () => void run.counts.aiCallsUsed++,
+      ledger,
     },
     reasoning: {
       apiKey: env.GEMINI_API_KEY!,
       model: env.GEMINI_MODEL_REASONING,
-      spendCall: budget(run, "aiCallsUsed", pass.aiCallsAtStart, MAX_GEMINI_CALLS, "Gemini"),
+      spendCall: () => void run.counts.aiCallsUsed++,
+      ledger,
     },
     deadline: Date.parse(pass.startedAt) + TIME_LIMIT_MS,
     stopReason: null,

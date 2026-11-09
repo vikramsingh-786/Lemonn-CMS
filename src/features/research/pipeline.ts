@@ -4,6 +4,7 @@ import { discoverStep } from "./discovery";
 import { draftStep } from "./draft";
 import { rankRun } from "./rank";
 import { claimStep, getRun, releaseStep, runWithLock, saveRun, stopRun } from "./run-store";
+import { reservedAttempts } from "./operations";
 import type { ResearchRun } from "./types";
 import { can, mayManageRun, type SessionUser } from "@/lib/roles";
 import { beginVerifyPass, queueStory, verifyStep } from "./verify";
@@ -69,6 +70,7 @@ export async function stepOnce(runId: string, env: ServerEnv): Promise<StepResul
       const run = await getRun(runId, { stopAbandoned: true }); // fresh, now that we hold the run
       if (!run) return { status: "not_found" };
       if (isFinished(run)) return { status: "done", run };
+      await syncSpend(run);
       await runStep(run, env);
       return (await saveRun(run)) ? { status: "done", run } : { status: "discarded" };
     });
@@ -91,6 +93,16 @@ export async function driveRun(
   do result = await stepOnce(runId, env);
   while (result.status === "done" && !isFinished(result.run) && Date.now() < startBefore);
   return result;
+}
+
+/**
+ * The run's call counters (shown on the dashboard) never below what the operation journal reserved:
+ * calls of a step that crashed before saving still count. Budgets are enforced from the journal.
+ */
+async function syncSpend(run: ResearchRun) {
+  const reserved = await reservedAttempts(run.runId);
+  run.counts.searchesUsed = Math.max(run.counts.searchesUsed ?? 0, reserved.tavily);
+  run.counts.aiCallsUsed = Math.max(run.counts.aiCallsUsed ?? 0, reserved.gemini);
 }
 
 /** Read through a call: the step above may have changed the stage TypeScript narrowed. */
@@ -219,6 +231,7 @@ export function prepareResume(run: ResearchRun, env: ServerEnv, by: string): str
   } else {
     run.stage = "discovering";
     run.currentStep = "discover";
+    delete run.passIds?.discover; // search again: news results change, so none are reused
     run.coverage = [];
     run.topicCounts = {};
   }

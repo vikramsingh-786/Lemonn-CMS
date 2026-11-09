@@ -83,3 +83,106 @@ without code changes to the pipeline:
 Ownership (only the owner or an admin starts, cancels, retries and resumes), roles, budgets, the
 one-run-at-a-time rule, the 30-minute abandonment rule (a run with no saved progress for 30 min is
 stopped and can be resumed by its owner), and all API response shapes.
+
+## Operations and budgets (Step 2)
+
+Every paid provider request goes through one of two functions, `geminiJson` (screening,
+extraction, matching, drafting) and `tavilySearch` (discovery and verification searches). With a
+`ledger` in their access object, both run as **operations** in the `OperationResult` table
+(`operations.ts`).
+
+### Identity
+
+```text
+key = sha256(canonical([runId, passId, stage, provider, sha256(canonical(request))]))
+request = { model, body } for Gemini (system prompt, input, schema, generation config)
+        = the request body for Tavily
+```
+
+- `canonical` sorts object keys, so equal requests hash equally.
+- API keys are sent in headers. They are never part of the request, the hash or the table.
+- Any change to the request (a re-fetched page with different text, another prompt or model) is a
+  different operation, so no result is reused across changed inputs.
+- `key` is the primary key. PostgreSQL, not application code, guarantees one row per operation.
+- `passId` comes from `run.passIds[stage]`. It is created lazily and saved with the run **before
+  the stage's first provider call** (`passIdFor`). A step repeated after a crash finds the same pass
+  and reuses its completed operations. A new pass (`beginVerifyPass`, `queueStory`, a new drafting
+  pass, a resume that restarts discovery) calls the providers fresh, as before.
+
+### States
+
+```text
+          reserve (attempt 1)         completed (result + usage stored)
+ (none) ───────────────────▶ pending ─────────────────────────────▶ completed  ← reused, never replaced
+                               │  ▲
+          error after attempts │  │ reserve (next attempt; +1 uncertain if the
+                               ▼  │          previous holder left it pending)
+                             failed
+```
+
+- **Reserve** (before every HTTP attempt, retries included), in one transaction:
+  1. Lock the run row (`SELECT … FOR UPDATE`). This serialises parallel stories of one step.
+  2. Refuse if the run is cancelled (`FetchError("budget", "The research run was stopped")`) or the
+     caller's lock token is no longer the run's (`LockLostError`).
+  3. Refuse if `SUM(attempts)` for the budget scope has reached the limit.
+  4. `INSERT … ON CONFLICT DO UPDATE SET attempts = attempts + 1 … WHERE status <> 'completed'`.
+     If no row is returned, another holder completed the operation meanwhile, and its result is
+     returned.
+     Nothing is sent when the reservation is refused.
+- **Complete:** `status = completed`, with the validated output (not the raw response) and
+  Gemini's token counts. Conditional on `status <> 'completed'`, so the first result wins.
+- **Fail:** `status = failed`, with the provider's safe error message. A later retry calls again.
+- **Reuse:** a `completed` row whose stored result still validates against the output schema is
+  returned without a call. Identical requests made at the same moment in one process share one
+  in-flight promise.
+
+### Budget scopes (unchanged limits)
+
+| Stage    | Provider        | Limit    | Scope                 |
+| -------- | --------------- | -------- | --------------------- |
+| discover | Tavily          | 20       | whole run             |
+| rank     | Gemini          | 6        | whole run             |
+| verify   | Tavily / Gemini | 100 / 50 | per verification pass |
+| draft    | Gemini          | 12       | per drafting pass     |
+
+The unit is one HTTP attempt, the same as the old in-memory `spendCall` counters. Those counters
+now only feed the dashboard, and `stepOnce` raises them to the journal's totals so calls of a
+crashed step still show.
+
+### Why reservations are never refunded
+
+A timed-out, 5xx or 429 attempt may still have been processed and billed. Neither provider
+confirms otherwise, and neither offers idempotency keys. Refunding could let real spend exceed the
+cap. The cost of this choice: a pass with many failed attempts stops slightly early. Gemini's token
+usage is recorded on completion for reconciliation and reporting. It never reduces the reserved
+count.
+
+### Uncertain operations
+
+If a worker dies between reserving an attempt and recording its outcome (whether or not the
+provider was reached or answered), the row stays `pending` under the dead step's lock token.
+
+- Its attempts remain counted against the budget.
+- The next holder's reservation re-runs it and adds 1 to `uncertain` (detected as "pending under
+  another holder").
+- The provider may therefore be called twice for one result. That is the one unavoidable window:
+  **at-least-once calling, exactly-once recording, never exactly-once execution.**
+- Stale holders can still record a completion (a valid result for an identical input), but they
+  cannot reserve new attempts once their lock is lost, and their run snapshots stay fenced
+  (Step 1).
+
+### Drafts
+
+Each draft is saved into the run snapshot as soon as Gemini's response is validated and checked
+(fenced by the step's lock), not at the end of the step. The draft's Gemini output is also
+journaled, so a step repeated after a crash rebuilds the draft from the journal without calling
+Gemini. Drafting only writes `run.drafts`; editors' `Article` rows (and their versions) are never
+touched.
+
+### Rollback
+
+```sql
+DROP TABLE "OperationResult";
+```
+
+Revert the code at the same time; the `passIds` field in old snapshots is ignored by older code.
