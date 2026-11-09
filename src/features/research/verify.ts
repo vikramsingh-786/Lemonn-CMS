@@ -20,7 +20,7 @@ import {
   searchOfficialDomain,
   type DomainCheck,
 } from "./official-domains";
-import { saveEvidence, saveRun } from "./run-store";
+import { saveEvidence, saveRun, stepInterrupted } from "./run-store";
 import { searchOfficial, searchWeb, type TavilyAccess } from "./tavily";
 import {
   DRAFT_MIN,
@@ -357,6 +357,9 @@ export async function verifyStep(run: ResearchRun, env: ServerEnv): Promise<bool
   await pool(batch, CONCURRENCY, async (c) => {
     if (ctx.stopReason)
       return markNotProcessed(c, `${ctx.stopReason} Not verified; retry to continue.`);
+    // Cancelled, or this step's lock taken over: spend no more API calls on this step.
+    const interrupted = await stepInterrupted(run.runId);
+    if (interrupted) return markNotProcessed(c, `${interrupted} Not verified; retry to continue.`);
     await verifyCandidate(c, ctx);
     summarise(run);
     // Finished stories survive a cut-off step; a failure here also fails the step's final save.

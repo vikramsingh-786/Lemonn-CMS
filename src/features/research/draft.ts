@@ -6,7 +6,7 @@ import { claimFacts, runDraftChecks } from "./draft-checks";
 import { PARTIAL_REASON } from "./draft-score";
 import { relevantExcerpt } from "./extract";
 import { draftArticle, type DraftInput, type GeminiAccess } from "./gemini";
-import { loadEvidence, type EvidencePassage } from "./run-store";
+import { loadEvidence, stepInterrupted, type EvidencePassage } from "./run-store";
 import {
   DRAFT_MIN,
   DRAFT_TARGET,
@@ -80,6 +80,12 @@ export async function draftStep(run: ResearchRun, env: ServerEnv): Promise<boole
     const c = run.candidates.find((x) => x.id === q.candidateId);
     if (!c) {
       q.draftError = "Not drafted: story not found.";
+      return;
+    }
+    // Cancelled, or this step's lock taken over: spend no more API calls on this step.
+    const interrupted = await stepInterrupted(run.runId);
+    if (interrupted) {
+      q.draftError = `Not drafted: ${interrupted}`;
       return;
     }
     try {

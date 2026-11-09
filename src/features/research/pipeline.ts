@@ -3,7 +3,7 @@ import type { ServerEnv } from "@/lib/env";
 import { discoverStep } from "./discovery";
 import { draftStep } from "./draft";
 import { rankRun } from "./rank";
-import { stopRun } from "./run-store";
+import { claimStep, getRun, releaseStep, runWithLock, saveRun, stopRun } from "./run-store";
 import type { ResearchRun } from "./types";
 import { can, mayManageRun, type SessionUser } from "@/lib/roles";
 import { beginVerifyPass, queueStory, verifyStep } from "./verify";
@@ -41,6 +41,56 @@ export async function runStep(run: ResearchRun, env: ServerEnv): Promise<void> {
     run.currentStep = null;
     run.finishedAt ??= new Date().toISOString();
   }
+}
+
+/** How long a step holds its run; renewed every third of it while the step works. */
+export const STEP_LEASE_MS = 90_000;
+
+export type StepResult =
+  /** The step ran and its result was saved, or the run had already finished (nothing to do). */
+  | { status: "done"; run: ResearchRun }
+  /** Another request or worker holds the run. */
+  | { status: "busy" }
+  /** The run was stopped or taken over while the step ran; its result was discarded. */
+  | { status: "discarded" }
+  | { status: "not_found" };
+
+/**
+ * Takes the run's lock, runs its next step and saves the result while still holding the lock, then
+ * releases it. The one way a run advances, whoever drives it (the owner's page or the worker).
+ * Rejects when the save fails, so a step never reports progress that was not saved.
+ */
+export async function stepOnce(runId: string, env: ServerEnv): Promise<StepResult> {
+  const lock = await claimStep(runId, STEP_LEASE_MS);
+  if (!lock) return { status: "busy" };
+  try {
+    // Every save during this step (also inside verification) lands only while this lock is ours.
+    return await runWithLock(runId, lock, STEP_LEASE_MS, async (): Promise<StepResult> => {
+      const run = await getRun(runId, { stopAbandoned: true }); // fresh, now that we hold the run
+      if (!run) return { status: "not_found" };
+      if (isFinished(run)) return { status: "done", run };
+      await runStep(run, env);
+      return (await saveRun(run)) ? { status: "done", run } : { status: "discarded" };
+    });
+  } finally {
+    await releaseStep(runId, lock);
+  }
+}
+
+/**
+ * Runs steps of `runId` one after another until it finishes, another holder has it, or the time
+ * `startBefore` (ms since epoch) has passed; a step already started always completes. The
+ * background worker's loop (the cron tick calls it; any long-lived process could).
+ */
+export async function driveRun(
+  runId: string,
+  env: ServerEnv,
+  startBefore: number,
+): Promise<StepResult> {
+  let result: StepResult;
+  do result = await stepOnce(runId, env);
+  while (result.status === "done" && !isFinished(result.run) && Date.now() < startBefore);
+  return result;
 }
 
 /** Read through a call: the step above may have changed the stage TypeScript narrowed. */

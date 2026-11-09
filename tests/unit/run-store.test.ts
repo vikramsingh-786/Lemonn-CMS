@@ -9,6 +9,7 @@ import { hasDb } from "./qa-db";
 const store = await import("@/features/research/run-store");
 const { db } = await import("@/lib/db");
 const ids: string[] = [];
+const UUID = /^[0-9a-f-]{36}$/;
 
 function makeRun(stage: ResearchRun["stage"]): ResearchRun {
   const runId = randomUUID();
@@ -63,12 +64,12 @@ describe.skipIf(!hasDb)("run store (PostgreSQL)", () => {
     const claims = await Promise.all([1, 2, 3].map(() => store.claimStep(run.runId, 60_000)));
     expect(claims.filter(Boolean)).toHaveLength(1);
     const held = claims.find(Boolean)!;
-    await store.releaseStep(run.runId, new Date(held.getTime() + 1)); // not the holder's lock: kept
+    await store.releaseStep(run.runId, randomUUID()); // not the holder's lock: kept
     expect(await store.claimStep(run.runId, 60_000)).toBeNull();
     await store.releaseStep(run.runId, held);
-    expect(await store.claimStep(run.runId, 1)).toBeInstanceOf(Date); // expires after 1 ms
+    expect(await store.claimStep(run.runId, 1)).toMatch(UUID); // expires after 1 ms
     await new Promise((r) => setTimeout(r, 20));
-    expect(await store.claimStep(run.runId, 60_000)).toBeInstanceOf(Date);
+    expect(await store.claimStep(run.runId, 60_000)).toMatch(UUID);
   });
 
   it("merges evidence passages saved in parallel and never returns them with the run", async () => {
@@ -135,7 +136,7 @@ describe.skipIf(!hasDb)("run store (PostgreSQL)", () => {
       data: { stage: "cancelled" },
     });
     const lock = (await store.claimStep(run.runId, 60_000))!;
-    expect(await store.saveReopenedRun(run, new Date(lock.getTime() + 1))).toBe("stale"); // lock not held
+    expect(await store.saveReopenedRun(run, randomUUID())).toBe("stale"); // lock not held
     expect(await store.saveReopenedRun(run, lock)).toBe("ok");
     expect(await store.saveReopenedRun(run, lock)).toBe("stale"); // already resumed
     await store.releaseStep(run.runId, lock);

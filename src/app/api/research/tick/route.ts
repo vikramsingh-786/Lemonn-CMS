@@ -1,0 +1,43 @@
+import { createHash, timingSafeEqual } from "node:crypto";
+import { connection } from "next/server";
+import { driveRun } from "@/features/research/pipeline";
+import { activeRunId } from "@/features/research/run-store";
+import { serverEnv, workerEnv } from "@/lib/env";
+
+/** Vercel's default and the Pro plan's standard limit. */
+export const maxDuration = 300;
+/** No new step starts after this, so the last one has the rest of maxDuration to finish. */
+const START_STEPS_FOR_MS = 120_000;
+
+const NO_STORE = { "Cache-Control": "no-store" };
+
+/** Constant-time comparison (hashed first so both sides have the same length). */
+function sameSecret(given: string, expected: string): boolean {
+  const h = (s: string) => createHash("sha256").update(s).digest();
+  return timingSafeEqual(h(given), h(expected));
+}
+
+/**
+ * The background worker's tick (Vercel Cron, every minute, `Authorization: Bearer CRON_SECRET`):
+ * advances the run in progress, if any, for up to START_STEPS_FOR_MS. Safe to call twice at once or
+ * to miss: only the lock holder works, and every step resumes from the last saved checkpoint.
+ * Exempt from the session check in proxy.ts; this secret is its only authentication.
+ */
+export async function GET(request: Request) {
+  await connection();
+  const { RESEARCH_DRIVER, CRON_SECRET } = workerEnv();
+  if (
+    !CRON_SECRET ||
+    !sameSecret(request.headers.get("authorization") ?? "", `Bearer ${CRON_SECRET}`)
+  )
+    return Response.json({ status: "unauthorized" }, { status: 401, headers: NO_STORE });
+  if (RESEARCH_DRIVER !== "worker")
+    return Response.json({ status: "browser_driver" }, { headers: NO_STORE });
+  const runId = await activeRunId();
+  if (!runId) return Response.json({ status: "idle" }, { headers: NO_STORE });
+  const result = await driveRun(runId, serverEnv(), Date.now() + START_STEPS_FOR_MS);
+  return Response.json(
+    { runId, status: result.status, ...(result.status === "done" && { stage: result.run.stage }) },
+    { headers: NO_STORE },
+  );
+}

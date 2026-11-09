@@ -56,3 +56,21 @@ export type ServerEnv = z.infer<typeof schema>;
 export function serverEnv(): ServerEnv {
   return schema.parse(process.env);
 }
+
+/**
+ * Who drives research runs: "browser" (the owner's open page calls /step in a loop, the default) or
+ * "worker" (the cron tick, /api/research/tick, authenticated with CRON_SECRET).
+ */
+const workerSchema = z.object({
+  RESEARCH_DRIVER: optional.pipe(z.enum(["browser", "worker"]).default("browser")),
+  CRON_SECRET: optional.refine(
+    (v) => v === undefined || /^[A-Za-z0-9]{16,}$/.test(v),
+    "CRON_SECRET must be at least 16 letters or digits",
+  ),
+});
+
+export type WorkerEnv = z.infer<typeof workerSchema>;
+
+export function workerEnv(): WorkerEnv {
+  return workerSchema.parse(process.env);
+}

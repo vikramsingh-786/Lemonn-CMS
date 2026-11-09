@@ -8,6 +8,7 @@ vi.mock("@/features/research/gemini", () => ({ extractClaims: vi.fn(), matchEvid
 vi.mock("@/features/research/tavily", () => ({ searchOfficial: vi.fn(), searchWeb: vi.fn() }));
 vi.mock("@/features/research/run-store", () => ({
   saveRun: vi.fn(async () => true),
+  stepInterrupted: vi.fn(async () => null),
   saveEvidence: vi.fn(async () => {}),
 }));
 vi.mock("@/lib/safe-fetch", async (importActual) => ({

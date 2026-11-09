@@ -1,7 +1,7 @@
 import "server-only";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { db } from "@/lib/db";
-import type { Prisma } from "@/generated/prisma/client";
+import { Prisma } from "@/generated/prisma/client";
 import type { OffTopicItem, ResearchRun } from "./types";
 
 const RUN_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -29,14 +29,40 @@ const clean = (value: unknown) =>
 const json = (run: ResearchRun) => clean(run);
 
 /**
- * The step lock this request holds, carried through everything a step does (also the saves made
- * deep inside verification). Saves made under it only land while the lock is still ours.
+ * The step lock this request holds (its token), carried through everything a step does (also the
+ * saves made deep inside verification). Saves made under it only land while the lock is still ours.
  */
-const stepScope = new AsyncLocalStorage<{ runId: string; lock: Date }>();
+const stepScope = new AsyncLocalStorage<{ runId: string; lock: string }>();
 
-/** Runs `fn` as the holder of `lock` on `runId` (see saveRun). */
-export function runWithLock<T>(runId: string, lock: Date, fn: () => Promise<T>): Promise<T> {
-  return stepScope.run({ runId, lock }, fn);
+/**
+ * The database's clock as UTC. Lock times are compared only with this, never with an app server's
+ * clock, so servers with skewed clocks can't take a lock early. The columns are TIMESTAMP without a
+ * time zone holding UTC (Prisma's convention); the session time zone may not be UTC.
+ */
+const DB_NOW = Prisma.sql`(now() AT TIME ZONE 'UTC')`;
+const until = (ms: number) => Prisma.sql`${DB_NOW} + ${ms} * interval '1 millisecond'`;
+
+/**
+ * Runs `fn` as the holder of `lock` on `runId` (see saveRun), renewing the lock every third of
+ * `leaseMs` while it runs. A renewal that finds the lock taken over does nothing; the step notices
+ * through `stepInterrupted` and its saves are discarded.
+ */
+export async function runWithLock<T>(
+  runId: string,
+  lock: string,
+  leaseMs: number,
+  fn: () => Promise<T>,
+): Promise<T> {
+  const timer = setInterval(() => {
+    renewStep(runId, lock, leaseMs).catch((e: unknown) =>
+      console.error("renewStep failed", runId, e),
+    );
+  }, leaseMs / 3);
+  try {
+    return await stepScope.run({ runId, lock }, fn);
+  } finally {
+    clearInterval(timer);
+  }
 }
 
 /** Advisory lock id that serialises "is a run going? then start/resume one". */
@@ -178,7 +204,7 @@ export function saveRun(run: ResearchRun): Promise<boolean> {
     // A cancelled run stays cancelled: a step still running when the editor cancelled must not
     // write its (older) stage back over the cancellation.
     const { count } = await db().researchRun.updateMany({
-      where: { id: run.runId, stage: { not: "cancelled" }, ...(lock && { stepLockUntil: lock }) },
+      where: { id: run.runId, stage: { not: "cancelled" }, ...(lock && { stepLockToken: lock }) },
       data: { stage: run.stage, data },
     });
     return count === 1;
@@ -190,21 +216,58 @@ export function saveRun(run: ResearchRun): Promise<boolean> {
   return next;
 }
 
-/** Adds evidence passages for drafting (merged in the database, so parallel stories don't clash). */
+/** The token of the lock the current step holds on `runId`, if any. */
+function heldLock(runId: string): string | undefined {
+  const scope = stepScope.getStore();
+  return scope?.runId === runId ? scope.lock : undefined;
+}
+
+/** Thrown when a step that lost its lock tries to write; nothing was written. */
+export class LockLostError extends Error {
+  constructor() {
+    super("This step no longer holds the research run; its result was discarded");
+  }
+}
+
+/**
+ * Adds evidence passages for drafting (merged in the database, so parallel stories don't clash).
+ * Inside a step, only while the step still holds the run: a step that lost its lock must not
+ * replace passages the newer holder's claims point to (LockLostError).
+ */
 export async function saveEvidence(
   runId: string,
   passages: Record<string, EvidencePassage>,
 ): Promise<void> {
-  await db()
-    .$executeRaw`UPDATE "ResearchRun" SET "evidence" = "evidence" || ${JSON.stringify(clean(passages))}::jsonb WHERE "id" = ${runId}::uuid`;
+  const lock = heldLock(runId);
+  const fence = lock ? Prisma.sql` AND "stepLockToken" = ${lock}::uuid` : Prisma.empty;
+  const count = await db()
+    .$executeRaw`UPDATE "ResearchRun" SET "evidence" = "evidence" || ${JSON.stringify(clean(passages))}::jsonb WHERE "id" = ${runId}::uuid${fence}`;
+  if (lock && count === 0) throw new LockLostError();
 }
 
 /** Replaces the stories discovery dropped as off-topic (kept out of the polled run snapshot). */
 export async function saveOffTopic(runId: string, items: OffTopicItem[]): Promise<void> {
-  await db().researchRun.updateMany({
-    where: { id: runId },
+  const lock = heldLock(runId);
+  const { count } = await db().researchRun.updateMany({
+    where: { id: runId, ...(lock && { stepLockToken: lock }) },
     data: { offTopic: clean(items) },
   });
+  if (lock && count === 0) throw new LockLostError();
+}
+
+/**
+ * Why the current step must start no new work on `runId` (no more API calls), or null: the run was
+ * cancelled meanwhile, or this step's lock was taken over. Checked before each story and each draft.
+ */
+export async function stepInterrupted(runId: string): Promise<string | null> {
+  const row = await db().researchRun.findUnique({
+    where: { id: runId },
+    select: { stage: true, stepLockToken: true },
+  });
+  if (!row || row.stage === "cancelled") return "The research run was stopped.";
+  const lock = heldLock(runId);
+  if (lock && row.stepLockToken !== lock) return "This step lost its hold on the research run.";
+  return null;
 }
 
 /** Stories discovery dropped as off-topic; empty for older runs or an unknown id. */
@@ -228,18 +291,28 @@ export async function loadEvidence(runId: string): Promise<Record<string, Eviden
 }
 
 /**
- * Takes the run for one step until `ms` from now. Returns the lock (its expiry time, which is also
- * the holder's token for releaseStep and saveRun), or null when another request holds the run.
+ * Takes the run for one step for `ms` (database clock). Returns the lock's token (needed to renew,
+ * release and save while holding it), or null when another request or worker holds the run.
  * Atomic: the conditional update succeeds for exactly one caller.
  */
-export async function claimStep(runId: string, ms: number): Promise<Date | null> {
-  const now = new Date();
-  const lock = new Date(now.getTime() + ms);
-  const { count } = await db().researchRun.updateMany({
-    where: { id: runId, OR: [{ stepLockUntil: null }, { stepLockUntil: { lt: now } }] },
-    data: { stepLockUntil: lock },
-  });
-  return count === 1 ? lock : null;
+export async function claimStep(runId: string, ms: number): Promise<string | null> {
+  const rows = await db().$queryRaw<{ token: string }[]>`
+    UPDATE "ResearchRun"
+    SET "stepLockToken" = gen_random_uuid(), "stepLockUntil" = ${until(ms)}
+    WHERE "id" = ${runId}::uuid AND ("stepLockUntil" IS NULL OR "stepLockUntil" < ${DB_NOW})
+    RETURNING "stepLockToken"::text AS token`;
+  return rows[0]?.token ?? null;
+}
+
+/**
+ * Extends the lock to `ms` from now (database clock) while `lock` still holds it. False when it was
+ * taken over: another request claimed the run after this lock expired.
+ */
+export async function renewStep(runId: string, lock: string, ms: number): Promise<boolean> {
+  const count = await db().$executeRaw`
+    UPDATE "ResearchRun" SET "stepLockUntil" = ${until(ms)}
+    WHERE "id" = ${runId}::uuid AND "stepLockToken" = ${lock}::uuid`;
+  return count === 1;
 }
 
 /** How long a short action (resume, retry, verify one story) holds the run. */
@@ -251,12 +324,12 @@ const ACTION_LOCK_MS = 30_000;
  */
 export async function withRunLock<T>(
   runId: string,
-  fn: (lock: Date) => Promise<T>,
+  fn: (lock: string) => Promise<T>,
 ): Promise<T | null> {
   const lock = await claimStep(runId, ACTION_LOCK_MS);
   if (!lock) return null;
   try {
-    return await runWithLock(runId, lock, () => fn(lock));
+    return await runWithLock(runId, lock, ACTION_LOCK_MS, () => fn(lock));
   } finally {
     await releaseStep(runId, lock);
   }
@@ -270,14 +343,14 @@ export async function withRunLock<T>(
  */
 export async function saveReopenedRun(
   run: ResearchRun,
-  lock: Date,
+  lock: string,
 ): Promise<"ok" | "busy" | "stale"> {
   return db().$transaction(async (tx) => {
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(${START_LOCK})`;
     const active = await activeRunId(tx);
     if (active && active !== run.runId) return "busy";
     const { count } = await tx.researchRun.updateMany({
-      where: { id: run.runId, stage: { in: ["cancelled", "failed"] }, stepLockUntil: lock },
+      where: { id: run.runId, stage: { in: ["cancelled", "failed"] }, stepLockToken: lock },
       data: { stage: run.stage, data: json(structuredClone(run)) },
     });
     return count === 1 ? "ok" : "stale";
@@ -295,11 +368,11 @@ export async function deleteRun(runId: string): Promise<boolean> {
  * Releases the step lock after the step's snapshot is saved, only if it is still `lock`: a step
  * that outlived its lock must not free the lock another request now holds.
  */
-export async function releaseStep(runId: string, lock: Date): Promise<void> {
+export async function releaseStep(runId: string, lock: string): Promise<void> {
   await writes.get(runId);
   // updateMany: the run may have been deleted by an admin while this step ran.
   await db().researchRun.updateMany({
-    where: { id: runId, stepLockUntil: lock },
-    data: { stepLockUntil: null },
+    where: { id: runId, stepLockToken: lock },
+    data: { stepLockUntil: null, stepLockToken: null },
   });
 }

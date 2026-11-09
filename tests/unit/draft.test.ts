@@ -6,6 +6,7 @@ import { candidate, record } from "./fixtures";
 vi.mock("@/features/research/gemini", () => ({ draftArticle: vi.fn() }));
 vi.mock("@/features/research/run-store", () => ({
   saveRun: vi.fn(async () => true),
+  stepInterrupted: vi.fn(async () => null),
   loadEvidence: vi.fn(async () => ({})),
 }));
 

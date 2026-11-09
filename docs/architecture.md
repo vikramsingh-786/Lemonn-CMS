@@ -10,12 +10,18 @@ admin review them, and publish approved articles to the Lemonn public website.
 The dashboard and the full research pipeline exist as a prototype: discovery, ranking, claim
 verification and drafting. Runs live in PostgreSQL (`ResearchRun` table via Prisma,
 `run-store.ts`): the run snapshot in `data`, the official evidence passages for drafting in
-`evidence` (never returned by the API). `POST /api/research` only creates a run; the dashboard
-then calls `POST /api/research/[runId]/step` in a loop, and each call does one bounded piece of
-work and saves it (`pipeline.ts`): discover → rank → verify 3 stories per step → draft 2 per step
-→ completed. A per-run lock in the database (`stepLockUntil`) lets one request work on a run at a
-time; a cut-off step is repeated by the next one. This fits serverless limits (Vercel: 300 s per
-request). A run belongs to the account that started it: only that account's pages (or an admin's) drive, retry or cancel it; everyone else's pages watch it. `/runs` manages runs: admins every run, team members the runs they started (the API enforces the same; only admins delete runs from before accounts). Stop a running one, resume a stopped, cancelled or failed one where it stopped (`prepareResume`), or delete one with its articles. Closing the tab pauses a run; reopening it within 30 minutes resumes it. After 30 minutes without progress it is stopped for good (`getRun`), so an old run is never resumed on a stale window. Discovery reads
+`evidence` (never returned by the API). `POST /api/research` only creates a run. Every step goes
+through `stepOnce` (`pipeline.ts`): take the run's lock, do one bounded piece of work, save it,
+release: discover → rank → verify 3 stories per step → draft 2 per step → completed. Who calls it
+depends on `RESEARCH_DRIVER`: `browser` (default) — the owner's dashboard calls
+`POST /api/research/[runId]/step` in a loop; `worker` — Vercel Cron calls
+`GET /api/research/tick` every minute (`CRON_SECRET`), which runs steps of the active run for up
+to 2 minutes (`driveRun`), and pages only show progress. The lock (`stepLockUntil` +
+`stepLockToken`) uses the database clock and a random token, is renewed while a step works and
+expires 90 s after its holder dies; every save made during a step (run snapshot, evidence,
+off-topic) lands only while the token is still the step's, and a step starts no new story or
+draft once the run is cancelled or its lock is taken over. A cut-off step is repeated by the next
+one. Design and Vercel requirements: [phase-1/ARCHITECTURE.md](phase-1/ARCHITECTURE.md). A run belongs to the account that started it: only that account's pages (or an admin's) drive, retry or cancel it; everyone else's pages watch it. `/runs` manages runs: admins every run, team members the runs they started (the API enforces the same; only admins delete runs from before accounts). Stop a running one, resume a stopped, cancelled or failed one where it stopped (`prepareResume`), or delete one with its articles. Closing the tab pauses a run; reopening it within 30 minutes resumes it. After 30 minutes without progress it is stopped for good (`getRun`), so an old run is never resumed on a stale window. Discovery reads
 publishers' Google News sitemaps (config in `src/features/research/sitemaps.ts`) or, for sources
 without one, searches Tavily. It keeps stories from the last 24 hours on 7 topics (`src/features/research/topics.ts`): a title keyword decides; the publisher's keyword tags or a search excerpt count only in a business section, and non-finance sections are dropped. At most 200 per source; the dropped stories (newest 100 per source) are saved in their own column and listed on the research page when opened. Admins choose which sources are on by default (`/admin/sources`, `SourceSetting`); the dashboard switches change one run. Publisher fetches go through
 `src/lib/safe-fetch.ts`. Step 4 (`rank.ts`, weights in `rank-config.ts`) then drops undated and
@@ -66,8 +72,8 @@ started them, articles who last saved them. Forgotten passwords: the app sends n
 sets a new password on `/admin/users` (`setPassword`, not their own) and tells the person; that
 ends all of the account's sessions.
 
-Not built yet: a background worker (runs advance only while the dashboard is open), adding or
-removing sources (only their defaults can be changed), publishing and the audit log.
+Not built yet: the cron schedule itself (`vercel.json`, needs the Vercel Pro plan; until then runs
+advance only while the dashboard is open), adding or removing sources (only their defaults can be changed), publishing and the audit log.
 
 ## System boundaries
 
@@ -96,14 +102,14 @@ removing sources (only their defaults can be changed), publishing and the audit 
 
 ## Components
 
-| Component       | Responsibility                                | Status                |
-| --------------- | --------------------------------------------- | --------------------- |
-| Web app         | Admin UI, server actions, input validation    | Prototype             |
-| Database        | CMS data via Prisma + PostgreSQL              | Runs, articles, users |
-| Authentication  | Email/password accounts, roles                | Built (own accounts)  |
-| Job queue       | Durable queue between web app and worker      | Planned               |
-| Research worker | Fetch approved sources, dedupe, verify, draft | In request steps      |
-| Publishing      | Push approved articles to Lemonn via API      | Planned               |
+| Component       | Responsibility                                 | Status                     |
+| --------------- | ---------------------------------------------- | -------------------------- |
+| Web app         | Admin UI, server actions, input validation     | Prototype                  |
+| Database        | CMS data via Prisma + PostgreSQL               | Runs, articles, users      |
+| Authentication  | Email/password accounts, roles                 | Built (own accounts)       |
+| Job queue       | The `ResearchRun` row + its lease (PostgreSQL) | Built (no queue service)   |
+| Research worker | Fetch approved sources, dedupe, verify, draft  | Cron tick or browser steps |
+| Publishing      | Push approved articles to Lemonn via API       | Planned                    |
 
 ## Planned data flow
 

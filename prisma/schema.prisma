@@ -19,8 +19,11 @@ model ResearchRun {
   evidence      Json      @default("{}")
   /// Stories discovery dropped as off-topic (OffTopicItem[]), loaded only when an editor asks.
   offTopic      Json      @default("[]")
-  /// A step request holds the run until this time, so two requests never work on it at once.
+  /// A step holds the run until this time (database clock, renewed while it works), so two
+  /// requests or workers never work on it at once.
   stepLockUntil DateTime?
+  /// The holder's token: renewals, releases and saves only land while it is still theirs.
+  stepLockToken String?   @db.Uuid
   createdAt     DateTime  @default(now())
   updatedAt     DateTime  @updatedAt
   articles      Article[]
