@@ -186,3 +186,30 @@ DROP TABLE "OperationResult";
 ```
 
 Revert the code at the same time; the `passIds` field in old snapshots is ignored by older code.
+
+## Financial claim checks (Step 3)
+
+All in `figures.ts`, called from `gate()` on every fresh official passage the model says supports a
+claim. Gemini still only links claims to passages; these rules decide.
+
+| Check                               | Rule                                                                                                                                                                                                                                                                                                                                                                                                                  | Result when it fails                                              |
+| ----------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------- |
+| Figures, units, currency, rounding  | Unchanged (`checkFigure`, `amountConversions`). Bracketed table cells such as `(50.00)` (negative values) now count as table cells.                                                                                                                                                                                                                                                                                   | Unsupported                                                       |
+| Computed percent: direction         | A change the passage doesn't print must compute in the claim's direction. "to ₹X" is the current value and "from ₹Y" the comparison value.                                                                                                                                                                                                                                                                            | Unsupported (`partially_verified`, figure unconfirmed)            |
+| Computed percent: YoY/QoQ           | When the claim states a basis, the comparison value must sit in the column ending 12 months (YoY) or 3 months (QoQ) before the current value's, using the table's column dates. With no column dates, or cells that don't line up with them, the basis is **not assumed**.                                                                                                                                            | Unsupported                                                       |
+| Printed percent: direction          | Every occurrence in the passage says the opposite direction ("declined 12%", "-12%"). An occurrence with no direction or the same direction stops this. Negated words ("did not decline") don't count.                                                                                                                                                                                                                | **Contradicted** (`conflicting_evidence`)                         |
+| Printed percent: basis              | Every occurrence is labelled only with the other basis ("8% q-o-q" for a YoY claim).                                                                                                                                                                                                                                                                                                                                  | **Contradicted**                                                  |
+| Profit vs loss                      | The claim calls an amount a profit (loss), and every occurrence in the passage is a loss (profit): the nearest profit/loss label in its own row or phrase. In `Profit/(loss)` rows the sign decides. Bracketed and minus values are losses.                                                                                                                                                                           | **Contradicted**                                                  |
+| Periods                             | Q1–Q4 FYyy, H1/H2 FYyy, 9M FYyy, FYyy, or "quarter ended …" in the claim, against "quarter / half year / nine months / year ended <date>" in the passage. Covers numeric dates, "quarter and half year ended", and every column date of a header. A different period of the same kind fails, and so does a passage stating only other kinds of period. Stacked headers that name the kind without a date stay silent. | Unsupported (another period's figures neither confirm nor refute) |
+| Standalone/consolidated, deal stage | Unchanged.                                                                                                                                                                                                                                                                                                                                                                                                            | Unsupported                                                       |
+
+The excerpt for long documents now starts with `[Columns: …]`, the table's column-date header,
+alongside `[Units stated: …]`, so the basis can be checked.
+
+Not decided by these rules, so left to the model link and the existing checks:
+
+- Comparisons other than YoY/QoQ: half-year vs half-year, or year-to-date.
+- Ratios and multiples ("0.5x").
+- Ambiguous US-style dates (numeric dates are read day first).
+- Periods written as "September quarter" without a year or FY.
+- Direction words further than one clause from the percent.

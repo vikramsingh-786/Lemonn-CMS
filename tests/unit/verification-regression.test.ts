@@ -272,7 +272,9 @@ describe("R15 other normalisation gaps", () => {
   it("RISK R15: a date without a year matches any year (documents current behaviour)", () => {
     expect(checkFigure("October 28", "Board meeting held on October 28, 2019.").found).toBe(true);
   });
-  it("RISK R15: sign is not checked — 'loss of ₹50 crore' figure matches 'profit of Rs 50 crore'", () => {
+  // checkFigure stays sign-blind by design; since Phase 1 Step 3 the gate's movementCheck marks a
+  // loss claimed as a profit (or the reverse) as conflicting (financial-checks.test.ts).
+  it("R15: checkFigure alone does not read the sign — 'loss of ₹50 crore' matches 'profit of Rs 50 crore'", () => {
     expect(checkFigure("₹50 crore", "Net profit of Rs 50 crore.").found).toBe(true);
   });
 });

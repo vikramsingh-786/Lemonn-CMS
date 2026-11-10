@@ -39,7 +39,7 @@ when the first search finds no recent one); filings and pages whose URL dates th
 story are not read. A website counts as an organisation's own only if its name matches (one-word
 names also need the model's hint; game/media domains never), or it is in the known list of
 regulators and market bodies. Figures match across crore/lakh/million/billion to the claim's
-rounding (a filing's 633.27 million is the news' ₹63.33 crore). The excerpt the matcher sees includes the document's unit statement and the table rows where a claim's amounts appear in any unit. Share-price moves are not checked.
+rounding (a filing's 633.27 million is the news' ₹63.33 crore). The excerpt the matcher sees includes the document's unit statement, its table's column dates and the table rows where a claim's amounts appear in any unit. A percent change the filing doesn't print must compute in the claim's direction and, when the claim says YoY or QoQ, from that column; the period (quarter, half-year, nine months, year) must match; and a passage that states the opposite (a decline for a rise, a loss for a profit, the other basis) marks the claim conflicting ([phase-1/ARCHITECTURE.md](phase-1/ARCHITECTURE.md), "Financial claim checks"). Share-price moves are not checked.
 Claim and story statuses are decided by application code (`gate()`), never by the
 AI; "Core verified" means every high-importance claim is verified. Verified stories are queued for drafting by an evidence score (`draft-score.ts`, at most
 `DRAFT_TARGET`). While fewer than `DRAFT_MIN` (5) meet the evidence bar, verification continues

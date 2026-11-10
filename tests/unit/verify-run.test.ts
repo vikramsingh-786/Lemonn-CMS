@@ -224,4 +224,40 @@ describe("verification steps (mocked providers)", () => {
     expect(run.candidates.every((c) => c.status === "queued")).toBe(true);
     expect(run.warnings[0]).toContain("GEMINI_API_KEY");
   });
+
+  it("checks the comparison basis end to end: the excerpt of a long filing keeps its column dates", async () => {
+    // A long results filing: header far from the profit row, so only the excerpt reaches the gate.
+    // PAT 1,377 (Q2 FY27) vs 1,201 (Q1 FY27) vs 906 (Q2 FY26): +52% YoY, +14.7% QoQ.
+    const longFiling =
+      "TVS MOTOR COMPANY LIMITED Outcome of board meeting. (Rs. in crore) " +
+      "Particulars Quarter ended 30.09.2026 30.06.2026 30.09.2025 Half year ended 30.09.2026 30.09.2025 Year ended 31.03.2026 " +
+      "Notes to the results and segment information. ".repeat(250) +
+      "Profit after tax 1,377.00 1,201.00 906.00 2,578.00 1,790.00 3,912.00";
+    vi.mocked(safeFetch.fetchApproved).mockImplementation(async (url) => ({
+      url,
+      kind: url.includes("livemint") ? "html" : "text",
+      bytes: new TextEncoder().encode(
+        url.includes("livemint") ? "<html><p>Quarterly results.</p></html>" : longFiling,
+      ),
+    }));
+    const claimed = (text: string, pct: string) =>
+      vi.mocked(gemini.extractClaims).mockImplementation(async () => ({
+        entities: ["TVS Motor Company"],
+        claims: [{ ...claimFor("TVS Motor Company"), text, figures: [pct, "₹1,377 crore"] }],
+      }));
+
+    claimed("TVS Motor Company's net profit rose 52% YoY to ₹1,377 crore", "52%");
+    const right = makeRun();
+    await verifyAll(right, { ...env, NEWS_RESEARCH_MAX_VERIFY: 1 });
+    expect(longFiling.length).toBeGreaterThan(6000); // the excerpt path was taken
+    expect(right.candidates[0]!.claims[0]!.status).toBe("verified");
+
+    claimed("TVS Motor Company's net profit rose 15% YoY to ₹1,377 crore", "15%"); // the QoQ change
+    const swapped = makeRun();
+    await verifyAll(swapped, { ...env, NEWS_RESEARCH_MAX_VERIFY: 1 });
+    expect(swapped.candidates[0]!.claims[0]).toMatchObject({
+      status: "partially_verified",
+      unconfirmedFigures: ["15%"],
+    });
+  });
 });

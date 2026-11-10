@@ -5,8 +5,8 @@
 | 0. Baseline audit and plan               | Done 2026-11-10                          | `efe4867` |
 | Test safety (QA DB guard, tests tracked) | Done, verified                           | `efe4867` |
 | 1. Durable worker + database-clock lease | Done, verified locally; **not deployed** | `69da1dd` |
-| 2. Idempotent operations and budgets     | Done, verified locally; **not deployed** | see below |
-| 3. Structured claim validation           | Not started                              |           |
+| 2. Idempotent operations and budgets     | Done, verified locally; **not deployed** | `382366e` |
+| 3. Structured claim validation           | Done, verified locally; **not deployed** | see below |
 | 4. Sentence traceability                 | Not started                              |           |
 | 5. Headline / SEO validation             | Not started                              |           |
 | 6. Concurrency and crash tests           | Partly (Steps 1 and 2 tests)             |           |
@@ -120,3 +120,92 @@ Remaining risks:
   pass is not in the journal, so that pass may spend up to the limit again (one time only).
 - A stale holder whose lock was lost can still record a completed result for an identical input
   (by design, it is a valid result). It cannot reserve new attempts or save snapshots.
+
+## Step 3: deterministic financial claim checks
+
+Design: [ARCHITECTURE.md, "Financial claim checks"](ARCHITECTURE.md#financial-claim-checks-step-3).
+
+### Audit: already in place, kept unchanged
+
+Crore/lakh/million/billion/trillion/lakh-crore conversions to the claim's rounding; currency
+(₹ vs $); figures checked in the passage the matcher judged; amounts the extractor missed;
+negated and future deal stages; standalone vs consolidated; `Qn FYyy` against "quarter ended
+<Month> <year>"; derived percents from two values in one row.
+
+### Gaps found and closed
+
+| Gap (confirmed on the real M&M Q2 FY27 rows)                                        | Now                                                                                                                               |
+| ----------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
+| `derivedPercent` used `Math.abs`: "profit **rose** 16%" passed (it fell 15.9% QoQ)  | The change must go the claim's way ("to ₹X" current, "from ₹Y" comparison value)                                                  |
+| No YoY/QoQ check: "fell 16% **YoY**" passed (the 16% is QoQ; YoY it rose 25%)       | A stated basis must match the comparison value's column (from the header's column dates); never assumed without them              |
+| A printed "declined 12%" confirmed "rose 12%"; "8% q-o-q" confirmed "8% YoY"        | Contradiction (`conflicting_evidence`) when every occurrence says the opposite                                                    |
+| "Net loss of Rs 50 crore" / `Profit/(loss) (50.00)` confirmed "profit of ₹50 crore" | Contradiction                                                                                                                     |
+| Periods: only `Qn FYyy` vs worded "quarter ended" dates                             | H1/H2, 9M, FY, numeric dates, "quarter and half year ended", every header column date; another kind of period only is unsupported |
+| `(50.00)` table cells not read at all                                               | Read as table cells                                                                                                               |
+| Excerpts of long filings dropped the column header                                  | `[Columns: …]` stated first, like `[Units stated: …]`                                                                             |
+
+Deal and regulatory stages: no gap found beyond the existing negation and stage checks; unchanged.
+
+Changed: `figures.ts` (new checks; `checkFigure` takes the claim text; `inTableRow` reads bracketed
+cells), `verify.ts` (`gate()` runs `movementCheck`; a stated contradiction is
+`conflicting_evidence`), `extract.ts` (column header in the excerpt), `vitest.config.mts` (DB test
+timeout 30 s). No migration.
+
+### Tests
+
+25 files, 221 tests. 24 new in `financial-checks.test.ts`: correct YoY and QoQ, YoY/QoQ
+substitution both ways, a basis with no column dates (not assumed), a change with no stated basis
+(still verified, as before), printed basis contradiction, rose/fell contradiction (computed and
+printed), "from ₹X" direction, negative values and negated words, silence without a direction,
+profit/loss contradictions (prose and `Profit/(loss)` table, both ways, and no false positive from
+a neighbouring row), periods (quarter, H1, 9M, FY, numeric and worded dates; same-kind mismatch;
+other-kind only; header columns; stacked headers), period mismatch unsupported and not
+contradicted, unit conversion and currency, negated deal stage, missing evidence, and the excerpt
+keeping column dates. 1 new end-to-end in `verify-run.test.ts`: `verifyStep` with fake Gemini,
+Tavily and page fetches on a >6,000-character filing, verifying "rose 52% YoY" and keeping
+"rose 15% YoY" (the QoQ change) partially verified with 15% unconfirmed. The live M&M and all
+earlier regression fixtures pass unchanged.
+
+Fault injection (each applied, tests run, reverted; all caught):
+
+| Break                                            | Caught by                  |
+| ------------------------------------------------ | -------------------------- |
+| Computed change ignores direction                | 1 test                     |
+| Computed change ignores the stated YoY/QoQ basis | 3 tests (incl. end-to-end) |
+| Profit/loss not checked                          | 2 tests                    |
+| Printed direction not checked                    | 2 tests                    |
+| Period "other kind only" rule off                | 1 test                     |
+| `gate()` ignores stated contradictions           | 4 tests                    |
+| Excerpt drops the column header                  | 1 test                     |
+
+Full-suite runs on the final code: 1 of 3 passed all 221 tests; Step 3's tests passed in all three.
+The other two each failed one different time-sensitive test from earlier work (the scrypt-based
+admin set-password test after 168 s; the 600 ms lease-renewal test after 1,048 s, a 1.5 s sleep),
+while the machine's load average was 10–26 and its clock jumped two hours between checks; the
+suite took up to 1,072 s instead of ~35 s. Treat these two as environmental until rerun on an
+idle machine. `next build` (16 min under that load), `tsc` (0 errors), ESLint (clean) and Prettier
+pass; `npx pnpm@10.34.7` itself hung for 76 min on the registry, so the tools were run from
+`node_modules/.bin`.
+
+Intentional test changes: the `RISK R15` sign test is renamed (checkFigure alone stays sign-blind
+by design; the gate now catches the case). DB-backed tests get a 30 s timeout: on this machine
+(load average 7–10 from other processes during this step) the Step 2 budget test, whose fake 503s
+trigger Tavily's real 1 s + 2 s retry back-off, and the existing scrypt-based auth test exceeded
+Vitest's 5 s default. No assertion changed.
+
+### Known limitations and ambiguous cases
+
+- A stated YoY/QoQ with a computed (unprinted) percent is only verified when the passage has the
+  table's column dates and the row's cells line up with them. Otherwise it stays partially verified
+  (stricter than before, by design).
+- Half-year-on-half-year, year-to-date and nine-month comparisons are not basis-checked; only
+  12-month and 3-month column gaps are recognised.
+- Direction is read from the percent's own clause (nearest word before it, else first after);
+  "while"/"but" split clauses. Long or unusual phrasing gives no direction, which is silent, not
+  contradicted.
+- Profit/loss uses the nearest label in the amount's own row or phrase; amounts with no
+  profit/loss label are not judged.
+- Numeric dates are read day first (Indian filings). "September quarter" without FY/year, ratios
+  ("0.5x") and EPS signs are not interpreted.
+- A claim mentioning a full year (FY27) as a target rather than its period may be read as a period
+  claim; against a results table without that year it stays partially verified.

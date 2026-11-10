@@ -31,7 +31,12 @@ export default defineConfig({
         extends: true,
         test: { name: "unit", include: ["tests/unit/**/*.test.{ts,tsx}"], exclude: DB_TESTS },
       },
-      { extends: true, test: { name: "db", include: DB_TESTS, fileParallelism: false } },
+      {
+        extends: true,
+        // DB round trips (and the providers' real retry back-off, 1 s + 2 s, in the budget test)
+        // exceed Vitest's 5 s default on a loaded machine.
+        test: { name: "db", include: DB_TESTS, fileParallelism: false, testTimeout: 30_000 },
+      },
     ],
   },
 });

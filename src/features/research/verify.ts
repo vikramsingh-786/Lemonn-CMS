@@ -5,7 +5,7 @@ import { pool } from "@/lib/pool";
 import { FetchError, fetchApproved, isWithinDomain } from "@/lib/safe-fetch";
 import { buildDraftQueue, meetsEvidenceBar, verificationScore } from "./draft-score";
 import { articleText, documentText, namesOrganisationExactly, relevantExcerpt } from "./extract";
-import { basisAndPeriod, checkFigure, dateHint, stageSupported } from "./figures";
+import { basisAndPeriod, checkFigure, dateHint, movementCheck, stageSupported } from "./figures";
 import {
   extractClaims,
   matchEvidence,
@@ -926,7 +926,11 @@ export function figuresToCheck(cl: { text: string; figures: readonly string[] })
  * Figures and the stage are checked in the passage the matcher judged (`excerpts`), not anywhere in
  * the document. Every amount and percentage written in the claim is checked, also when the
  * extractor left it out of `figures`. The stage is checked only for deals and corporate actions.
- * The reporting basis (standalone/consolidated) and quarter must not contradict the passage.
+ * The reporting basis (standalone/consolidated) and period (quarter, half-year, nine months, year)
+ * must not differ from the passage's. A percent change the passage doesn't print must compute from
+ * its figures in the claim's direction and, when the claim states YoY/QoQ, from that column.
+ * conflicting_evidence also when the official passage itself states the opposite (movementCheck):
+ * a fall for a rise, a loss for a profit, the other comparison basis.
  */
 export function gate(
   c: CandidateReport,
@@ -973,16 +977,21 @@ export function gate(
     const figures = figuresToCheck(cl);
     const checks = fresh.map((l) => {
       const text = excerpts?.get(l.evidenceId) ?? byId.get(l.evidenceId)!.text;
-      const missing = figures.filter((f) => !checkFigure(f, text, figures).found);
+      const missing = figures.filter((f) => !checkFigure(f, text, figures, cl.text).found);
+      const movement = movementCheck(cl.text, figures, text);
       const notes = [
-        ...missing.map((f) => checkFigure(f, text, figures).note),
+        ...missing.map((f) => checkFigure(f, text, figures, cl.text).note),
         ...(STAGED_TYPES.has(cl.type) ? [stageSupported(cl.stage, text)] : []),
         basisAndPeriod(cl.text, text),
+        movement,
       ]
         .map((r) => (typeof r === "string" ? r : r.found ? "" : r.note))
         .filter(Boolean);
-      return { link: l, notes, missing };
+      return { link: l, notes, missing, contradicted: movement.contradicts ? movement.note : null };
     });
+    // The official text itself states the opposite (a fall for a rise, a loss for a profit, the
+    // other comparison basis): decided by code, whatever the model's link says.
+    const stated = checks.find((x) => x.contradicted);
     const full = checks.find((x) => x.notes.length === 0);
     // Figures that no official passage confirmed although the source otherwise supports the claim:
     // drafts and articles may not print them (a filing that has the data but not this number
@@ -1002,6 +1011,9 @@ export function gate(
     if (contradiction) {
       status = "conflicting_evidence";
       why = `An official source contradicts it: ${contradiction.explanation}`;
+    } else if (stated) {
+      status = "conflicting_evidence";
+      why = `The official source contradicts it: ${stated.contradicted}.`;
     } else if (full) {
       status = "verified";
       why = `Confirmed by ${cl.authority}'s official source, figures and dates included: ${full.link.explanation}`;
