@@ -82,8 +82,9 @@ export function ArticlesList({ articles }: { articles: ArticleSummary[] }) {
                     </Badge>
                     <Badge variant="outline">{a.category}</Badge>
                     <span className="text-muted-foreground">
-                      Edited {formatIst(a.updatedAt)}
-                      {a.updatedByName && ` by ${a.updatedByName}`}
+                      {a.approvedAt
+                        ? `Approved ${formatIst(a.approvedAt)} by ${a.approvedByName ?? "a removed account"}`
+                        : `Edited ${formatIst(a.updatedAt)}${a.updatedByName ? ` by ${a.updatedByName}` : ""}`}
                     </span>
                   </div>
                   <p className="mt-1.5 line-clamp-2 font-medium">{a.headline}</p>

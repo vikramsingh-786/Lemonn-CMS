@@ -97,9 +97,29 @@ model Article {
   /// Who saved it last (null for edits from before accounts existed).
   updatedById    String?     @db.Uuid
   updatedBy      User?       @relation(fields: [updatedById], references: [id], onDelete: SetNull)
+  events         ArticleEvent[]
 
   @@unique([runId, candidateId])
   @@index([status, updatedAt])
+}
+
+/// What happened to an article, by whom and when (the approval record): created | saved | ready |
+/// rejected | restored | reopened. Never edited or deleted while the article exists.
+model ArticleEvent {
+  id        String   @id @default(uuid()) @db.Uuid
+  articleId String   @db.Uuid
+  article   Article  @relation(fields: [articleId], references: [id], onDelete: Cascade)
+  kind      String
+  /// Rejection reason, what the editor confirmed when marking ready, or why it reopened.
+  note      String   @default("")
+  /// The article's version after this event.
+  version   Int
+  /// Null once the account is deleted (accounts are deactivated, not deleted, so rarely).
+  userId    String?  @db.Uuid
+  user      User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
+  at        DateTime @default(now())
+
+  @@index([articleId, at])
 }
 
 /// A CMS account. Grant access by changing `role` here: admin | team | user.
@@ -119,6 +139,7 @@ model User {
   sessions     Session[]
   runs         ResearchRun[]
   articles     Article[]
+  articleEvents ArticleEvent[]
 }
 
 /// A signed-in browser. The cookie holds a random token; only its SHA-256 is stored here, so

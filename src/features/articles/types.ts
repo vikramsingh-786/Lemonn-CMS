@@ -14,6 +14,20 @@ export type ArticleFields = {
   tags: string[];
 };
 
+/** What happened to an article: the approval record. */
+export type ArticleEventKind = "created" | "saved" | "ready" | "rejected" | "restored" | "reopened";
+
+export type ArticleEvent = {
+  kind: ArticleEventKind;
+  /** Rejection reason, what the editor confirmed when marking ready, or why it reopened. */
+  note: string;
+  /** The article's version after the event. */
+  version: number;
+  at: string;
+  /** Null when the account no longer exists. */
+  userName: string | null;
+};
+
 export type Article = ArticleFields & {
   id: string;
   runId: string;
@@ -26,6 +40,8 @@ export type Article = ArticleFields & {
   updatedAt: string;
   /** Name of the account that saved it last (null before accounts existed). */
   updatedByName: string | null;
+  /** Oldest first. Empty for articles edited before 4 Dec 2026 (no record was kept). */
+  history: ArticleEvent[];
 };
 
 export type ArticleSummary = Pick<
@@ -38,7 +54,11 @@ export type ArticleSummary = Pick<
   | "category"
   | "updatedAt"
   | "updatedByName"
->;
+> & {
+  /** Who marked it ready, and when (ready articles with a recorded approval only). */
+  approvedByName: string | null;
+  approvedAt: string | null;
+};
 
 /** What the editor shows beside the text: the AI draft it came from and the story's evidence. */
 export type ArticleContext = {
@@ -49,6 +69,8 @@ export type ArticleContext = {
   >;
   /** Topic names a category may take. */
   categories: string[];
+  /** Verification's warnings about the story; marking ready needs the editor to confirm them. */
+  warnings: string[];
 };
 
 /** PATCH /api/articles/[id] body. */
@@ -58,6 +80,10 @@ export type ArticleSaveRequest = ArticleFields & {
   status?: ArticleStatus;
   /** Required to mark a partially verified story ready: the editor checked those claims. */
   confirmPartial?: boolean;
+  /** Required to mark a story with verification warnings ready: the editor checked them. */
+  confirmWarnings?: boolean;
+  /** Required when rejecting: why. */
+  reason?: string;
 };
 
 /** Checks that block "ready": facts and compliance. Lengths are editorial advice only. */

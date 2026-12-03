@@ -62,9 +62,13 @@ runs; `/articles/[id]` is the editor (`src/features/articles/`): headline, summa
 subset body (headings, lists, quotes, bold, italic, rendered as React elements, never raw HTML),
 SEO fields, category and tags, beside a fact sheet of the story's claims and evidence. Every save
 re-runs the draft checks against the story's evidence (`checkArticle`). Status: `draft` →
-`ready` (figures, copying and advice checks must pass; a partially verified story also needs the
-editor's confirmation) or `rejected`; editing a ready article returns it to `draft`. Saves carry
-a `version`, so a stale tab gets 409 instead of overwriting.
+`ready` (figures, copying, advice and hype checks must pass; a partially verified story also
+needs the editor's confirmation, and so does a story with verification warnings) or `rejected`
+(with a reason); editing a ready article returns it to `draft`. Saves carry a `version`, so a
+stale tab gets 409 instead of overwriting. Every change of text or status writes an
+`ArticleEvent` in the same transaction (created, saved, ready, rejected, restored, reopened; who,
+when, the version, and the reason or confirmations): the editor shows it as History, and
+`/articles` shows who approved each ready article.
 
 Accounts (`src/lib/auth.ts`, `roles.ts`): anyone can sign up at `/signup` with an email and a
 password (≥ 10 characters, scrypt-hashed, `password.ts`); new accounts get role `user`

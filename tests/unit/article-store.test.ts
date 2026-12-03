@@ -1,7 +1,7 @@
 // Integration test against the QA database (TEST_DATABASE_URL, see tests/setup); skipped without one.
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import type { ResearchDraft, ResearchRun } from "@/features/research/types";
+import type { ResearchDraft, ResearchRun, StoryFlag } from "@/features/research/types";
 import { candidate, record } from "./fixtures";
 
 import { hasDb } from "./qa-db";
@@ -47,6 +47,7 @@ function draft(verificationStatus: ResearchDraft["verificationStatus"]): Researc
 
 async function makeRun(
   verificationStatus: ResearchDraft["verificationStatus"] = "verified",
+  flags: StoryFlag[] = [],
 ): Promise<string> {
   const runId = randomUUID();
   runIds.push(runId);
@@ -75,6 +76,7 @@ async function makeRun(
         excerpt: "Profit After Tax grew by 52% at Rs. 1,377 Crores in Q2 FY27.",
       }),
     ],
+    flags,
   });
   const run = {
     runId,
@@ -215,5 +217,87 @@ describe.skipIf(!hasDb)("article store (PostgreSQL)", () => {
     expect(
       await store.saveArticle(randomUUID(), { ...fieldsOf(a), version: 1 }, userId),
     ).toMatchObject({ ok: false, status: 404 });
+  });
+
+  it("records who did what: opened, edited, marked ready (with confirmations), reopened", async () => {
+    const a = (await store.articleForDraft(await makeRun("partially_verified"), "c1", userId))!;
+    expect(a.history).toMatchObject([
+      { kind: "created", version: 1, userName: "Test Editor", note: "Opened from the AI draft" },
+    ]);
+    const edited = { ...fieldsOf(a), summary: "TVS Motor Company's quarterly profit rose 52%." };
+    expect((await store.saveArticle(a.id, { ...edited, version: 1 }, userId)).ok).toBe(true);
+    // A save that changes nothing records nothing.
+    expect((await store.saveArticle(a.id, { ...edited, version: 2 }, userId)).ok).toBe(true);
+    const ready = await store.saveArticle(
+      a.id,
+      { ...edited, version: 3, status: "ready", confirmPartial: true },
+      userId,
+    );
+    expect(ready.ok).toBe(true);
+    const reopened = await store.saveArticle(
+      a.id,
+      { ...edited, headline: "TVS Motor Q2 profit rises 52%", version: 4 },
+      userId,
+    );
+    expect(reopened.ok && reopened.article.status).toBe("draft");
+    const history = reopened.ok ? reopened.article.history : [];
+    expect(history.map((e) => [e.kind, e.version])).toEqual([
+      ["created", 1],
+      ["saved", 2],
+      ["ready", 4],
+      ["reopened", 5],
+    ]);
+    expect(history[2]!.note).toBe("Confirmed the partially verified claims.");
+    expect(history[3]!.note).toBe("Text changed after it was marked ready.");
+    expect(history.every((e) => e.userName === "Test Editor")).toBe(true);
+  });
+
+  it("needs a reason to reject, records it, and records the restore", async () => {
+    const a = (await store.articleForDraft(await makeRun(), "c1", userId))!;
+    expect(
+      await store.saveArticle(a.id, { ...fieldsOf(a), version: 1, status: "rejected" }, userId),
+    ).toMatchObject({ ok: false, status: 422 });
+    const rejected = await store.saveArticle(
+      a.id,
+      { ...fieldsOf(a), version: 1, status: "rejected", reason: "Old news: filed last week" },
+      userId,
+    );
+    expect(rejected).toMatchObject({ ok: true, article: { status: "rejected" } });
+    const restored = await store.saveArticle(
+      a.id,
+      { ...fieldsOf(a), version: 2, status: "draft" },
+      userId,
+    );
+    const history = restored.ok ? restored.article.history : [];
+    expect(history.slice(1).map((e) => [e.kind, e.note])).toEqual([
+      ["rejected", "Old news: filed last week"],
+      ["restored", ""],
+    ]);
+  });
+
+  it("needs the editor to confirm verification's warnings before marking ready", async () => {
+    const flag: StoryFlag = {
+      kind: "old_news",
+      note: "The official source is dated 2026-10-20, 8 days before this story.",
+    };
+    const runId = await makeRun("verified", [flag]);
+    const a = (await store.articleForDraft(runId, "c1", userId))!;
+    const context = await store.getArticleContext(a);
+    expect(context!.warnings).toEqual([flag.note]);
+    expect(
+      await store.saveArticle(a.id, { ...fieldsOf(a), version: 1, status: "ready" }, userId),
+    ).toMatchObject({ ok: false, status: 422, message: expect.stringContaining("warnings") });
+    const ready = await store.saveArticle(
+      a.id,
+      { ...fieldsOf(a), version: 1, status: "ready", confirmWarnings: true },
+      userId,
+    );
+    expect(ready.ok && ready.article.history.at(-1)).toMatchObject({
+      kind: "ready",
+      note: "Confirmed 1 verification warning.",
+    });
+    const listed = (await store.listArticles(runId))[0]!;
+    expect(listed).toMatchObject({ status: "ready", approvedByName: "Test Editor" });
+    expect(listed.approvedAt).not.toBeNull();
   });
 });
