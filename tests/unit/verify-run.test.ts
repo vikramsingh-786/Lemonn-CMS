@@ -11,6 +11,12 @@ vi.mock("@/features/research/run-store", () => ({
   stepInterrupted: vi.fn(async () => null),
   saveEvidence: vi.fn(async () => {}),
 }));
+vi.mock("@/features/research/official-index", async (importActual) => ({
+  ...(await importActual<typeof import("@/features/research/official-index")>()),
+  pollOfficialFeeds: vi.fn(async () => []),
+  findOfficialDocuments: vi.fn(async () => []),
+  cacheDocumentText: vi.fn(async () => {}),
+}));
 vi.mock("@/lib/safe-fetch", async (importActual) => ({
   ...(await importActual<typeof import("@/lib/safe-fetch")>()),
   fetchApproved: vi.fn(),
