@@ -90,6 +90,29 @@ export type DealStage =
 
 export type EvidenceRelation = "supports" | "contradicts" | "does_not_establish";
 
+/**
+ * How the story states a claim: as its own fact, attributed to someone ("the company said"), as a
+ * forecast (guidance, expected), or as an opinion (analyst views; not checked).
+ */
+export type ClaimBasis = "fact" | "attributed" | "forecast" | "opinion";
+
+/** One place verification looked for a claim's official evidence, and what came of it. */
+export type SearchStep = {
+  /** E.g. "Official index (SEBI)", "Exchange filings (BSE, NSE)", "Company website". */
+  source: string;
+  outcome: "found" | "nothing" | "failed" | "skipped";
+  detail: string;
+};
+
+/** A deterministic check (application code, not the AI) of a claim against an official passage. */
+export type CalculationCheck = {
+  check: "figure" | "stage" | "basis_period" | "direction";
+  /** The figure, stage or aspect checked. */
+  subject: string;
+  passed: boolean;
+  note: string;
+};
+
 export type ClaimAssessment = {
   id: string;
   claim: string;
@@ -111,6 +134,14 @@ export type ClaimAssessment = {
    * reporter's miscomputed percentage). Drafts and articles may not state them. Absent in older runs.
    */
   unconfirmedFigures?: string[];
+  /** Absent in older runs. */
+  basis?: ClaimBasis;
+  /** When the event happened, as the story writes it ("October 28", "Q2 FY27"); "" if not stated. */
+  eventDate?: string;
+  /** Where verification looked for official evidence, in order. */
+  searchPlan?: SearchStep[];
+  /** The checks run against the official passage that decided the status (none: no such passage). */
+  calculations?: { evidenceUrl: string; results: CalculationCheck[] };
 };
 
 export type OfficialSourceCheck = {
@@ -156,6 +187,13 @@ export type CandidateReport = {
   /** Evidence + claim strength (null until verified); decides the draft queue order. */
   verificationScore: number | null;
   verificationScoreReasons: string[];
+  /**
+   * Who the story credits as its source (a wire agency, a company release, an exchange filing), as
+   * the story says it; "" when it credits no one. The discovery publisher is `publisher`.
+   */
+  originalSource?: string;
+  /** Pages this story's verification could not read (reason: URL). Absent in older runs. */
+  retrievalFailures?: string[];
 };
 
 /** A story chosen for drafting (Step 6), best evidence first; at most DRAFT_TARGET. */

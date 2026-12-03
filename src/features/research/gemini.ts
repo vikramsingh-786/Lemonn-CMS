@@ -260,6 +260,10 @@ export const DEAL_STAGES = [
   "not_applicable",
 ] as const;
 
+export const CLAIM_BASES = ["fact", "attributed", "forecast", "opinion"] as const;
+/** Claims kept per story (claims about the same organisation share their searches). */
+export const MAX_CLAIMS = 6;
+
 const extractedClaimSchema = z.object({
   text: z.string().min(1).max(600),
   type: z.enum(CLAIM_TYPES),
@@ -270,6 +274,9 @@ const extractedClaimSchema = z.object({
   figures: z.array(z.string().max(100)).max(12),
   authorityWebsite: z.string().max(200),
   stage: z.enum(DEAL_STAGES),
+  // Optional in the type only (older fixtures); the model is always asked for them.
+  basis: z.enum(CLAIM_BASES).optional(),
+  eventDate: z.string().max(100).optional(),
 });
 export type ExtractedClaim = z.infer<typeof extractedClaimSchema>;
 
@@ -278,8 +285,9 @@ const EXTRACT_PROMPT = `You extract checkable factual claims from a financial ne
 The user message is JSON: {headline, publisher, text}. ${UNTRUSTED}
 
 Return:
+- originalSource: who the story credits as the source of its news, as written (e.g. "PTI", "Reuters", "company press release", "exchange filing", "RBI statement"), or "" if it credits no one
 - entities: the organisations and people the story is about. Do not merge related entities: a subsidiary and its parent are different (Jio Platforms is not Reliance Industries).
-- claims: up to 4 of the story's most important factual claims, each with
+- claims: up to ${MAX_CLAIMS} of the story's most important factual claims, each with
   - text: the claim as one self-contained sentence, with the figures exactly as written in the story
   - type: one of ${CLAIM_TYPES.join(", ")}
   - materiality: high (the core news), medium (important supporting fact) or low (background/colour)
@@ -289,19 +297,22 @@ Return:
   - figures: every number, amount, percentage and date in the claim, copied exactly as written (e.g. "Rs 1,377 crore", "52%", "October 28")
   - authorityWebsite: your best guess of the authority's official website domain (e.g. "tvsmotor.com"), or "" if unsure. This is only a hint.
   - stage: for deals, approvals and corporate actions, the stage the story asserts: proposed (exploring/considering/in talks), announced, approved, completed or cancelled. Use not_applicable for everything else (results, data releases, appointments).
+  - basis: fact (the story states it as fact), attributed (the story attributes it to someone: "the company said", "according to sources"), forecast (an expectation, guidance or target about the future) or opinion (a view or judgement)
+  - eventDate: when the event happened or will happen, as written in the story (e.g. "October 28", "Q2 FY27", "on Tuesday"), or "" if not stated
 
 Only use facts stated in the text. Do not add facts, opinions or predictions. Skip analyst views and price targets.`;
 
-/** Entities and up to 4 claims from one story (fast model). */
+/** Entities, the credited source and up to MAX_CLAIMS claims from one story (fast model). */
 export async function extractClaims(
   story: { headline: string; publisher: string; text: string },
   access: GeminiAccess,
-): Promise<{ entities: string[]; claims: ExtractedClaim[] }> {
+): Promise<{ entities: string[]; claims: ExtractedClaim[]; originalSource?: string }> {
   const result = await geminiJson({
     access,
     system: EXTRACT_PROMPT,
     input: { ...story, text: story.text.slice(0, 8000) },
     responseSchema: objectOf({
+      originalSource: str,
       entities: strArray,
       claims: {
         type: "ARRAY",
@@ -315,16 +326,23 @@ export async function extractClaims(
           figures: strArray,
           authorityWebsite: str,
           stage: enumOf(DEAL_STAGES),
+          basis: enumOf(CLAIM_BASES),
+          eventDate: str,
         }),
       },
     }),
     output: z.object({
+      originalSource: z.string().max(200).optional(),
       entities: z.array(z.string().max(200)).max(20),
       claims: z.array(extractedClaimSchema),
     }),
-    maxOutputTokens: 4096,
+    maxOutputTokens: 6144,
   });
-  return { entities: result.entities, claims: result.claims.slice(0, 4) };
+  return {
+    entities: result.entities,
+    claims: result.claims.slice(0, MAX_CLAIMS),
+    ...(result.originalSource !== undefined && { originalSource: result.originalSource }),
+  };
 }
 
 /* ---------- Step 5b: claim ↔ evidence matching ---------- */

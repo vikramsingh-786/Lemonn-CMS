@@ -91,6 +91,38 @@ describe("Gemini", () => {
     expect(await extractClaims(story, access())).toEqual({ entities: ["A"], claims: [] });
   });
 
+  it("keeps the credited source, each claim's basis and date, and at most 6 claims", async () => {
+    const claim = (i: number) => ({
+      text: `Claim ${i}`,
+      type: "earnings",
+      materiality: "high",
+      entities: ["A"],
+      authority: "A",
+      authorityKind: "company",
+      figures: [],
+      authorityWebsite: "",
+      stage: "not_applicable",
+      basis: "attributed",
+      eventDate: "Q2 FY27",
+    });
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue(
+        answer(
+          JSON.stringify({
+            originalSource: "PTI",
+            entities: ["A"],
+            claims: [1, 2, 3, 4, 5, 6, 7].map(claim),
+          }),
+        ),
+      ),
+    );
+    const out = await extractClaims(story, access());
+    expect(out.originalSource).toBe("PTI");
+    expect(out.claims).toHaveLength(6);
+    expect(out.claims[0]).toMatchObject({ basis: "attributed", eventDate: "Q2 FY27" });
+  });
+
   it("treats malformed output as a failure (never guesses)", async () => {
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue(answer('{"entities": "oops"}')));
     await expect(extractClaims(story, access())).rejects.toMatchObject({ kind: "bad_response" });

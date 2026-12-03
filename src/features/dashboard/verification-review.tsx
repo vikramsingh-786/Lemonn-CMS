@@ -5,7 +5,14 @@ import { useState } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
-import type { CandidateReport, EvidenceRecord, ResearchRun } from "@/features/research/types";
+import type {
+  CalculationCheck,
+  CandidateReport,
+  ClaimAssessment,
+  EvidenceRecord,
+  ResearchRun,
+  SearchStep,
+} from "@/features/research/types";
 import { formatIst } from "./format";
 import { CandidateStatusBadge, ClaimStatusBadge, SourceLink } from "./status";
 
@@ -14,6 +21,27 @@ const SOURCE_TYPE_LABEL: Record<EvidenceRecord["sourceType"], string> = {
   official_company: "Company site",
   government_regulator: "Regulator / government",
   independent_news: "Independent news",
+};
+
+const BASIS_LABEL: Record<NonNullable<ClaimAssessment["basis"]>, string | null> = {
+  fact: null,
+  attributed: "Attributed",
+  forecast: "Forecast",
+  opinion: "Opinion",
+};
+
+const OUTCOME_CLASS: Record<SearchStep["outcome"], string> = {
+  found: "text-success",
+  nothing: "text-muted-foreground",
+  failed: "text-warning",
+  skipped: "text-muted-foreground",
+};
+
+const CHECK_LABEL: Record<CalculationCheck["check"], string> = {
+  figure: "Figure",
+  stage: "Deal stage",
+  basis_period: "Basis / period",
+  direction: "Direction",
 };
 
 /** Not-processed stories that a retry would pick up (failed, interrupted or stopped by a limit). */
@@ -162,7 +190,10 @@ function Details({ c }: { c: CandidateReport }) {
     <div className="space-y-5 text-xs text-foreground">
       <div className="flex flex-wrap items-center gap-2">
         <CandidateStatusBadge candidate={c} />
-        <SourceLink href={c.url}>{c.publisher} · original report</SourceLink>
+        <SourceLink href={c.url}>Found via {c.publisher}</SourceLink>
+        {c.originalSource && (
+          <span className="text-muted-foreground">· credits {c.originalSource}</span>
+        )}
       </div>
       <p className="text-muted-foreground">{c.statusReason}</p>
       {c.verificationScore !== null && (
@@ -187,10 +218,14 @@ function Details({ c }: { c: CandidateReport }) {
                   ) : (
                     <ClaimStatusBadge status={claim.status} />
                   )}
+                  {claim.basis && BASIS_LABEL[claim.basis] && (
+                    <Badge variant="neutral">{BASIS_LABEL[claim.basis]}</Badge>
+                  )}
                   <span className="text-muted-foreground">
                     {claim.materiality} materiality · {claim.type.replace(/_/g, " ")}
                     {claim.stage !== "not_applicable" && ` · stage: ${claim.stage}`} · authority:{" "}
                     {claim.authority}
+                    {claim.eventDate && ` · when: ${claim.eventDate}`}
                   </span>
                 </div>
                 <p className="mt-1 font-medium">{claim.claim}</p>
@@ -224,6 +259,18 @@ function Details({ c }: { c: CandidateReport }) {
                       })}
                   </ul>
                 )}
+                {claim.calculations && (
+                  <Calculations
+                    checks={claim.calculations}
+                    title={
+                      c.evidence.find((e) => e.url === claim.calculations!.evidenceUrl)?.title ||
+                      claim.calculations.evidenceUrl
+                    }
+                  />
+                )}
+                {claim.searchPlan && claim.searchPlan.length > 0 && (
+                  <Plan steps={claim.searchPlan} />
+                )}
               </li>
             ))}
           </ul>
@@ -241,6 +288,17 @@ function Details({ c }: { c: CandidateReport }) {
                 {s.domain && <span className="font-mono">{s.domain}</span>}
                 <span className="text-muted-foreground">{s.reason}</span>
               </li>
+            ))}
+          </ul>
+        </div>
+      )}
+
+      {c.retrievalFailures && c.retrievalFailures.length > 0 && (
+        <div>
+          <h3 className="text-sm font-semibold">Pages that could not be read</h3>
+          <ul className="mt-2 space-y-0.5 break-all text-muted-foreground">
+            {c.retrievalFailures.map((f) => (
+              <li key={f}>{f}</li>
             ))}
           </ul>
         </div>
@@ -274,5 +332,62 @@ function Details({ c }: { c: CandidateReport }) {
         </div>
       )}
     </div>
+  );
+}
+
+/** The deterministic checks behind a claim's status, against one official passage. */
+function Calculations({
+  checks,
+  title,
+}: {
+  checks: NonNullable<ClaimAssessment["calculations"]>;
+  title: string;
+}) {
+  const failed = checks.results.filter((r) => !r.passed).length;
+  return (
+    <details className="mt-2">
+      <summary className="cursor-pointer text-muted-foreground">
+        Checks against the official source ({checks.results.length - failed} passed
+        {failed > 0 && `, ${failed} failed`})
+      </summary>
+      <p className="mt-1 flex min-w-0">
+        <SourceLink href={checks.evidenceUrl}>{title}</SourceLink>
+      </p>
+      <ul className="mt-1 space-y-0.5">
+        {checks.results.map((r, i) => (
+          <li key={i} className="flex items-baseline gap-2">
+            <span className={r.passed ? "shrink-0 text-success" : "shrink-0 text-warning"}>
+              {r.passed ? "✓" : "✗"}
+            </span>
+            <span>
+              {CHECK_LABEL[r.check]}: <span className="font-medium">{r.subject}</span>
+              {r.note && <span className="text-muted-foreground"> · {r.note}</span>}
+            </span>
+          </li>
+        ))}
+      </ul>
+    </details>
+  );
+}
+
+/** Where verification looked for a claim's official evidence. */
+function Plan({ steps }: { steps: readonly SearchStep[] }) {
+  return (
+    <details className="mt-2">
+      <summary className="cursor-pointer text-muted-foreground">
+        Where we looked ({steps.length})
+      </summary>
+      <ol className="mt-1 space-y-0.5">
+        {steps.map((st, i) => (
+          <li key={i} className="flex items-baseline gap-2">
+            <span className={`w-14 shrink-0 ${OUTCOME_CLASS[st.outcome]}`}>{st.outcome}</span>
+            <span>
+              <span className="font-medium">{st.source}</span>
+              <span className="text-muted-foreground"> · {st.detail}</span>
+            </span>
+          </li>
+        ))}
+      </ol>
+    </details>
   );
 }
