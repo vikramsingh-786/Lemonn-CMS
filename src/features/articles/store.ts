@@ -6,13 +6,32 @@ import { RETIRED_TOPICS, TOPICS } from "@/features/research/topics";
 import type { DraftCheck, ResearchRun } from "@/features/research/types";
 import type { Article as ArticleRow } from "@/generated/prisma/client";
 
-type Row = ArticleRow & { updatedBy: { name: string } | null };
-const WITH_EDITOR = { updatedBy: { select: { name: true } } } as const;
+type Row = ArticleRow & {
+  updatedBy: { name: string } | null;
+  events: {
+    kind: string;
+    note: string;
+    version: number;
+    at: Date;
+    user: { name: string } | null;
+  }[];
+};
+const WITH_EDITOR = {
+  updatedBy: { select: { name: true } },
+  events: {
+    orderBy: { at: "asc" },
+    take: 200,
+    select: { kind: true, note: true, version: true, at: true, user: { select: { name: true } } },
+  },
+} as const;
+/** A rejection needs at least this much of a reason. */
+const MIN_REASON = 3;
 import { db } from "@/lib/db";
 import {
   BLOCKING_CHECKS,
   type Article,
   type ArticleContext,
+  type ArticleEventKind,
   type ArticleFields,
   type ArticleStatus,
   type ArticleSummary,
@@ -37,6 +56,8 @@ export const saveSchema = z
     tags: z.array(z.string().trim().min(1).max(40)).max(10),
     status: z.enum(["draft", "ready", "rejected"]).optional(),
     confirmPartial: z.boolean().optional(),
+    confirmWarnings: z.boolean().optional(),
+    reason: z.string().trim().max(500).optional(),
   })
   .strict();
 
@@ -58,7 +79,19 @@ function toArticle(row: Row): Article {
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
     updatedByName: row.updatedBy?.name ?? null,
+    history: row.events.map((e) => ({
+      kind: e.kind as ArticleEventKind,
+      note: e.note,
+      version: e.version,
+      at: e.at.toISOString(),
+      userName: e.user?.name ?? null,
+    })),
   };
+}
+
+/** Verification's warnings about the article's story (its flags). */
+function warningsOf(run: ResearchRun, candidateId: string): string[] {
+  return (run.candidates.find((c) => c.id === candidateId)?.flags ?? []).map((f) => f.note);
 }
 
 /**
@@ -134,6 +167,9 @@ export async function articleForDraft(
         ...fields,
         checks: checks as unknown as object,
         updatedById: userId,
+        events: {
+          create: { kind: "created", note: "Opened from the AI draft", version: 1, userId },
+        },
       },
       include: WITH_EDITOR,
     });
@@ -170,14 +206,25 @@ export async function listArticles(runId?: string): Promise<ArticleSummary[]> {
       category: true,
       updatedAt: true,
       updatedBy: { select: { name: true } },
+      events: {
+        where: { kind: "ready" },
+        orderBy: { at: "desc" },
+        take: 1,
+        select: { at: true, user: { select: { name: true } } },
+      },
     },
   });
-  return rows.map(({ updatedBy, ...r }) => ({
-    ...r,
-    status: r.status as ArticleStatus,
-    updatedAt: r.updatedAt.toISOString(),
-    updatedByName: updatedBy?.name ?? null,
-  }));
+  return rows.map(({ updatedBy, events, ...r }) => {
+    const approval = r.status === "ready" ? events[0] : undefined;
+    return {
+      ...r,
+      status: r.status as ArticleStatus,
+      updatedAt: r.updatedAt.toISOString(),
+      updatedByName: updatedBy?.name ?? null,
+      approvedByName: approval?.user?.name ?? null,
+      approvedAt: approval?.at.toISOString() ?? null,
+    };
+  });
 }
 
 /** The AI draft and the story's evidence, for the editor's fact sheet. */
@@ -200,6 +247,7 @@ export async function getArticleContext(article: Article): Promise<ArticleContex
     categories: CATEGORIES.includes(article.category)
       ? CATEGORIES
       : [...CATEGORIES, article.category],
+    warnings: warningsOf(run!, article.candidateId),
   };
 }
 
@@ -209,8 +257,11 @@ export type SaveResult =
 
 /**
  * Saves an edit. Rules: the editor's version must be current (409 otherwise); checks are re-run;
- * "ready" needs the blocking checks (figures, copying, advice) passing, and for a partially verified story the editor's confirmation
- * that they checked those claims; changing a ready article's text sends it back to editing.
+ * "ready" needs the blocking checks (figures, copying, advice, hype) passing, and the editor's
+ * confirmation that they checked the partially verified claims and verification's warnings, when
+ * the story has them; rejecting needs a reason; changing a ready article's text sends it back to
+ * editing. Every change of text or status is recorded in the article's history in the same
+ * transaction (who, when, and the reason or confirmations).
  */
 export async function saveArticle(id: string, input: unknown, userId: string): Promise<SaveResult> {
   const parsed = saveSchema.safeParse(input);
@@ -218,7 +269,7 @@ export async function saveArticle(id: string, input: unknown, userId: string): P
     return { ok: false, status: 400, message: "Invalid article: check every field." };
   const current = await getArticle(id);
   if (!current) return { ok: false, status: 404, message: "Article not found." };
-  const { version, status, confirmPartial, ...fields } = parsed.data;
+  const { version, status, confirmPartial, confirmWarnings, reason, ...fields } = parsed.data;
   if (version !== current.version)
     return {
       ok: false,
@@ -243,6 +294,10 @@ export async function saveArticle(id: string, input: unknown, userId: string): P
       status: 422,
       message: "Restore this article to editing before marking it ready.",
     };
+  if (next === "rejected" && current.status !== "rejected" && (reason ?? "").length < MIN_REASON)
+    return { ok: false, status: 422, message: "Give a reason for rejecting this article." };
+  const warnings = warningsOf(run, current.candidateId);
+  let partial = false;
   if (next === "ready") {
     const failing = checks.filter((c) => !c.passed && BLOCKING_CHECKS.includes(c.check));
     if (failing.length > 0)
@@ -252,26 +307,68 @@ export async function saveArticle(id: string, input: unknown, userId: string): P
         message: `Fix the failing checks first: ${failing.map((c) => c.check.replace("_", " ")).join(", ")}.`,
       };
     const draft = run.drafts.find((d) => d.candidateId === current.candidateId);
-    if (draft?.verificationStatus !== "verified" && !confirmPartial)
+    partial = draft?.verificationStatus !== "verified";
+    if (partial && !confirmPartial)
       return {
         ok: false,
         status: 422,
         message: "Confirm that you checked the partially verified claims.",
       };
+    if (warnings.length > 0 && !confirmWarnings)
+      return {
+        ok: false,
+        status: 422,
+        message: "Confirm that you checked the verification warnings.",
+      };
   }
 
-  // Conditional on the version: two saves racing can't both win.
-  const { count } = await db().article.updateMany({
-    where: { id, version },
-    data: {
-      ...fields,
-      status: next,
-      checks: checks as unknown as object,
-      version: { increment: 1 },
-      updatedById: userId,
-    },
+  // The history entry for this save: a status change, else an edit of the text.
+  let kind: ArticleEventKind | null = null;
+  let note = "";
+  if (next !== current.status) {
+    if (next === "ready") {
+      kind = "ready";
+      note = [
+        partial && "Confirmed the partially verified claims.",
+        warnings.length > 0 &&
+          `Confirmed ${warnings.length} verification warning${warnings.length === 1 ? "" : "s"}.`,
+      ]
+        .filter(Boolean)
+        .join(" ");
+    } else if (next === "rejected") {
+      kind = "rejected";
+      note = reason ?? "";
+    } else if (current.status === "rejected") {
+      kind = "restored";
+    } else {
+      kind = "reopened";
+      note = status === undefined ? "Text changed after it was marked ready." : "";
+    }
+  } else if (changed) {
+    kind = "saved";
+  }
+
+  // Conditional on the version: two saves racing can't both win. The history entry is written in
+  // the same transaction, so a saved change always has its record.
+  const saved = await db().$transaction(async (tx) => {
+    const { count } = await tx.article.updateMany({
+      where: { id, version },
+      data: {
+        ...fields,
+        status: next,
+        checks: checks as unknown as object,
+        version: { increment: 1 },
+        updatedById: userId,
+      },
+    });
+    if (count === 0) return false;
+    if (kind)
+      await tx.articleEvent.create({
+        data: { articleId: id, kind, note, version: version + 1, userId },
+      });
+    return true;
   });
-  if (count === 0)
+  if (!saved)
     return {
       ok: false,
       status: 409,

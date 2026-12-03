@@ -33,6 +33,7 @@ import {
   STATUS_LABEL,
   type Article,
   type ArticleContext,
+  type ArticleEvent,
   type ArticleFields,
   type ArticleSaveRequest,
   type ArticleStatus,
@@ -118,6 +119,10 @@ export function ArticleEditor({
     text: string;
   } | null>(null);
   const [confirmPartial, setConfirmPartial] = useState(false);
+  const [confirmWarnings, setConfirmWarnings] = useState(false);
+  // Rejecting asks for a reason first.
+  const [rejecting, setRejecting] = useState(false);
+  const [reason, setReason] = useState("");
   const body = useRef<HTMLTextAreaElement>(null);
   const router = useRouter();
 
@@ -139,7 +144,8 @@ export function ArticleEditor({
           ...fields,
           version: saved.version,
           ...(status && { status }),
-          ...(status === "ready" && { confirmPartial }),
+          ...(status === "ready" && { confirmPartial, confirmWarnings }),
+          ...(status === "rejected" && { reason: reason.trim() }),
         };
         const response = await fetch(`/api/articles/${saved.id}`, {
           method: "PATCH",
@@ -168,13 +174,17 @@ export function ArticleEditor({
         }
         setSaved(data);
         setFields(fieldsOf(data));
+        if (status === "rejected") {
+          setRejecting(false);
+          setReason("");
+        }
       } catch {
         setMessage({ kind: "error", text: "Could not reach the server. Your text is still here." });
       } finally {
         setSaving(false);
       }
     },
-    [fields, saved.id, saved.version, confirmPartial, router],
+    [fields, saved.id, saved.version, confirmPartial, confirmWarnings, reason, router],
   );
 
   // Back from signing in again: text that couldn't be saved, kept in this browser (read without
@@ -291,8 +301,8 @@ export function ArticleEditor({
               <Button
                 variant="ghost"
                 size="sm"
-                onClick={() => void save("rejected")}
-                disabled={saving}
+                onClick={() => setRejecting(true)}
+                disabled={saving || rejecting}
               >
                 Reject
               </Button>
@@ -312,6 +322,43 @@ export function ArticleEditor({
           </Button>
         </div>
       </div>
+
+      {canEdit && rejecting && saved.status === "draft" && (
+        <form
+          className="flex flex-wrap items-center gap-2 rounded-2xl bg-muted px-4 py-3 text-sm"
+          onSubmit={(e) => {
+            e.preventDefault();
+            void save("rejected");
+          }}
+        >
+          <label htmlFor="reject-reason" className="font-medium">
+            Why reject it?
+          </label>
+          <input
+            id="reject-reason"
+            autoFocus
+            value={reason}
+            maxLength={500}
+            onChange={(e) => setReason(e.target.value)}
+            placeholder="E.g. old news, the filing doesn't support the headline"
+            className={cn(FIELD, "min-w-0 flex-1")}
+          />
+          <Button type="submit" size="sm" disabled={saving || reason.trim().length < 3}>
+            Reject article
+          </Button>
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            onClick={() => {
+              setRejecting(false);
+              setReason("");
+            }}
+          >
+            Cancel
+          </Button>
+        </form>
+      )}
 
       {canEdit && stash && !stashHandled && (
         <div
@@ -527,6 +574,25 @@ export function ArticleEditor({
                       <span>I have checked the partially verified claims in the fact sheet.</span>
                     </label>
                   )}
+                  {context.warnings.length > 0 && (
+                    <div className="mt-2 text-foreground">
+                      <p className="font-medium">Verification warnings</p>
+                      <ul className="mt-1 list-disc space-y-0.5 pl-4 text-muted-foreground">
+                        {context.warnings.map((w) => (
+                          <li key={w}>{w}</li>
+                        ))}
+                      </ul>
+                      <label className="mt-2 flex items-start gap-2">
+                        <input
+                          type="checkbox"
+                          checked={confirmWarnings}
+                          onChange={(e) => setConfirmWarnings(e.target.checked)}
+                          className="mt-0.5 size-4 accent-[var(--primary)]"
+                        />
+                        <span>I have checked that the article handles these warnings.</span>
+                      </label>
+                    </div>
+                  )}
                 </div>
               )}
             </Panel>
@@ -603,11 +669,57 @@ export function ArticleEditor({
               </div>
             </Panel>
 
+            <History events={saved.history} />
+
             <FactSheet context={context} />
           </aside>
         </div>
       </fieldset>
     </div>
+  );
+}
+
+const EVENT_LABEL: Record<ArticleEvent["kind"], string> = {
+  created: "Opened",
+  saved: "Edited",
+  ready: "Marked ready",
+  rejected: "Rejected",
+  restored: "Restored to editing",
+  reopened: "Back to editing",
+};
+
+/** Who did what and when, newest first: the approval record. */
+function History({ events }: { events: readonly ArticleEvent[] }) {
+  // Consecutive edits by the same person collapse into one line.
+  const shown = [...events]
+    .reverse()
+    .filter(
+      (e, i, all) =>
+        !(
+          e.kind === "saved" &&
+          all[i - 1]?.kind === "saved" &&
+          all[i - 1]?.userName === e.userName
+        ),
+    );
+  return (
+    <Panel title="History">
+      {shown.length === 0 ? (
+        <p className="text-xs text-muted-foreground">No history: edited before it was recorded.</p>
+      ) : (
+        <ol className="flex flex-col gap-2 text-sm">
+          {shown.map((e) => (
+            <li key={`${e.version}-${e.kind}-${e.at}`} className="min-w-0">
+              <span className="font-medium">{EVENT_LABEL[e.kind]}</span>
+              <span className="text-muted-foreground">
+                {" "}
+                by {e.userName ?? "a removed account"} · {formatIst(e.at)}
+              </span>
+              {e.note && <span className="block text-xs text-muted-foreground">{e.note}</span>}
+            </li>
+          ))}
+        </ol>
+      )}
+    </Panel>
   );
 }
 
