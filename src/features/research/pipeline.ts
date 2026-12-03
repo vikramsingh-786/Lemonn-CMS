@@ -2,7 +2,8 @@ import "server-only";
 import type { ServerEnv } from "@/lib/env";
 import { discoverStep } from "./discovery";
 import { draftStep } from "./draft";
-import { rankRun } from "./rank";
+import { canonicalUrl, rankRun } from "./rank";
+import { rememberHandled } from "./seen-stories";
 import { claimStep, getRun, releaseStep, runWithLock, saveRun, stopRun } from "./run-store";
 import { reservedAttempts } from "./operations";
 import type { ResearchRun } from "./types";
@@ -72,7 +73,12 @@ export async function stepOnce(runId: string, env: ServerEnv): Promise<StepResul
       if (isFinished(run)) return { status: "done", run };
       await syncSpend(run);
       await runStep(run, env);
-      return (await saveRun(run)) ? { status: "done", run } : { status: "discarded" };
+      if (!(await saveRun(run))) return { status: "discarded" };
+      // Later runs skip what this one has verified so far (also if it is cancelled or fails later).
+      await rememberHandled(run, canonicalUrl).catch((e: unknown) =>
+        console.error("remembering handled stories failed", runId, e),
+      );
+      return { status: "done", run };
     });
   } finally {
     await releaseStep(runId, lock);

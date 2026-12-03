@@ -3,6 +3,7 @@ import { FetchError } from "@/lib/safe-fetch";
 import { SCREEN_BATCH_SIZE, screenBatch, type ScreenVerdict } from "./gemini";
 import { RANK_CONFIG as C } from "./rank-config";
 import { passIdFor } from "./operations";
+import { dropSeen, findSeen } from "./seen-stories";
 import type { CandidateReport, DiscoveredItem, ExcludedItem, ResearchRun } from "./types";
 
 type DatedItem = DiscoveredItem & { publishedAt: string; canonical: string };
@@ -290,6 +291,14 @@ export type GeminiConfig = { apiKey: string | undefined; model: string };
 
 const MAX_GEMINI_CALLS = 6;
 
+const SEEN_AT = new Intl.DateTimeFormat("en-IN", {
+  timeZone: "Asia/Kolkata",
+  day: "numeric",
+  month: "short",
+  hour: "2-digit",
+  minute: "2-digit",
+});
+
 /** Step 4 on a run: clean → rules score → Gemini screen (if available) → ranked candidates. */
 export async function rankRun(run: ResearchRun, gemini: GeminiConfig): Promise<void> {
   run.stage = "ranking";
@@ -305,8 +314,35 @@ export async function rankRun(run: ResearchRun, gemini: GeminiConfig): Promise<v
   run.counts.duplicatesRemoved = duplicatesRemoved;
   run.timings.push({ stage: "clean", ms: Date.now() - cleanStarted });
 
+  // Stories an earlier run already verified are skipped: no second verification or draft.
+  let fresh = clusters;
+  try {
+    const items = clusters.flatMap((c) => [c.lead, ...c.others]);
+    const seen = await findSeen(
+      run.runId,
+      items.map((i) => i.canonical),
+      items.map((i) => i.title),
+    );
+    const split = dropSeen(clusters, seen);
+    fresh = split.fresh;
+    for (const { cluster, seen: s } of split.dropped)
+      run.excluded.push(
+        exclude(
+          cluster.lead,
+          "seen_earlier",
+          `Handled in an earlier run on ${SEEN_AT.format(s.seenAt)} IST (${s.status.replace(/_/g, " ")}).`,
+        ),
+      );
+    run.counts.seenEarlier = split.dropped.length;
+  } catch (e) {
+    console.error("seen-stories check failed", run.runId, e);
+    run.warnings.push(
+      "Couldn't check which stories earlier runs handled; every story was ranked, so some may repeat.",
+    );
+  }
+
   const rankStarted = Date.now();
-  const capped = capPerSource(scoreClusters(clusters, run.window), C.perSourceCap);
+  const capped = capPerSource(scoreClusters(fresh, run.window), C.perSourceCap);
   let ranked = capped.kept;
   run.counts.belowSourceCap = capped.dropped;
 

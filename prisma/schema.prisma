@@ -152,3 +152,22 @@ model SourceSetting {
   enabled   Boolean
   updatedAt DateTime @updatedAt
 }
+
+/// A story an earlier research run already took through verification, one row per report (its
+/// canonical URL), so later runs skip it instead of verifying and drafting it again. Kept for
+/// SEEN_DAYS (3 days); older rows are deleted when a run ranks. See seen-stories.ts.
+model SeenStory {
+  /// Canonical URL of one report of the story (canonicalUrl in rank.ts).
+  url      String   @id
+  title    String
+  /// The headline as lower-case letters and digits, to match it at another URL.
+  titleKey String
+  /// The run that handled it. A run never skips its own stories (e.g. when it is resumed).
+  runId    String   @db.Uuid
+  /// The story's status when it was recorded (verified, unverified, ...).
+  status   String
+  seenAt   DateTime @default(now())
+
+  @@index([titleKey])
+  @@index([seenAt])
+}
