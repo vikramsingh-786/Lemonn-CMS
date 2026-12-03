@@ -25,7 +25,10 @@ vi.mock("@/features/research/verify", () => ({
 }));
 vi.mock("@/features/research/draft", () => ({ draftStep: vi.fn(async () => true) }));
 vi.mock("@/features/research/discovery", () => ({ discoverStep: vi.fn() }));
-vi.mock("@/features/research/rank", () => ({ rankRun: vi.fn() }));
+vi.mock(import("@/features/research/rank"), async (importOriginal) => ({
+  ...(await importOriginal()),
+  rankRun: vi.fn(),
+}));
 
 const store = await import("@/features/research/run-store");
 const { stepOnce, driveRun, cancelRun } = await import("@/features/research/pipeline");

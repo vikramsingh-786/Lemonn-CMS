@@ -10,6 +10,7 @@ const DB_TESTS = [
   "tests/unit/auth.test.ts",
   "tests/unit/operations.test.ts",
   "tests/unit/run-store.test.ts",
+  "tests/unit/seen-stories.test.ts",
   "tests/unit/source-settings.test.ts",
   "tests/unit/worker.test.ts",
 ];

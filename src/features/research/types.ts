@@ -171,7 +171,13 @@ export type DraftQueueItem = {
 };
 
 export type ExclusionReason =
-  "timestamp_unverified" | "future_dated" | "out_of_window" | "not_an_article" | "irrelevant";
+  | "timestamp_unverified"
+  | "future_dated"
+  | "out_of_window"
+  | "not_an_article"
+  | "irrelevant"
+  /** An earlier run already took it through verification (seen-stories.ts). */
+  | "seen_earlier";
 
 /** A discovered story dropped in Step 4, with why. Untrusted text: render as plain text. */
 export type ExcludedItem = {
@@ -268,6 +274,8 @@ export type RunCounts = {
   duplicatesRemoved: number;
   /** Candidates beyond each publisher's top RANK_CONFIG.perSourceCap (absent in older runs). */
   belowSourceCap?: number;
+  /** Stories skipped because an earlier run handled them (absent in older runs). */
+  seenEarlier?: number;
   uniqueCandidates: number;
   processed: number;
   verified: number;

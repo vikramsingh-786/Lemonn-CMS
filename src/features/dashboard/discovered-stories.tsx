@@ -22,6 +22,7 @@ const EXCLUSION_LABEL: Record<ExcludedItem["reason"], string> = {
   out_of_window: "Outside 24h window",
   not_an_article: "Not an article",
   irrelevant: "Not relevant (AI screen)",
+  seen_earlier: "Handled in an earlier run",
 };
 
 type Story = {
