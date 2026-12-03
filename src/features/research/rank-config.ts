@@ -68,12 +68,12 @@ export const RANK_CONFIG = {
   /** Points for the best topic a candidate has (topic names from topics.ts). */
   topicPoints: {
     "Company announcements": 5,
+    IPO: 5,
     "Regulatory news": 5,
     "Market-moving news": 3,
     "Macro and global markets": 3,
     "F&O and derivatives": 3,
     "Funds and investments": 3,
-    "Trading education": 0,
   } as Record<string, number>,
 
   /** Headline signals of an official, verifiable announcement. */
