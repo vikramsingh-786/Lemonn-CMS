@@ -53,6 +53,12 @@ export async function login(_previous: AuthFormState, form: FormData): Promise<A
     // Always run the hash check, so a missing account takes as long as a wrong password.
     const ok = await verifyPassword(password, user?.passwordHash ?? DUMMY_HASH);
     if (!user || !ok) return { error: "Wrong email or password.", values: typed };
+    // Only after the right password, so this never reveals which emails have accounts.
+    if (user.deactivatedAt)
+      return {
+        error: "This account is deactivated. Ask an admin to reactivate it.",
+        values: typed,
+      };
     // A successful sign-in doesn't count, and clears the owner's own recent typos.
     await clearAttempts({ ids, keys: [ownKey] });
     await createSession(user.id);
