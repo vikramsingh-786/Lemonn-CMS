@@ -67,6 +67,8 @@ const workerSchema = z.object({
     (v) => v === undefined || /^[A-Za-z0-9]{16,}$/.test(v),
     "CRON_SECRET must be at least 16 letters or digits",
   ),
+  /** "1": also poll the BSE/NSE feeds into OfficialDocument (only after a compliance OK). */
+  OFFICIAL_FEEDS_EXCHANGES: optional.transform((v) => v === "1"),
 });
 
 export type WorkerEnv = z.infer<typeof workerSchema>;
