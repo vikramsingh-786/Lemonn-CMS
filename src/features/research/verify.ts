@@ -27,6 +27,7 @@ import {
   pollOfficialFeeds,
   type OfficialFeed,
 } from "./official-index";
+import { rememberCompanyDomain, resolveCompany } from "./companies";
 import { passIdFor, type Ledger } from "./operations";
 import { saveEvidence, saveRun, stepInterrupted } from "./run-store";
 import { searchOfficial, searchWeb, type TavilyAccess } from "./tavily";
@@ -132,7 +133,33 @@ const FINISHED = new Set<CandidateStatus>([
 ]);
 const NOT_FALSE = "This does not mean the story is false.";
 
-type Claim = ExtractedClaim & { id: string };
+type Claim = ExtractedClaim & {
+  id: string;
+  /** From the company list: official domains validated in earlier runs. */
+  registryDomains?: string[];
+  /** The listed parent that files with the exchanges for this (unlisted) subsidiary. */
+  parentName?: string | null;
+};
+
+/** The filing is the claim's company's, or its listed parent's (which files for a subsidiary). */
+const filedFor = (text: string, cl: Claim) =>
+  filedBy(text, cl.authority) || (!!cl.parentName && filedBy(text, cl.parentName));
+const namesFor = (text: string, cl: Claim) =>
+  namesOrganisationExactly(text, cl.authority) ||
+  (!!cl.parentName && namesOrganisationExactly(text, cl.parentName));
+
+/** A domain the company list already holds for this company (validated in an earlier run). */
+function registryDomain(cl: Claim): DomainCheck | null {
+  const domain = cl.registryDomains?.[0];
+  return domain
+    ? {
+        entity: cl.authority,
+        domain,
+        status: "validated",
+        reason: "Validated earlier (company list)",
+      }
+    : null;
+}
 
 type Evidence = {
   record: EvidenceRecord;
@@ -436,6 +463,13 @@ async function verifyCandidate(c: CandidateReport, ctx: Ctx): Promise<void> {
       ...cl,
       materiality: cl.type === "market_movement" ? "low" : cl.materiality,
     }));
+    // The company list: domains validated in earlier runs, and the listed parent of a subsidiary.
+    for (const cl of claims)
+      if (cl.authorityKind === "company") {
+        const found = await resolveCompany(cl.authority).catch(() => null);
+        cl.registryDomains = found?.company?.domains ?? [];
+        cl.parentName = found?.parentName ?? null;
+      }
     c.claims = claims.map((cl): ClaimAssessment => ({
       id: cl.id,
       claim: cl.text,
@@ -636,7 +670,16 @@ async function collectOfficial(
   }
 
   if (isCompany && indian && FILING_TYPES.has(cl.type)) {
-    await searchAndRead(c, cl, EXCHANGES, evidence, budgetLeft, ctx);
+    // A subsidiary's filings are its listed parent's, so the parent is searched for.
+    await searchAndRead(
+      c,
+      cl,
+      EXCHANGES,
+      evidence,
+      budgetLeft,
+      ctx,
+      cl.parentName ? `${cl.parentName} ${c.headline}` : undefined,
+    );
     // The headline wording often misses the filing itself; ask again in the filing's own words.
     const freshFiling = [...evidence.values()].some(
       (e) =>
@@ -649,7 +692,7 @@ async function collectOfficial(
       await searchAndRead(c, cl, EXCHANGES, evidence, budgetLeft, ctx, filingQuery(cl));
   }
 
-  let check = domains.get(cl.authority) ?? cachedOfficialDomain(cl.authority);
+  let check = domains.get(cl.authority) ?? cachedOfficialDomain(cl.authority) ?? registryDomain(cl);
   if (!check && isCompany) {
     for (const e of evidence.values()) {
       if (e.record.sourceType !== "official_filing" || e.record.retrieval !== "page") continue;
@@ -672,6 +715,16 @@ async function collectOfficial(
     });
   }
   domains.set(cl.authority, check);
+  // Remembered on the company, so later runs (and restarts) don't search for it again.
+  if (
+    isCompany &&
+    check.status === "validated" &&
+    check.domain &&
+    !cl.registryDomains?.includes(check.domain)
+  )
+    void rememberCompanyDomain(cl.authority, check.domain).catch((e: unknown) =>
+      console.error("remembering company domain failed", e),
+    );
 
   const extra: string[][] = [];
   if (check.domain) extra.push([check.domain]);
@@ -733,8 +786,7 @@ async function lookupIndexed(
     .map((d) => ({ d, score: overlap(words(d.subject), want) }))
     .filter(
       ({ d, score }) =>
-        score >= INDEX_MIN_OVERLAP &&
-        (cl.authorityKind !== "company" || namesOrganisationExactly(d.subject, cl.authority)),
+        score >= INDEX_MIN_OVERLAP && (cl.authorityKind !== "company" || namesFor(d.subject, cl)),
     )
     .sort((a, b) => b.score - a.score)
     .slice(0, INDEX_DOCS_PER_CLAIM);
@@ -900,9 +952,7 @@ async function readOfficial(
   const page = text.length >= 50;
   // Exchange search often returns other companies' filings: skip those (page or snippet).
   if (isFiling && isCompany) {
-    const own = page
-      ? filedBy(text, cl.authority)
-      : namesOrganisationExactly(`${r.title} ${r.snippet}`, cl.authority);
+    const own = page ? filedFor(text, cl) : namesFor(`${r.title} ${r.snippet}`, cl);
     if (!own) return false;
   }
   // A company's group domain also hosts its subsidiaries (mahindra.com → Mahindra Holidays): a
@@ -1105,7 +1155,7 @@ export function gate(
         (knownAuthority || namesOrganisationExactly(e.text, cl.authority))) ||
         (e.record.sourceType === "official_filing" &&
           cl.authorityKind === "company" &&
-          filedBy(e.text, cl.authority)));
+          filedFor(e.text, cl)));
     const supports = mine.filter((l) => l.relation === "supports");
     // An old document (e.g. last year's results) cannot contradict a new event.
     const contradiction = mine.find((l) => {
