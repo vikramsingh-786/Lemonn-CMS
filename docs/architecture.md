@@ -14,9 +14,15 @@ verification and drafting. Runs live in PostgreSQL (`ResearchRun` table via Pris
 through `stepOnce` (`pipeline.ts`): take the run's lock, do one bounded piece of work, save it,
 release: discover → rank → verify 3 stories per step → draft 2 per step → completed. Who calls it
 depends on `RESEARCH_DRIVER`: `browser` (default) — the owner's dashboard calls
-`POST /api/research/[runId]/step` in a loop; `worker` — Vercel Cron calls
-`GET /api/research/tick` every minute (`CRON_SECRET`), which runs steps of the active run for up
-to 2 minutes (`driveRun`), and pages only show progress. The lock (`stepLockUntil` +
+`POST /api/research/[runId]/step` in a loop; `worker` — a GitHub Actions workflow
+(`.github/workflows/research-tick.yml`, free) calls `GET /api/research/tick` every 5 minutes
+(`CRON_SECRET`; a Vercel Pro cron could call it every minute instead), which runs steps of the
+active run for up to 2 minutes (`driveRun`); an open page keeps driving too (the run's lock lets one step run at a time). With no run going, the
+tick starts the scheduled run that is due (`schedule.ts`: `RESEARCH_SCHEDULE` times in IST, the
+admins' default sources, up to an hour late, once per slot via the `ScheduledRun` table, at most
+`RESEARCH_SCHEDULE_MAX_PER_DAY` a day, skipped when someone's run is going) or resumes a
+scheduled run that stalled because ticks came late (within 3 hours, at most 3 times; never one a
+person stopped). The lock (`stepLockUntil` +
 `stepLockToken`) uses the database clock and a random token, is renewed while a step works and
 expires 90 s after its holder dies; every save made during a step (run snapshot, evidence,
 off-topic) lands only while the token is still the step's, and a step starts no new story or

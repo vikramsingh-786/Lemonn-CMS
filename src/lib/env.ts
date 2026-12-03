@@ -69,6 +69,37 @@ const workerSchema = z.object({
   ),
   /** "1": also poll the BSE/NSE feeds into OfficialDocument (only after a compliance OK). */
   OFFICIAL_FEEDS_EXCHANGES: optional.transform((v) => v === "1"),
+  /**
+   * Times (IST, 24-hour) at which the tick starts a research run by itself in worker mode, e.g.
+   * "08:30,12:30,16:00". Unset: no scheduled runs.
+   */
+  RESEARCH_SCHEDULE: optional
+    .refine(
+      (v) =>
+        v === undefined ||
+        /^\s*(?:[01]\d|2[0-3]):[0-5]\d(?:\s*,\s*(?:[01]\d|2[0-3]):[0-5]\d)*\s*$/.test(v),
+      'RESEARCH_SCHEDULE must be IST times like "08:30,12:30,16:00"',
+    )
+    .transform((v) =>
+      [
+        ...new Set(
+          (v ?? "")
+            .split(",")
+            .map((t) => t.trim())
+            .filter(Boolean),
+        ),
+      ].sort(),
+    ),
+  /** At most this many scheduled runs start per IST day (a guard against a mistyped schedule). */
+  RESEARCH_SCHEDULE_MAX_PER_DAY: optional
+    .transform((v) => (v === undefined ? 4 : Number(v)))
+    .pipe(
+      z
+        .number("RESEARCH_SCHEDULE_MAX_PER_DAY must be a whole number from 1 to 12")
+        .int("RESEARCH_SCHEDULE_MAX_PER_DAY must be a whole number from 1 to 12")
+        .min(1, "RESEARCH_SCHEDULE_MAX_PER_DAY must be a whole number from 1 to 12")
+        .max(12, "RESEARCH_SCHEDULE_MAX_PER_DAY must be a whole number from 1 to 12"),
+    ),
 });
 
 export type WorkerEnv = z.infer<typeof workerSchema>;

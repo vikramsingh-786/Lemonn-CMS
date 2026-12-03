@@ -122,6 +122,16 @@ model ArticleEvent {
   @@index([articleId, at])
 }
 
+/// One scheduled research run per time slot ("2026-12-04 08:30", IST): the primary key makes sure
+/// a slot starts at most once, however many ticks arrive. `runId` is null when the slot was skipped.
+model ScheduledRun {
+  slot      String   @id
+  runId     String?  @db.Uuid
+  /// Times the schedule resumed this run after it stalled (a late tick); capped.
+  resumes   Int      @default(0)
+  createdAt DateTime @default(now())
+}
+
 /// A CMS account. Grant access by changing `role` here: admin | team | user.
 model User {
   id           String        @id @default(uuid()) @db.Uuid

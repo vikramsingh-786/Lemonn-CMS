@@ -3,6 +3,7 @@ import { connection } from "next/server";
 import { driveRun } from "@/features/research/pipeline";
 import { pollOfficialFeeds } from "@/features/research/official-index";
 import { activeRunId } from "@/features/research/run-store";
+import { scheduledTick, type ScheduledAction } from "@/features/research/schedule";
 import { serverEnv, workerEnv } from "@/lib/env";
 
 /** Vercel's default and the Pro plan's standard limit. */
@@ -19,14 +20,17 @@ function sameSecret(given: string, expected: string): boolean {
 }
 
 /**
- * The background worker's tick (Vercel Cron, every minute, `Authorization: Bearer CRON_SECRET`):
- * advances the run in progress, if any, for up to START_STEPS_FOR_MS. Safe to call twice at once or
+ * The background worker's tick (every few minutes from GitHub Actions, .github/workflows/
+ * research-tick.yml, or a Vercel Pro cron; `Authorization: Bearer CRON_SECRET`): advances the run
+ * in progress, if any, for up to START_STEPS_FOR_MS. With none going, it resumes a stalled
+ * scheduled run or starts the scheduled run that is due (RESEARCH_SCHEDULE, schedule.ts). Safe to call twice at once or
  * to miss: only the lock holder works, and every step resumes from the last saved checkpoint.
  * Exempt from the session check in proxy.ts; this secret is its only authentication.
  */
 export async function GET(request: Request) {
   await connection();
-  const { RESEARCH_DRIVER, CRON_SECRET } = workerEnv();
+  const worker = workerEnv();
+  const { RESEARCH_DRIVER, CRON_SECRET } = worker;
   if (
     !CRON_SECRET ||
     !sameSecret(request.headers.get("authorization") ?? "", `Bearer ${CRON_SECRET}`)
@@ -36,11 +40,25 @@ export async function GET(request: Request) {
   await pollOfficialFeeds().catch((e: unknown) => console.error("official feed poll failed", e));
   if (RESEARCH_DRIVER !== "worker")
     return Response.json({ status: "browser_driver" }, { headers: NO_STORE });
-  const runId = await activeRunId();
+  let runId = await activeRunId();
+  let scheduled: ScheduledAction | null = null;
+  if (!runId) {
+    // A failing schedule never fails the tick (the next one tries again).
+    scheduled = await scheduledTick(worker, serverEnv()).catch((e: unknown) => {
+      console.error("scheduled run failed to start", e);
+      return null;
+    });
+    runId = scheduled?.runId ?? null;
+  }
   if (!runId) return Response.json({ status: "idle" }, { headers: NO_STORE });
   const result = await driveRun(runId, serverEnv(), Date.now() + START_STEPS_FOR_MS);
   return Response.json(
-    { runId, status: result.status, ...(result.status === "done" && { stage: result.run.stage }) },
+    {
+      runId,
+      status: result.status,
+      ...(result.status === "done" && { stage: result.run.stage }),
+      ...(scheduled && { scheduled: scheduled.action }),
+    },
     { headers: NO_STORE },
   );
 }

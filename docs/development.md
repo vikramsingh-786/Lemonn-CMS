@@ -35,17 +35,19 @@ pnpm dev                              # http://localhost:3000
 
 ## Environment variables
 
-| Variable                   | Needed for                  | Notes                                                                                              |
-| -------------------------- | --------------------------- | -------------------------------------------------------------------------------------------------- |
-| `DATABASE_URL`             | Prisma CLI, database access | The CMS's own PostgreSQL. Never Lemonn production.                                                 |
-| `GEMINI_API_KEY`           | Research ranking (Step 4)   | Optional. Gemini relevance screen; without it ranking is rules-only. Spends credits.               |
-| `GEMINI_MODEL_FAST`        | Research ranking (Step 4)   | Optional. Default `gemini-3.5-flash-lite`; falls back to legacy `GEMINI_MODEL`.                    |
-| `GEMINI_MODEL_REASONING`   | Claim verification (Step 5) | Optional. Default `gemini-3.8-flash`; matches claims to evidence.                                  |
-| `NEWS_RESEARCH_MAX_VERIFY` | Claim verification (Step 5) | Optional. Stories verified per run, 1–20 (default 12).                                             |
-| `TAVILY_API_KEY`           | Research discovery          | Tavily Search API. Needed for Reuters/NSE/BSE and sitemap fallback. Spends credits.                |
-| `RESEARCH_DRIVER`          | Research execution          | Optional. `browser` (default: the owner's open page drives runs) or `worker` (the cron tick does). |
-| `CRON_SECRET`              | `GET /api/research/tick`    | Required for worker mode. 16+ letters/digits; Vercel Cron sends it as a bearer token.              |
-| `TEST_DATABASE_URL`        | Tests only                  | The QA database; its name must end in `_qa`. Tests never read `DATABASE_URL`.                      |
+| Variable                        | Needed for                  | Notes                                                                                              |
+| ------------------------------- | --------------------------- | -------------------------------------------------------------------------------------------------- |
+| `DATABASE_URL`                  | Prisma CLI, database access | The CMS's own PostgreSQL. Never Lemonn production.                                                 |
+| `GEMINI_API_KEY`                | Research ranking (Step 4)   | Optional. Gemini relevance screen; without it ranking is rules-only. Spends credits.               |
+| `GEMINI_MODEL_FAST`             | Research ranking (Step 4)   | Optional. Default `gemini-3.5-flash-lite`; falls back to legacy `GEMINI_MODEL`.                    |
+| `GEMINI_MODEL_REASONING`        | Claim verification (Step 5) | Optional. Default `gemini-3.8-flash`; matches claims to evidence.                                  |
+| `NEWS_RESEARCH_MAX_VERIFY`      | Claim verification (Step 5) | Optional. Stories verified per run, 1–20 (default 12).                                             |
+| `TAVILY_API_KEY`                | Research discovery          | Tavily Search API. Needed for Reuters/NSE/BSE and sitemap fallback. Spends credits.                |
+| `RESEARCH_DRIVER`               | Research execution          | Optional. `browser` (default: the owner's open page drives runs) or `worker` (the cron tick does). |
+| `CRON_SECRET`                   | `GET /api/research/tick`    | Required for worker mode. 16+ letters/digits; the GitHub Actions tick sends it as a bearer token.  |
+| `RESEARCH_SCHEDULE`             | Scheduled runs              | Optional, worker mode. IST times a run starts by itself, e.g. `08:30,12:30,16:00`.                 |
+| `RESEARCH_SCHEDULE_MAX_PER_DAY` | Scheduled runs              | Optional. At most this many scheduled runs a day (default 4, 1–12).                                |
+| `TEST_DATABASE_URL`             | Tests only                  | The QA database; its name must end in `_qa`. Tests never read `DATABASE_URL`.                      |
 
 All variables are server-only. Validate new ones with Zod on the server and add a placeholder to
 `.env.example`.
