@@ -57,6 +57,6 @@ Run `pnpm check` and `pnpm build` before reporting work as done.
 
 ## Environment quirks
 
-- The company npm mirror (repo.peepal.co) quarantines very new releases. If an install fails with
+- The company npm mirror quarantines very new releases. If an install fails with
   403/ETARGET, pin to the newest version the mirror serves (see `overrides` in `pnpm-workspace.yaml`).
 - `shadcn add` may fail for the same reason; components can be added manually from ui.shadcn.com.

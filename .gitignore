@@ -50,3 +50,9 @@ next-env.d.ts
 
 # local research run results (JSON); never committed
 /.data/
+
+# Working notes (audits, plans, progress logs): kept locally, never committed
+/docs/phase-1/BASELINE_AUDIT.md
+/docs/phase-1/IMPLEMENTATION_PLAN.md
+/docs/phase-1/PROGRESS.md
+/qa-audit/
