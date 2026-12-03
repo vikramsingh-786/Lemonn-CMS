@@ -96,7 +96,7 @@ async function UsersList() {
                     )}
                   </td>
                   <td className="px-5 py-3">
-                    <div className="flex flex-col items-start gap-1.5">
+                    <div className="flex flex-wrap items-center gap-2">
                       {active ? (
                         <Badge variant="success">Active</Badge>
                       ) : (
