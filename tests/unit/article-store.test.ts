@@ -146,6 +146,7 @@ describe.skipIf(!hasDb)("article store (PostgreSQL)", () => {
       "figures",
       "no_copying",
       "no_advice",
+      "no_hype",
       "traceable",
       "lengths",
     ]);
