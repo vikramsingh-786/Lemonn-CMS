@@ -65,6 +65,7 @@ export const BLOCKING_CHECKS: readonly DraftCheck["check"][] = [
   "figures",
   "no_copying",
   "no_advice",
+  "no_hype",
 ];
 
 export const STATUS_LABEL: Record<ArticleStatus, string> = {

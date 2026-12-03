@@ -430,6 +430,10 @@ export type DraftInput = {
     claim: string;
     authority: string;
     figures: string[];
+    /** How the story states it: fact, attributed, forecast (guidance, expected). */
+    basis: string;
+    /** When it happened, as the story writes it; "" if not stated. */
+    eventDate: string;
     evidence: { organisation: string; url: string; passage: string }[];
   }[];
   /** Only partly confirmed (news reports, a snippet, a missing figure): attribute, never assert. */
@@ -441,9 +445,13 @@ export type DraftInput = {
     whyPartial: string;
     /** Figures the official source did not confirm: never state them. */
     unconfirmedFigures: string[];
+    basis: string;
+    eventDate: string;
     evidence: { organisation: string; url: string; passage: string }[];
   }[];
   unconfirmed: string[];
+  /** Verification's warnings about the story (old news, an order that is only a letter of intent…). */
+  warnings: string[];
   originalReport: { publisher: string; url: string; publishedAt: string | null };
 };
 
@@ -461,7 +469,7 @@ export type DraftOutput = z.infer<typeof draftOutput>;
 
 const DRAFT_PROMPT = `You write original news articles for Lemonn, an Indian stock-broking app, for Indian retail investors.
 
-The user message is JSON: {verifiedClaims:[{id, claim, authority, figures, evidence:[{organisation, url, passage}]}], partiallyVerifiedClaims:[{id, claim, authority, figures, whyPartial, unconfirmedFigures, evidence:[...]}], unconfirmed:[...], originalReport:{publisher, url, publishedAt}}.
+The user message is JSON: {verifiedClaims:[{id, claim, authority, figures, basis, eventDate, evidence:[{organisation, url, passage}]}], partiallyVerifiedClaims:[{id, claim, authority, figures, whyPartial, unconfirmedFigures, basis, eventDate, evidence:[...]}], unconfirmed:[...], warnings:[...], originalReport:{publisher, url, publishedAt}}.
 ${UNTRUSTED}
 
 Rules:
@@ -469,6 +477,10 @@ Rules:
 - Items in "partiallyVerifiedClaims" are only partly confirmed (see whyPartial). Include them only with clear attribution such as "according to media reports" or "X reportedly", never as confirmed or official fact, and never attribute them to an official source. Use only their own claim text, figures and evidence passages.
 - Never state any figure listed in a claim's "unconfirmedFigures", not even with attribution: the official source does not contain it (it may be a reporter's error). Leave that detail out.
 - Do not add background, context, expectations, reactions or explanations that are not in the claims or evidence passages.
+- basis "forecast" means an expectation, guidance or target: write it as one ("expects", "aims to", "guided for"), never as something that has happened. basis "attributed" means the story attributes it to someone: keep the attribution to whoever the evidence names.
+- Use a claim's eventDate (e.g. "Q2 FY27", "October 28") when it is given, so readers know when it happened. Never invent a date.
+- "warnings" are problems verification found with the story. Follow them: if the official source describes a letter of intent or lowest-bidder status, say exactly that and never "won/bagged an order"; if the official source is older than the story, give its date and don't present it as new; never use a superlative ("record", "biggest", "highest ever") or a headline figure a warning says the official source doesn't support.
+- Never use superlatives such as "record", "biggest", "historic" or "highest ever" unless the evidence passages use that word.
 - If there are no verifiedClaims, the headline must be attributed (for example ending with ": report").
 - Items in "unconfirmed" are NOT verified: leave them out, including their figures and dates. You may say that further details are not yet confirmed, but never state an unconfirmed figure or date, not even with attribution.
 - Attribute every fact to its official source, e.g. "according to the company's filing with BSE" or "SEBI said in a circular".
