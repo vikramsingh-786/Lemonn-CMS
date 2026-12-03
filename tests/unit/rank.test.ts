@@ -112,6 +112,25 @@ describe("Step 4b rule weights: announcement > topic = coverage > recency", () =
       expect(score({ title }).rankReasons, title).toContain("announcement +6");
   });
 
+  it("counts official IPO events as announcements, not grey market talk (3 Dec 2026)", () => {
+    for (const title of [
+      "Emmvee Photovoltaic sets price band at Rs 206-217 per share",
+      "Pine Labs IPO opens today: check lot size and key dates",
+      "Meesho IPO subscribed 12.3 times on final day",
+      "Lenskart IPO subscribed 28x on day 3",
+      "Indo-MIM lists at 45% premium over issue price",
+      "Tata Capital shares make muted market debut",
+      "Groww files RHP with SEBI ahead of IPO",
+    ])
+      expect(score({ title, topics: ["IPO"] }).rankReasons, title).toContain("announcement +6");
+    for (const title of [
+      "Meesho IPO GMP today signals 30% listing gain",
+      "Lenskart IPO allotment status: how to check online",
+      "Should you subscribe to the Pine Labs IPO?",
+    ])
+      expect(score({ title, topics: ["IPO"] }).rankReasons, title).not.toContain("announcement +6");
+  });
+
   it("sizes penalties to cancel what they guard against", () => {
     const tips = score({
       title: "Infosys Q2 results: buy, target prices raised",

@@ -76,11 +76,15 @@ export const RANK_CONFIG = {
     "Funds and investments": 3,
   } as Record<string, number>,
 
-  /** Headline signals of an official, verifiable announcement. */
+  /**
+   * Headline signals of an official, verifiable announcement. IPO events (price band, opening,
+   * subscription, listing, RHP) count: they come from the offer document or exchange data. GMP
+   * (grey market premium) does not: it is unofficial.
+   */
   announcement: {
     points: 6,
     pattern:
-      /\bQ[1-4]\s*(?:FY\s?\d{2,4}\s*)?(?:results?|earnings|revenue|net (?:profit|loss)|profit|loss)\b|\b(?:March|June|September|December)[- ]quarter\b|\bnet (?:profit|loss)\b|\bprofit (?:rises?|jumps?|falls?|declines?|drops?|surges?|grows?|doubles)\b|\bdividends?\b|\bbonus\b|\bbuy-?backs?\b|\bstock split\b|\brights issue\b|\brecord date\b|\b(?:bags?|wins?|secures?)\b.{0,40}\border|\border worth\b|\bacquires?\b|\b(?:buys?|sells?|acquires?|picks up)\b.{0,40}\bstake\b|\bboard approves\b|\bU?DRHP\b|\bcircular\b|\bimposes? (?:a )?penalty\b|\bpenalty on\b|\brepo rate\b|\bRBI data\b/i,
+      /\bQ[1-4]\s*(?:FY\s?\d{2,4}\s*)?(?:results?|earnings|revenue|net (?:profit|loss)|profit|loss)\b|\b(?:March|June|September|December)[- ]quarter\b|\bnet (?:profit|loss)\b|\bprofit (?:rises?|jumps?|falls?|declines?|drops?|surges?|grows?|doubles)\b|\bdividends?\b|\bbonus\b|\bbuy-?backs?\b|\bstock split\b|\brights issue\b|\brecord date\b|\b(?:bags?|wins?|secures?)\b.{0,40}\border|\border worth\b|\bacquires?\b|\b(?:buys?|sells?|acquires?|picks up)\b.{0,40}\bstake\b|\bboard approves\b|\bU?DRHP\b|\bcircular\b|\bimposes? (?:a )?penalty\b|\bpenalty on\b|\brepo rate\b|\bRBI data\b|\bprice band\b|\bIPO (?:opens|to open|closes)\b|\bopens? for subscription\b|\bsubscribed \d+(?:\.\d+)?\s*(?:times|x)\b|\blists? at\b|\bmarket debut\b|\bfiles? RHP\b/i,
     /**
      * Also announcements, but only with these words: a company officer's appointment or exit
      * ("Meghalaya minister… resigns" is not), and a regulator acting, not its chairman speaking
