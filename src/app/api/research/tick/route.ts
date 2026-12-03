@@ -1,5 +1,6 @@
 import { createHash, timingSafeEqual } from "node:crypto";
 import { connection } from "next/server";
+import { recordTick } from "@/features/research/background";
 import { driveRun } from "@/features/research/pipeline";
 import { pollOfficialFeeds } from "@/features/research/official-index";
 import { activeRunId } from "@/features/research/run-store";
@@ -36,6 +37,8 @@ export async function GET(request: Request) {
     !sameSecret(request.headers.get("authorization") ?? "", `Bearer ${CRON_SECRET}`)
   )
     return Response.json({ status: "unauthorized" }, { status: 401, headers: NO_STORE });
+  // Shown on the Runs page, so admins see the trigger is alive; never blocks the tick.
+  await recordTick().catch((e: unknown) => console.error("recording the tick failed", e));
   // Official feeds for verification, each at most every 15 minutes; never blocks the run.
   await pollOfficialFeeds().catch((e: unknown) => console.error("official feed poll failed", e));
   if (RESEARCH_DRIVER !== "worker")

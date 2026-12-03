@@ -1,0 +1,105 @@
+import "server-only";
+/**
+ * What the admins see of the background (Runs page): whether the worker and schedule are on, when
+ * the trigger last called, the last scheduled run, and how many paid API calls runs have used.
+ */
+import { db } from "@/lib/db";
+import { workerEnv } from "@/lib/env";
+import { nextSlot } from "./schedule";
+
+/** The trigger calls every 5 minutes; this long without a call means it has probably stopped. */
+export const TICK_STALE_MS = 15 * 60_000;
+const DAY_MS = 24 * 3_600_000;
+const IST_MS = 5.5 * 3_600_000;
+
+/** Records a tick (called by the tick route once its secret is checked). */
+export async function recordTick(now = new Date()): Promise<void> {
+  await db().workerTick.upsert({
+    where: { id: "tick" },
+    create: { id: "tick", at: now },
+    update: { at: now },
+  });
+}
+
+export type BackgroundStatus = {
+  worker: boolean;
+  schedule: string[];
+  maxPerDay: number;
+  next: { time: string; day: "today" | "tomorrow" } | null;
+  lastTickAt: string | null;
+  /** Worker mode is on but the trigger hasn't called for TICK_STALE_MS (or ever). */
+  tickStale: boolean;
+  lastScheduled: { slot: string; runId: string | null; stage: string | null } | null;
+};
+
+export async function backgroundStatus(now = new Date()): Promise<BackgroundStatus> {
+  const env = workerEnv();
+  const worker = env.RESEARCH_DRIVER === "worker";
+  const [tick, last] = await Promise.all([
+    db().workerTick.findUnique({ where: { id: "tick" } }),
+    db().scheduledRun.findFirst({ orderBy: { createdAt: "desc" } }),
+  ]);
+  const run = last?.runId
+    ? await db().researchRun.findUnique({ where: { id: last.runId }, select: { stage: true } })
+    : null;
+  return {
+    worker,
+    schedule: worker ? env.RESEARCH_SCHEDULE : [],
+    maxPerDay: env.RESEARCH_SCHEDULE_MAX_PER_DAY,
+    next: worker ? nextSlot(now, env.RESEARCH_SCHEDULE) : null,
+    lastTickAt: tick?.at.toISOString() ?? null,
+    tickStale: worker && (!tick || now.getTime() - tick.at.getTime() > TICK_STALE_MS),
+    lastScheduled: last ? { slot: last.slot, runId: last.runId, stage: run?.stage ?? null } : null,
+  };
+}
+
+export type UsageWindow = "today" | "week" | "month";
+export type ApiUsage = {
+  /** Calls (HTTP attempts, retries included: each counts against the provider's quota). */
+  totals: Record<"tavily" | "gemini", Record<UsageWindow, number>>;
+  /** Last 30 days by pipeline step. */
+  byStage: { stage: string; tavily: number; gemini: number }[];
+};
+
+/** Paid API calls from the operation journal: today (IST), the last 7 and the last 30 days. */
+export async function apiUsage(now = new Date()): Promise<ApiUsage> {
+  const todayStart = new Date(
+    Date.parse(`${new Date(now.getTime() + IST_MS).toISOString().slice(0, 10)}T00:00:00+05:30`),
+  );
+  const since = {
+    today: todayStart,
+    week: new Date(now.getTime() - 7 * DAY_MS),
+    month: new Date(now.getTime() - 30 * DAY_MS),
+  };
+  const sums = await Promise.all(
+    (Object.keys(since) as UsageWindow[]).map(async (w) => ({
+      w,
+      rows: await db().operationResult.groupBy({
+        by: ["provider", "stage"],
+        where: { createdAt: { gte: since[w] } },
+        _sum: { attempts: true },
+      }),
+    })),
+  );
+  const totals: ApiUsage["totals"] = {
+    tavily: { today: 0, week: 0, month: 0 },
+    gemini: { today: 0, week: 0, month: 0 },
+  };
+  const stages = new Map<string, { stage: string; tavily: number; gemini: number }>();
+  for (const { w, rows } of sums)
+    for (const r of rows) {
+      if (r.provider !== "tavily" && r.provider !== "gemini") continue;
+      const n = r._sum.attempts ?? 0;
+      totals[r.provider][w] += n;
+      if (w === "month") {
+        const s = stages.get(r.stage) ?? { stage: r.stage, tavily: 0, gemini: 0 };
+        s[r.provider] += n;
+        stages.set(r.stage, s);
+      }
+    }
+  const ORDER = ["discover", "rank", "verify", "draft"];
+  return {
+    totals,
+    byStage: [...stages.values()].sort((a, b) => ORDER.indexOf(a.stage) - ORDER.indexOf(b.stage)),
+  };
+}

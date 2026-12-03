@@ -1,0 +1,179 @@
+import Link from "next/link";
+import { Badge } from "@/components/ui/badge";
+import { formatIst } from "@/features/dashboard/format";
+import { STAGE_LABEL } from "@/features/dashboard/research-progress";
+import type { ApiUsage, BackgroundStatus } from "@/features/research/background";
+import type { RunStage } from "@/features/research/types";
+
+const STEP_LABEL: Record<string, string> = {
+  discover: "Discover",
+  rank: "Rank",
+  verify: "Verify",
+  draft: "Draft",
+};
+
+function Card({
+  title,
+  note,
+  children,
+}: {
+  title: string;
+  note: string;
+  children: React.ReactNode;
+}) {
+  return (
+    <section
+      aria-label={title}
+      className="surface-raised rounded-lg border border-border bg-card p-4 sm:p-5"
+    >
+      <h2 className="font-display text-base font-semibold tracking-tight">{title}</h2>
+      <p className="mt-1 text-xs text-muted-foreground">{note}</p>
+      <div className="mt-3">{children}</div>
+    </section>
+  );
+}
+
+function Row({ label, children }: { label: string; children: React.ReactNode }) {
+  return (
+    <>
+      <dt className="text-muted-foreground">{label}</dt>
+      <dd className="min-w-0">{children}</dd>
+    </>
+  );
+}
+
+/** Admins: whether research runs by itself (worker, schedule, trigger) and the paid API calls used. */
+export function BackgroundPanel({ status, usage }: { status: BackgroundStatus; usage: ApiUsage }) {
+  const last = status.lastScheduled;
+  return (
+    <div className="grid gap-4 lg:grid-cols-2">
+      <Card
+        title="Background"
+        note="Runs that continue with no page open, and the ones that start at set times."
+      >
+        <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-2 text-sm">
+          <Row label="Research runs">
+            {status.worker ? (
+              <Badge variant="success">Background worker</Badge>
+            ) : (
+              <Badge variant="neutral">Only while their page is open</Badge>
+            )}
+          </Row>
+          {status.worker && (
+            <>
+              <Row label="Schedule">
+                {status.schedule.length > 0 ? (
+                  <span className="tabular-nums">
+                    {status.schedule.join(" · ")} IST
+                    <span className="text-muted-foreground">
+                      {" "}
+                      · at most {status.maxPerDay} a day
+                    </span>
+                  </span>
+                ) : (
+                  <span className="text-muted-foreground">
+                    No scheduled runs (set RESEARCH_SCHEDULE)
+                  </span>
+                )}
+              </Row>
+              {status.next && (
+                <Row label="Next scheduled run">
+                  <span className="tabular-nums">
+                    {status.next.time} IST {status.next.day}
+                  </span>
+                </Row>
+              )}
+              {last && (
+                <Row label="Last scheduled run">
+                  <span className="tabular-nums">{last.slot} IST</span>
+                  {last.runId ? (
+                    <>
+                      {" · "}
+                      <Link
+                        href={`/research/${last.runId}`}
+                        className="underline-offset-2 hover:underline"
+                      >
+                        {last.stage ? (STAGE_LABEL[last.stage as RunStage] ?? last.stage) : "Run"}
+                      </Link>
+                    </>
+                  ) : (
+                    <span className="text-muted-foreground">
+                      {" "}
+                      · skipped (another run was going, or the daily limit was reached)
+                    </span>
+                  )}
+                </Row>
+              )}
+              <Row label="Trigger last called">
+                <span className="flex flex-wrap items-center gap-2">
+                  {status.lastTickAt ? formatIst(status.lastTickAt) : "Never"}
+                  <Badge variant={status.tickStale ? "warning" : "success"}>
+                    {status.tickStale ? "Not calling" : "Working"}
+                  </Badge>
+                </span>
+              </Row>
+            </>
+          )}
+        </dl>
+        {status.tickStale && (
+          <p
+            role="alert"
+            className="mt-3 rounded-2xl bg-warning-soft px-4 py-3 text-sm text-warning"
+          >
+            The background trigger hasn&apos;t called in over 15 minutes, so runs only move while
+            their page is open and scheduled runs won&apos;t start. On GitHub, open Actions →
+            Research tick: re-enable it if it was paused, and check the TICK_URL and CRON_SECRET
+            secrets.
+          </p>
+        )}
+      </Card>
+
+      <Card
+        title="API usage"
+        note="Paid calls made by research runs (retries included), from the runs still kept. Today is the IST day."
+      >
+        <div className="overflow-x-auto">
+          <table className="w-full text-left text-sm">
+            <thead className="bg-muted text-xs text-muted-foreground">
+              <tr>
+                {["", "Today", "7 days", "30 days"].map((h) => (
+                  <th key={h || "api"} scope="col" className="px-3 py-2 font-medium">
+                    {h}
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-border tabular-nums">
+              {(
+                [
+                  ["tavily", "Tavily searches"],
+                  ["gemini", "Gemini calls"],
+                ] as const
+              ).map(([key, label]) => (
+                <tr key={key}>
+                  <th scope="row" className="px-3 py-2 font-medium">
+                    {label}
+                  </th>
+                  <td className="px-3 py-2">{usage.totals[key].today}</td>
+                  <td className="px-3 py-2">{usage.totals[key].week}</td>
+                  <td className="px-3 py-2">{usage.totals[key].month}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+        {usage.byStage.length > 0 && (
+          <p className="mt-3 text-xs text-muted-foreground">
+            30 days by step:{" "}
+            {usage.byStage
+              .map(
+                (s) =>
+                  `${STEP_LABEL[s.stage] ?? s.stage} ${s.tavily} search${s.tavily === 1 ? "" : "es"}, ${s.gemini} Gemini`,
+              )
+              .join(" · ")}
+          </p>
+        )}
+      </Card>
+    </div>
+  );
+}

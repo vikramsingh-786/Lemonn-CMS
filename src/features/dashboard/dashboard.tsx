@@ -23,10 +23,13 @@ import { useResearchRun } from "./use-research-run";
 export function Dashboard({
   user,
   defaultSources,
+  background = { worker: false, nextRun: null },
 }: {
   user: SessionUser;
   /** Every source, on or off as an admin chose; the switches start from this. */
   defaultSources: ConfiguredSource[];
+  /** The background worker (runs continue with the page closed) and the next scheduled run. */
+  background?: { worker: boolean; nextRun: string | null };
 }) {
   const canRun = can(user.role, "research:run");
   const canEdit = can(user.role, "articles:edit");
@@ -150,6 +153,7 @@ export function Dashboard({
           onResearch={runResearch}
           onCancel={canCancel ? () => void cancel() : undefined}
           driving={running && canRetry}
+          background={background}
           readOnly={!canRun}
           className="shrink-0"
         />

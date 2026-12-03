@@ -8,6 +8,7 @@ import { defineConfig } from "vitest/config";
 const DB_TESTS = [
   "tests/unit/article-store.test.ts",
   "tests/unit/auth.test.ts",
+  "tests/unit/background.test.ts",
   "tests/unit/companies.test.ts",
   "tests/unit/official-index.test.ts",
   "tests/unit/operations.test.ts",

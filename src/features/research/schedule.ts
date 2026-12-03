@@ -47,6 +47,20 @@ export function dueSlot(now: Date, times: readonly string[]): string | null {
   return best?.slot ?? null;
 }
 
+/**
+ * The next schedule time after `now`, as "HH:MM" IST plus whether it is today or tomorrow; null
+ * without a schedule.
+ */
+export function nextSlot(
+  now: Date,
+  times: readonly string[],
+): { time: string; day: "today" | "tomorrow" } | null {
+  if (times.length === 0) return null;
+  const today = istDay(now);
+  const later = [...times].sort().find((t) => Date.parse(`${today}T${t}:00+05:30`) > now.getTime());
+  return later ? { time: later, day: "today" } : { time: [...times].sort()[0]!, day: "tomorrow" };
+}
+
 export type ScheduledAction = { action: "started" | "resumed"; runId: string };
 
 /**
