@@ -1,6 +1,6 @@
 // The topic filter on real titles from the publishers' news sitemaps (1 Nov 2026).
 import { describe, expect, it } from "vitest";
-import { classifyTopics } from "@/features/research/topics";
+import { TOPICS, classifyTopics } from "@/features/research/topics";
 
 const on = (title: string, url: string, tags = "") => classifyTopics(title, tags, url).length > 0;
 
@@ -38,10 +38,6 @@ describe("classifyTopics", () => {
       [
         "Old or new tax regime? Your ability to claim Rs 8 lakh in deductions",
         "https://economictimes.indiatimes.com/wealth/tax/x/articleshow/4.cms",
-      ],
-      [
-        "Has EPFO extended ECR filing deadline from October 31, 2026?",
-        "https://economictimes.indiatimes.com/wealth/personal-finance-news/x/articleshow/5.cms",
       ],
       [
         "Muthoot Finance Q2 cons profit jumps 36% YoY to Rs 3,278 crore",
@@ -99,6 +95,53 @@ describe("classifyTopics", () => {
       ],
     ];
     for (const [title, url] of dropped) expect(on(title, url), title).toBe(false);
+  });
+
+  it("keeps IPO news under its own topic (3 Dec 2026: every IPO headline was dropped)", () => {
+    const url = "https://www.livemint.com/market/ipo/x-1.html";
+    for (const title of [
+      "Meesho IPO subscribed 12 times on day 3; GMP signals 30% listing gain",
+      "Lenskart IPO allotment status: how to check online",
+      "Tata Capital shares list at 5% premium over IPO price",
+      "Indo-MIM lists at 45% premium; shares make strong market debut",
+      "Truhome Finance files DRHP with SEBI for Rs 3,000 crore issue",
+      "Emmvee Photovoltaic sets price band at Rs 206-217 per share",
+    ])
+      expect(classifyTopics(title, "", url), title).toContain("IPO");
+    // Not IPO: land allotment, property listings.
+    for (const title of [
+      "State cancels land allotment to private university",
+      "Mumbai property listings rise 12% in October",
+    ])
+      expect(classifyTopics(title, "", url), title).not.toContain("IPO");
+  });
+
+  it("keeps market and macro headlines the keyword list missed (3 Dec 2026)", () => {
+    const url = "https://www.moneycontrol.com/news/business/markets/x-1.html";
+    for (const title of [
+      "Rupee hits record low of 89 against dollar",
+      "Asian markets mixed ahead of China data",
+      "DIIs buy Rs 4,000 crore as FIIs sell",
+      "Vishal Mega Mart shares tumble after Rs 10,488 crore block deal",
+      "India VIX jumps 8% as volatility returns",
+      "Hindustan Copper, RBL Bank in F&O ban list",
+      "HDFC Bank to trade ex-dividend on June 27",
+      "STT hike: what changes for futures traders",
+    ])
+      expect(on(title, url), title).toBe(true);
+  });
+
+  it("drops personal finance and education that Lemonn's news feed doesn't cover", () => {
+    const url =
+      "https://economictimes.indiatimes.com/wealth/personal-finance-news/x/articleshow/5.cms";
+    for (const title of [
+      "Has EPFO extended ECR filing deadline from October 31, 2026?",
+      "PPF interest rate unchanged for January-March quarter",
+      "Best FD rates for senior citizens this week",
+      "Candlestick patterns for beginners: a trading guide",
+    ])
+      expect(on(title, url), title).toBe(false);
+    expect(TOPICS.map((t) => t.name)).not.toContain("Trading education");
   });
 
   it("counts keyword tags only for stories in a business section", () => {

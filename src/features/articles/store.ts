@@ -2,7 +2,7 @@ import "server-only";
 import { z } from "zod";
 import { claimFacts, runDraftChecks } from "@/features/research/draft-checks";
 import { getRun, isRunId, loadEvidence } from "@/features/research/run-store";
-import { TOPICS } from "@/features/research/topics";
+import { RETIRED_TOPICS, TOPICS } from "@/features/research/topics";
 import type { DraftCheck, ResearchRun } from "@/features/research/types";
 import type { Article as ArticleRow } from "@/generated/prisma/client";
 
@@ -30,7 +30,10 @@ export const saveSchema = z
     body: z.string().trim().min(1).max(20_000),
     seoTitle: z.string().trim().min(1).max(120),
     seoDescription: z.string().trim().min(1).max(320),
-    category: z.string().refine((c) => CATEGORIES.includes(c), "Unknown category"),
+    category: z
+      .string()
+      // Retired topics stay valid for articles that already have them.
+      .refine((c) => CATEGORIES.includes(c) || RETIRED_TOPICS.includes(c), "Unknown category"),
     tags: z.array(z.string().trim().min(1).max(40)).max(10),
     status: z.enum(["draft", "ready", "rejected"]).optional(),
     confirmPartial: z.boolean().optional(),
@@ -193,7 +196,10 @@ export async function getArticleContext(article: Article): Promise<ArticleContex
       claims: story.claims,
       evidence: story.evidence,
     },
-    categories: CATEGORIES,
+    // An older article keeps its retired category as an option until an editor changes it.
+    categories: CATEGORIES.includes(article.category)
+      ? CATEGORIES
+      : [...CATEGORIES, article.category],
   };
 }
 
