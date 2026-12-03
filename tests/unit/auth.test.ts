@@ -30,7 +30,7 @@ const auth = await import("@/lib/auth");
 const { login } = await import("@/app/login/actions");
 const { signup } = await import("@/app/signup/actions");
 const { changePassword } = await import("@/app/account/actions");
-const { setRole, setPassword } = await import("@/app/admin/users/actions");
+const { setRole, setPassword, setActive } = await import("@/app/admin/users/actions");
 const { db } = await import("@/lib/db");
 const { SESSION_COOKIE } = await import("@/lib/session-cookie");
 
@@ -273,6 +273,85 @@ describe.skipIf(!hasDb)("accounts and sessions (PostgreSQL)", () => {
     const row = (await db().user.findUnique({ where: { id: userId } }))!;
     expect(await verifyPassword("a brand new passphrase", row.passwordHash)).toBe(true);
     expect(await verifyPassword("forgotten passphrase", row.passwordHash)).toBe(false);
+  });
+
+  it("deactivates an account: sessions end, sign-in is refused, history stays; then reactivates", async () => {
+    const email = newEmail();
+    await redirectOf(
+      signup({ error: null }, form({ name: "Leaver", email, password: "leaving passphrase 1" })),
+    );
+    const leaverId = (await auth.getCurrentUser())!.id;
+    const leaverToken = jar.get(SESSION_COOKIE)!;
+    jar.clear();
+    await redirectOf(
+      signup(
+        { error: null },
+        form({ name: "Admin", email: newEmail(), password: "admin long passphrase" }),
+      ),
+    );
+    const me = (await auth.getCurrentUser())!;
+
+    expect((await setActive(leaverId, false)).error).toContain("Only admins");
+    await db().user.update({ where: { id: me.id }, data: { role: "admin" } });
+    expect((await setActive(me.id, false)).error).toContain("your own account");
+    expect((await setActive(randomUUID(), false)).error).toContain("no longer exists");
+
+    expect(await setActive(leaverId, false)).toEqual({ error: null });
+    expect(await db().session.count({ where: { userId: leaverId } })).toBe(0);
+    expect((await db().user.findUnique({ where: { id: leaverId } }))?.deactivatedAt).toBeInstanceOf(
+      Date,
+    );
+    expect(await setActive(leaverId, false)).toEqual({ error: null }); // twice is harmless
+
+    const adminToken = jar.get(SESSION_COOKIE)!;
+    jar.clear();
+    jar.set(SESSION_COOKIE, leaverToken); // the leaver's old cookie
+    expect(await auth.getCurrentUser()).toBeNull();
+    jar.clear();
+    // Right password: told why. Wrong password: the usual message, so nothing is revealed.
+    expect(
+      (await login({ error: null }, form({ email, password: "leaving passphrase 1" }))).error,
+    ).toContain("deactivated");
+    expect(
+      (await login({ error: null }, form({ email, password: "a wrong passphrase" }))).error,
+    ).toBe("Wrong email or password.");
+    expect(jar.has(SESSION_COOKIE)).toBe(false);
+
+    jar.set(SESSION_COOKIE, adminToken);
+    expect(await setActive(leaverId, true)).toEqual({ error: null });
+    jar.clear();
+    const back = await redirectOf(
+      login({ error: null }, form({ email, password: "leaving passphrase 1" })),
+    );
+    expect(back.redirect).toBe("/");
+    expect((await auth.getCurrentUser())?.id).toBe(leaverId);
+  });
+
+  it("a deactivated admin loses admin powers at once", async () => {
+    await redirectOf(
+      signup(
+        { error: null },
+        form({ name: "Old admin", email: newEmail(), password: "old admin passphrase" }),
+      ),
+    );
+    const old = (await auth.getCurrentUser())!;
+    const oldToken = jar.get(SESSION_COOKIE)!;
+    jar.clear();
+    await redirectOf(
+      signup(
+        { error: null },
+        form({ name: "New admin", email: newEmail(), password: "new admin passphrase" }),
+      ),
+    );
+    const me = (await auth.getCurrentUser())!;
+    await db().user.updateMany({ where: { id: { in: [old.id, me.id] } }, data: { role: "admin" } });
+
+    expect(await setActive(old.id, false)).toEqual({ error: null });
+    jar.clear();
+    jar.set(SESSION_COOKIE, oldToken);
+    expect((await setRole(me.id, "user")).error).toContain("session has ended");
+    expect((await setActive(me.id, false)).error).toContain("session has ended");
+    expect((await db().user.findUnique({ where: { id: me.id } }))?.role).toBe("admin");
   });
 
   it("refuses duplicate emails and weak passwords at sign-up", async () => {

@@ -7,6 +7,7 @@ import { requireUser } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { ROLE_LABEL, can, toRole } from "@/lib/roles";
 import { AdminTabs } from "../admin-tabs";
+import { ActiveToggle } from "./active-toggle";
 import { SetPassword } from "./set-password";
 import { RoleSelect } from "./role-select";
 
@@ -27,6 +28,7 @@ async function UsersList() {
       name: true,
       email: true,
       role: true,
+      deactivatedAt: true,
       createdAt: true,
       sessions: { orderBy: { lastSeenAt: "desc" }, take: 1, select: { lastSeenAt: true } },
     },
@@ -34,7 +36,7 @@ async function UsersList() {
   return (
     <section className="surface-raised overflow-hidden rounded-lg border border-border bg-card">
       <div className="overflow-x-auto">
-        <table className="w-full min-w-[52rem] text-left text-sm">
+        <table className="w-full min-w-[60rem] text-left text-sm">
           <thead className="bg-muted text-xs text-muted-foreground">
             <tr>
               <th scope="col" className="px-5 py-3 font-medium">
@@ -55,13 +57,17 @@ async function UsersList() {
               <th scope="col" className="px-5 py-3 font-medium">
                 Password
               </th>
+              <th scope="col" className="px-5 py-3 font-medium">
+                Status
+              </th>
             </tr>
           </thead>
           <tbody className="divide-y divide-border">
             {users.map((u) => {
               const role = toRole(u.role);
+              const active = !u.deactivatedAt;
               return (
-                <tr key={u.id}>
+                <tr key={u.id} className={active ? undefined : "text-muted-foreground"}>
                   <td className="px-5 py-3 font-medium">{u.name}</td>
                   <td className="px-5 py-3 break-all text-muted-foreground">{u.email}</td>
                   <td className="px-5 py-3">
@@ -89,6 +95,20 @@ async function UsersList() {
                       <SetPassword userId={u.id} name={u.name} />
                     )}
                   </td>
+                  <td className="px-5 py-3">
+                    <div className="flex flex-col items-start gap-1.5">
+                      {active ? (
+                        <Badge variant="success">Active</Badge>
+                      ) : (
+                        <Badge variant="neutral">
+                          Deactivated {formatIst(u.deactivatedAt!.toISOString())}
+                        </Badge>
+                      )}
+                      {u.id !== me.id && (
+                        <ActiveToggle userId={u.id} name={u.name} active={active} />
+                      )}
+                    </div>
+                  </td>
                 </tr>
               );
             })}
@@ -109,7 +129,8 @@ export default function UsersPage() {
           Everyone with an account. New accounts are read-only. Pick a role to change it; it applies
           on their next page load. Admin: everything, including this page. Team: run research and
           edit articles. Read-only: view only. Someone locked out? Set them a new password and tell
-          them what it is.
+          them what it is. Someone left? Deactivate them: they are signed out at once and cannot
+          sign in, and their runs and articles keep their name.
         </p>
       </div>
       <Suspense fallback={<p className="text-sm text-muted-foreground">Loading users…</p>}>

@@ -112,6 +112,8 @@ model User {
   passwordHash String
   /// admin: everything, incl. the user list · team: research and article editing · user: read-only
   role         String        @default("user")
+  /// Set by an admin when someone leaves: no sign-in, no sessions. Their history stays.
+  deactivatedAt DateTime?
   createdAt    DateTime      @default(now())
   updatedAt    DateTime      @updatedAt
   sessions     Session[]

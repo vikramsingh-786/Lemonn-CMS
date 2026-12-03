@@ -74,7 +74,7 @@ API route `requireApi(permission)` (401 when signed out, 403 when the role lacks
 Sign-in and sign-up attempts are limited per email and per IP (`LoginAttempt`). Runs record who
 started them, articles who last saved them. Forgotten passwords: the app sends no email, so an admin
 sets a new password on `/admin/users` (`setPassword`, not their own) and tells the person; that
-ends all of the account's sessions.
+ends all of the account's sessions. Someone left: an admin deactivates the account on `/admin/users` (`setActive`, never their own, never the last active admin): every session ends at once, sign-in says the account is deactivated (only after the right password), and runs and articles keep their name. Reactivating restores sign-in.
 
 Not built yet: the cron schedule itself (`vercel.json`, needs the Vercel Pro plan; until then runs
 advance only while the dashboard is open), adding or removing sources (only their defaults can be changed), publishing and the audit log.

@@ -48,6 +48,13 @@ export const getCurrentUser = cache(async (): Promise<SessionUser | null> => {
       .catch(() => {});
     return null;
   }
+  if (session.user.deactivatedAt) {
+    // Deactivation deletes sessions; this catches one created in a race with it.
+    await db()
+      .session.delete({ where: { id } })
+      .catch(() => {});
+    return null;
+  }
   if (now - session.lastSeenAt.getTime() > TOUCH_MS) {
     // Sliding expiry: active editors stay signed in (up to the 30-day limit).
     await db()
