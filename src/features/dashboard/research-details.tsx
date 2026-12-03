@@ -8,7 +8,7 @@ import { DiscoveredStories } from "./discovered-stories";
 import { OffTopicStories } from "./off-topic-stories";
 import { ResearchFeed } from "./research-panel";
 import { ResearchProgress } from "./research-progress";
-import type { SessionUser } from "@/lib/roles";
+import { can, type SessionUser } from "@/lib/roles";
 import { CancelResearch } from "./cancel-research";
 import { useResearchRun } from "./use-research-run";
 import { VerificationReview } from "./verification-review";
@@ -107,6 +107,7 @@ export function ResearchDetails({ runId, user }: { runId: string; user: SessionU
               run={run}
               onRetry={canRetry ? () => void retry("verify") : undefined}
               retrying={running}
+              canExportGold={can(user.role, "runs:manage")}
             />
           </div>
         </div>
