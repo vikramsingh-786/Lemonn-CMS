@@ -9,11 +9,13 @@ vi.mock("@/features/research/run-store", () => ({ activeRunId: vi.fn(async () =>
 vi.mock("@/features/research/official-index", () => ({
   pollOfficialFeeds: vi.fn(async () => []),
 }));
+vi.mock("@/features/research/schedule", () => ({ scheduledTick: vi.fn(async () => null) }));
 
 const { GET } = await import("@/app/api/research/tick/route");
 const pipeline = await import("@/features/research/pipeline");
 const store = await import("@/features/research/run-store");
 const feeds = await import("@/features/research/official-index");
+const schedule = await import("@/features/research/schedule");
 
 const SECRET = "abcdefghijklmnop1234";
 const call = (auth?: string) =>
@@ -59,5 +61,25 @@ describe("GET /api/research/tick", () => {
     const [runId, , startBefore] = vi.mocked(pipeline.driveRun).mock.calls[0]!;
     expect(runId).toBe("run-1");
     expect(startBefore).toBeLessThanOrEqual(Date.now() + 120_000);
+  });
+
+  it("with no run going, starts (or resumes) the scheduled run and drives it", async () => {
+    vi.mocked(schedule.scheduledTick).mockResolvedValueOnce({ action: "started", runId: "run-2" });
+    const body = await (await call(`Bearer ${SECRET}`)).json();
+    expect(body).toEqual({
+      runId: "run-2",
+      status: "done",
+      stage: "processing",
+      scheduled: "started",
+    });
+    expect(vi.mocked(pipeline.driveRun).mock.calls[0]![0]).toBe("run-2");
+  });
+
+  it("never starts a scheduled run over one that is going, and survives a failing schedule", async () => {
+    vi.mocked(store.activeRunId).mockResolvedValueOnce("run-1");
+    await call(`Bearer ${SECRET}`);
+    expect(schedule.scheduledTick).not.toHaveBeenCalled();
+    vi.mocked(schedule.scheduledTick).mockRejectedValueOnce(new Error("db down"));
+    expect(await (await call(`Bearer ${SECRET}`)).json()).toEqual({ status: "idle" });
   });
 });
