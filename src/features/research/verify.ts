@@ -20,6 +20,13 @@ import {
   searchOfficialDomain,
   type DomainCheck,
 } from "./official-domains";
+import {
+  OFFICIAL_FEEDS,
+  cacheDocumentText,
+  findOfficialDocuments,
+  pollOfficialFeeds,
+  type OfficialFeed,
+} from "./official-index";
 import { passIdFor, type Ledger } from "./operations";
 import { saveEvidence, saveRun, stepInterrupted } from "./run-store";
 import { searchOfficial, searchWeb, type TavilyAccess } from "./tavily";
@@ -271,7 +278,12 @@ export async function verifyStep(run: ResearchRun, env: ServerEnv): Promise<bool
     delete run.verifyPass;
     return true;
   }
-  if (!run.verifyPass) beginVerifyPass(run, env);
+  if (!run.verifyPass) {
+    // A new pass reads the official feeds first (each at most every 15 minutes), so the index is
+    // fresh even without the cron tick. A failure only means fewer index hits, never a failed pass.
+    await pollOfficialFeeds().catch((e: unknown) => console.error("official feed poll failed", e));
+    beginVerifyPass(run, env);
+  }
   const pass = run.verifyPass!;
   const started = Date.now();
   const limit = env.NEWS_RESEARCH_MAX_VERIFY;
@@ -616,6 +628,13 @@ async function collectOfficial(
     snippets: SNIPPETS_PER_CLAIM,
   };
 
+  // Our own index of official announcements first: a current official page found there means no
+  // web search for this claim (A2, 3 Dec 2026).
+  if (await lookupIndexed(c, cl, domains, evidence, budgetLeft, ctx)) {
+    ctx.run.counts.officialIndexHits = (ctx.run.counts.officialIndexHits ?? 0) + 1;
+    return;
+  }
+
   if (isCompany && indian && FILING_TYPES.has(cl.type)) {
     await searchAndRead(c, cl, EXCHANGES, evidence, budgetLeft, ctx);
     // The headline wording often misses the filing itself; ask again in the filing's own words.
@@ -665,6 +684,100 @@ async function collectOfficial(
   }
 }
 
+/** Index lookups look this far before and after the story's publication time. */
+const INDEX_BEFORE_MS = 3 * 24 * 3_600_000;
+const INDEX_AFTER_MS = 24 * 3_600_000;
+/** Index entries read per claim, best matches first. */
+const INDEX_DOCS_PER_CLAIM = 2;
+/** Share of an entry's subject words that must appear in the claim or headline. */
+const INDEX_MIN_OVERLAP = 0.3;
+
+/** Which official feeds can confirm this claim (exchange feeds only hold entries when enabled). */
+function indexSources(cl: Claim): OfficialFeed["source"][] {
+  if (/\bsebi\b|securities and exchange board/i.test(cl.authority)) return ["sebi"];
+  if (/\brbi\b|reserve bank of india/i.test(cl.authority)) return ["rbi"];
+  if (cl.authorityKind === "company" && FILING_TYPES.has(cl.type)) return ["bse", "nse"];
+  return [];
+}
+
+/**
+ * Reads the best-matching official index entries for a claim (same feed, published within days of
+ * the story, subject sharing enough words with the claim; a company filing's subject must name the
+ * company). True when a current official page was kept for this claim.
+ */
+async function lookupIndexed(
+  c: CandidateReport,
+  cl: Claim,
+  domains: Map<string, DomainCheck>,
+  evidence: Map<string, Evidence>,
+  left: { attempts: number; pages: number; snippets: number },
+  ctx: Ctx,
+): Promise<boolean> {
+  const sources = indexSources(cl);
+  if (sources.length === 0) return false;
+  const storyTime = c.publishedAt ? Date.parse(c.publishedAt) : Date.now();
+  let docs;
+  try {
+    docs = await findOfficialDocuments({
+      sources,
+      from: new Date(storyTime - INDEX_BEFORE_MS),
+      to: new Date(storyTime + INDEX_AFTER_MS),
+      limit: 50,
+    });
+  } catch (e) {
+    countError(ctx.run, "official-index", e);
+    return false;
+  }
+  const want = words(`${cl.text} ${c.headline}`);
+  const best = docs
+    .map((d) => ({ d, score: overlap(words(d.subject), want) }))
+    .filter(
+      ({ d, score }) =>
+        score >= INDEX_MIN_OVERLAP &&
+        (cl.authorityKind !== "company" || namesOrganisationExactly(d.subject, cl.authority)),
+    )
+    .sort((a, b) => b.score - a.score)
+    .slice(0, INDEX_DOCS_PER_CLAIM);
+  const feedDomains = new Set<string>();
+  for (const { d } of best) {
+    if (left.pages <= 0 || left.attempts <= 0) break;
+    const feed = OFFICIAL_FEEDS.find((f) => f.source === d.source);
+    if (!feed) continue;
+    feedDomains.add(feed.domain);
+    const kept = await readOfficial(
+      c,
+      cl,
+      {
+        url: d.url,
+        title: d.subject,
+        snippet: d.summary,
+        publishedAt: d.publishedAt.toISOString(),
+      },
+      [feed.domain],
+      evidence,
+      left,
+      ctx,
+      { text: d.text, save: (text) => cacheDocumentText(d.id, text) },
+    );
+    // The gate accepts a regulator's page as official only on that regulator's own domain.
+    if (kept && !feed.exchange && !domains.has(cl.authority))
+      domains.set(cl.authority, {
+        entity: cl.authority,
+        domain: feed.domain,
+        status: "validated",
+        reason: `Official ${feed.label} feed`,
+      });
+  }
+  return [...evidence.values()].some(
+    (e) =>
+      e.claimIds.has(cl.id) &&
+      e.record.kind === "primary" &&
+      e.record.retrieval === "page" &&
+      !e.record.stale &&
+      [...feedDomains].some((dom) => isWithinDomain(e.record.publisher, dom)),
+  );
+}
+
 /** How a company's exchange filing for this kind of claim is titled. */
 function filingQuery(cl: Claim): string {
   return cl.type === "earnings"
@@ -694,7 +807,6 @@ async function searchAndRead(
   }
   const found: string[] = [];
   ctx.searched.set(key, found);
-  const isCompany = cl.authorityKind === "company";
   const storyTime = c.publishedAt ? Date.parse(c.publishedAt) : Date.now();
   const staleMs = cl.type === "earnings" ? EARNINGS_STALE_MS : STALE_MS;
   let results;
@@ -746,63 +858,91 @@ async function searchAndRead(
 
   for (const r of usable) {
     if (left.pages <= 0 || left.attempts <= 0) break;
-    const existing = evidence.get(r.url);
-    if (existing) {
-      existing.claimIds.add(cl.id);
-      found.push(r.url);
-      if (existing.record.retrieval === "page") left.pages--;
-      continue;
-    }
-    left.attempts--;
-    const isFiling = EXCHANGES.some((d) => isWithinDomain(host(r.url), d));
-    const text = (await fetchPage(r.url, domains, ctx, ["html", "pdf", "text"])) ?? "";
-    const page = text.length >= 50;
-    // Exchange search often returns other companies' filings: skip those (page or snippet).
-    if (isFiling && isCompany) {
-      const own = page
-        ? filedBy(text, cl.authority)
-        : namesOrganisationExactly(`${r.title} ${r.snippet}`, cl.authority);
-      if (!own) continue;
-    }
-    // A company's group domain also hosts its subsidiaries (mahindra.com → Mahindra Holidays): a
-    // page there that never names this company exactly is another company's, so it isn't collected
-    // (or shown) as this company's official source.
-    if (
-      isCompany &&
-      !isFiling &&
-      page &&
-      !REGULATOR_HOSTS.some((d) => isWithinDomain(host(r.url), d)) &&
-      !namesOrganisationExactly(text, cl.authority)
-    )
-      continue;
-    if (!page && left.snippets <= 0) continue;
-    const dated = dateHint(r.url, r.publishedAt, page ? text : "");
-    evidence.set(r.url, {
-      text: page ? text : r.snippet,
-      claimIds: new Set([cl.id]),
-      record: {
-        id: "",
-        kind: "primary",
-        sourceType: isFiling
-          ? "official_filing"
-          : isCompany
-            ? "official_company"
-            : "government_regulator",
-        organisation: cl.authority,
-        url: r.url,
-        title: r.title,
-        publisher: host(r.url),
-        publishedAt: r.publishedAt,
-        retrieval: page ? "page" : "snippet",
-        retrievedAt: new Date().toISOString(),
-        excerpt: "",
-        stale: TIME_BOUND.has(cl.type) && dated !== null && dated.getTime() < storyTime - staleMs,
-      },
-    });
-    found.push(r.url);
-    if (page) left.pages--;
-    else left.snippets--;
+    if (await readOfficial(c, cl, r, domains, evidence, left, ctx)) found.push(r.url);
   }
+}
+
+type Found = { url: string; title: string; snippet: string; publishedAt: string | null };
+
+/**
+ * Reads one official page (a search result or an index entry) within the claim's budget and keeps
+ * it as primary evidence; false when it was not kept (another company's filing, a group page that
+ * doesn't name the company, or no snippet allowance left). `cached`: text already saved in the
+ * official index (null: not read yet) and how to save it once read.
+ */
+async function readOfficial(
+  c: CandidateReport,
+  cl: Claim,
+  r: Found,
+  domains: readonly string[],
+  evidence: Map<string, Evidence>,
+  left: { attempts: number; pages: number; snippets: number },
+  ctx: Ctx,
+  cached?: { text: string | null; save: (text: string) => Promise<void> },
+): Promise<boolean> {
+  const isCompany = cl.authorityKind === "company";
+  const storyTime = c.publishedAt ? Date.parse(c.publishedAt) : Date.now();
+  const staleMs = cl.type === "earnings" ? EARNINGS_STALE_MS : STALE_MS;
+  const existing = evidence.get(r.url);
+  if (existing) {
+    existing.claimIds.add(cl.id);
+    if (existing.record.retrieval === "page") left.pages--;
+    return true;
+  }
+  left.attempts--;
+  const isFiling = EXCHANGES.some((d) => isWithinDomain(host(r.url), d));
+  let text = cached?.text ?? null;
+  if (text === null) {
+    text = await fetchPage(r.url, domains, ctx, ["html", "pdf", "text"]);
+    if (text !== null) await cached?.save(text).catch(() => {});
+  }
+  text ??= "";
+  const page = text.length >= 50;
+  // Exchange search often returns other companies' filings: skip those (page or snippet).
+  if (isFiling && isCompany) {
+    const own = page
+      ? filedBy(text, cl.authority)
+      : namesOrganisationExactly(`${r.title} ${r.snippet}`, cl.authority);
+    if (!own) return false;
+  }
+  // A company's group domain also hosts its subsidiaries (mahindra.com → Mahindra Holidays): a
+  // page there that never names this company exactly is another company's, so it isn't collected
+  // (or shown) as this company's official source.
+  if (
+    isCompany &&
+    !isFiling &&
+    page &&
+    !REGULATOR_HOSTS.some((d) => isWithinDomain(host(r.url), d)) &&
+    !namesOrganisationExactly(text, cl.authority)
+  )
+    return false;
+  if (!page && left.snippets <= 0) return false;
+  const dated = dateHint(r.url, r.publishedAt, page ? text : "");
+  evidence.set(r.url, {
+    text: page ? text : r.snippet,
+    claimIds: new Set([cl.id]),
+    record: {
+      id: "",
+      kind: "primary",
+      sourceType: isFiling
+        ? "official_filing"
+        : isCompany
+          ? "official_company"
+          : "government_regulator",
+      organisation: cl.authority,
+      url: r.url,
+      title: r.title,
+      publisher: host(r.url),
+      publishedAt: r.publishedAt,
+      retrieval: page ? "page" : "snippet",
+      retrievedAt: new Date().toISOString(),
+      excerpt: "",
+      stale: TIME_BOUND.has(cl.type) && dated !== null && dated.getTime() < storyTime - staleMs,
+    },
+  });
+  if (page) left.pages--;
+  else left.snippets--;
+  return true;
 }
 
 /** Independent corroboration: the cluster's other reports + one news search. Never verifies. */

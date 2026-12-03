@@ -276,6 +276,8 @@ export type RunCounts = {
   belowSourceCap?: number;
   /** Stories skipped because an earlier run handled them (absent in older runs). */
   seenEarlier?: number;
+  /** Claims confirmed from the official document index, with no web search (absent in older runs). */
+  officialIndexHits?: number;
   uniqueCandidates: number;
   processed: number;
   verified: number;

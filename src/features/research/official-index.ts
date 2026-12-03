@@ -205,3 +205,11 @@ export async function findOfficialDocuments(q: {
     take: q.limit ?? 10,
   });
 }
+
+/** Saves a document's extracted text on its index entry, so later runs don't download it again. */
+export async function cacheDocumentText(id: string, text: string): Promise<void> {
+  await db().officialDocument.update({
+    where: { id },
+    data: { text: text.slice(0, 500_000), textStatus: text.length >= 50 ? "read" : "unreadable" },
+  });
+}
