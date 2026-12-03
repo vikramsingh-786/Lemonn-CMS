@@ -58,8 +58,11 @@ export function VerificationReview({
   run,
   onRetry,
   retrying,
+  canExportGold = false,
 }: {
   run: ResearchRun;
+  /** Admins: each story's details offer its gold-set case for download. */
+  canExportGold?: boolean;
   /** Absent for read-only roles: no Retry button. */
   onRetry?: () => void;
   retrying: boolean;
@@ -184,13 +187,22 @@ export function VerificationReview({
         title={open ? open.headline : ""}
         className="max-h-[85vh] max-w-3xl overflow-y-auto"
       >
-        {open && <Details c={open} />}
+        {open && (
+          <Details
+            c={open}
+            goldHref={
+              canExportGold
+                ? `/api/research/${run.runId}/gold?candidate=${encodeURIComponent(open.id)}`
+                : null
+            }
+          />
+        )}
       </Dialog>
     </section>
   );
 }
 
-function Details({ c }: { c: CandidateReport }) {
+function Details({ c, goldHref }: { c: CandidateReport; goldHref: string | null }) {
   const evidenceById = new Map(c.evidence.map((e) => [e.id, e]));
   return (
     <div className="space-y-5 text-xs text-foreground">
@@ -199,6 +211,16 @@ function Details({ c }: { c: CandidateReport }) {
         <SourceLink href={c.url}>Found via {c.publisher}</SourceLink>
         {c.originalSource && (
           <span className="text-muted-foreground">· credits {c.originalSource}</span>
+        )}
+        {goldHref && c.evidence.length > 0 && (
+          <a
+            href={goldHref}
+            download
+            className="ml-auto text-muted-foreground underline-offset-2 hover:underline"
+            title="Download this story as a gold-set test case (correct its expected result first)"
+          >
+            Export as test case
+          </a>
         )}
       </div>
       <p className="text-muted-foreground">{c.statusReason}</p>

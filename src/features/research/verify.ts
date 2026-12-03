@@ -507,6 +507,8 @@ async function verifyCandidate(c: CandidateReport, ctx: Ctx): Promise<void> {
       status: "unverified",
       materiality: cl.materiality,
       authority: cl.authority,
+      authorityKind: cl.authorityKind,
+      ...(cl.parentName && { parentName: cl.parentName }),
       figures: cl.figures,
       stage: cl.stage,
       basis: cl.basis,

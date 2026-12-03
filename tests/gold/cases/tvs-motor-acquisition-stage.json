@@ -1,0 +1,62 @@
+{
+  "id": "tvs-motor-acquisition-stage",
+  "note": "The story says the acquisition is completed; the filing only says the board approved it.",
+  "source": "seed: built from the gate's regression scenarios (not exported from a run)",
+  "story": {
+    "headline": "TVS Motor completes acquisition",
+    "url": "https://www.livemint.com/x",
+    "publisher": "livemint.com",
+    "publishedAt": "2026-10-28T09:00:00.000Z"
+  },
+  "claims": [
+    {
+      "id": "k1",
+      "text": "TVS Motor Company has completed the acquisition",
+      "type": "acquisition",
+      "materiality": "high",
+      "authority": "TVS Motor Company",
+      "authorityKind": "company",
+      "figures": [],
+      "stage": "completed",
+      "basis": "fact",
+      "links": [
+        {
+          "evidenceId": "e1",
+          "relation": "supports"
+        }
+      ]
+    }
+  ],
+  "evidence": [
+    {
+      "id": "e1",
+      "kind": "primary",
+      "sourceType": "official_filing",
+      "organisation": "TVS Motor Company",
+      "url": "https://www.bseindia.com/xml-data/corpfiling/AttachLive/tvs.pdf",
+      "title": "Outcome of board meeting",
+      "publisher": "bseindia.com",
+      "publishedAt": null,
+      "retrieval": "page",
+      "retrievedAt": "2026-10-28T11:00:00.000Z",
+      "excerpt": "",
+      "stale": false,
+      "passage": "TVS MOTOR COMPANY LIMITED Outcome of Board Meeting. Profit After Tax grew by 52% at Rs. 1,377 Crores in Q2 FY27. The Board approved the acquisition."
+    }
+  ],
+  "officialSources": [
+    {
+      "entity": "TVS Motor Company",
+      "domain": "tvsmotor.com",
+      "status": "validated",
+      "reason": "Known company domain"
+    }
+  ],
+  "expected": {
+    "status": "partially_verified",
+    "claims": {
+      "k1": "partially_verified"
+    },
+    "flags": []
+  }
+}

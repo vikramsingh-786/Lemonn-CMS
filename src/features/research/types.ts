@@ -135,6 +135,10 @@ export type ClaimAssessment = {
   materiality: Materiality;
   /** The one organisation that can confirm the claim. */
   authority: string;
+  /** What kind of organisation the authority is (absent in older runs). */
+  authorityKind?: "company" | "regulator" | "government" | "exchange" | "other";
+  /** The listed parent that files for this (unlisted) subsidiary, from the company list. */
+  parentName?: string | null;
   /** Numbers/dates as written in the story; all must appear in the official text to verify. */
   figures: string[];
   /** Deal stage the claim asserts (proposed … completed); checked against the official text. */

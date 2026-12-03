@@ -1,0 +1,55 @@
+{
+  "id": "lt-order-letter-of-intent",
+  "note": "The story says L&T bagged an order; the filing describes only a letter of intent: not verified as an order, and flagged.",
+  "source": "seed: built from the gate's regression scenarios (not exported from a run)",
+  "story": {
+    "headline": "L&T bags ₹2,500 crore order from NHAI",
+    "url": "https://www.livemint.com/x",
+    "publisher": "livemint.com",
+    "publishedAt": "2026-10-28T09:00:00.000Z"
+  },
+  "claims": [
+    {
+      "id": "k1",
+      "text": "Larsen & Toubro bagged an order worth Rs 2,500 crore from NHAI",
+      "type": "corporate_action",
+      "materiality": "high",
+      "authority": "Larsen & Toubro",
+      "authorityKind": "company",
+      "figures": ["Rs 2,500 crore"],
+      "stage": "not_applicable",
+      "basis": "fact",
+      "links": [
+        {
+          "evidenceId": "e1",
+          "relation": "supports"
+        }
+      ]
+    }
+  ],
+  "evidence": [
+    {
+      "id": "e1",
+      "kind": "primary",
+      "sourceType": "official_filing",
+      "organisation": "Larsen & Toubro",
+      "url": "https://nsearchives.nseindia.com/corporate/LT_LOI.pdf",
+      "title": "Disclosure under Regulation 30",
+      "publisher": "nseindia.com",
+      "publishedAt": null,
+      "retrieval": "page",
+      "retrievedAt": "2026-10-28T11:00:00.000Z",
+      "excerpt": "",
+      "stale": false,
+      "passage": "LARSEN & TOUBRO LIMITED Disclosure under Regulation 30. The company has received a Letter of Intent from NHAI for a project worth Rs 2,500 crore."
+    }
+  ],
+  "officialSources": [],
+  "expected": {
+    "status": "partially_verified",
+    "claims": {
+      "k1": "partially_verified"
+    },
+    "flags": ["order_not_confirmed"]
+  }
+}

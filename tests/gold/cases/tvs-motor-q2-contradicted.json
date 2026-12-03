@@ -1,0 +1,62 @@
+{
+  "id": "tvs-motor-q2-contradicted",
+  "note": "The official filing contradicts the claim (the matcher said so): conflicting evidence.",
+  "source": "seed: built from the gate's regression scenarios (not exported from a run)",
+  "story": {
+    "headline": "TVS Motor Q2 profit jumps 52% to ₹1,377 crore",
+    "url": "https://www.livemint.com/x",
+    "publisher": "livemint.com",
+    "publishedAt": "2026-10-28T09:00:00.000Z"
+  },
+  "claims": [
+    {
+      "id": "k1",
+      "text": "TVS Motor's Q2 profit jumped 52% to ₹1,377 crore",
+      "type": "earnings",
+      "materiality": "high",
+      "authority": "TVS Motor Company",
+      "authorityKind": "company",
+      "figures": ["52%", "₹1,377 crore"],
+      "stage": "not_applicable",
+      "basis": "fact",
+      "links": [
+        {
+          "evidenceId": "e1",
+          "relation": "contradicts"
+        }
+      ]
+    }
+  ],
+  "evidence": [
+    {
+      "id": "e1",
+      "kind": "primary",
+      "sourceType": "official_filing",
+      "organisation": "TVS Motor Company",
+      "url": "https://www.bseindia.com/xml-data/corpfiling/AttachLive/tvs.pdf",
+      "title": "Outcome of board meeting",
+      "publisher": "bseindia.com",
+      "publishedAt": null,
+      "retrieval": "page",
+      "retrievedAt": "2026-10-28T11:00:00.000Z",
+      "excerpt": "",
+      "stale": false,
+      "passage": "TVS MOTOR COMPANY LIMITED Outcome of Board Meeting. Profit After Tax grew by 52% at Rs. 1,377 Crores in Q2 FY27."
+    }
+  ],
+  "officialSources": [
+    {
+      "entity": "TVS Motor Company",
+      "domain": "tvsmotor.com",
+      "status": "validated",
+      "reason": "Known company domain"
+    }
+  ],
+  "expected": {
+    "status": "conflicting_evidence",
+    "claims": {
+      "k1": "conflicting_evidence"
+    },
+    "flags": []
+  }
+}
