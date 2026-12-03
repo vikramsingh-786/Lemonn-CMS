@@ -77,6 +77,19 @@ const KNOWN: readonly [string, readonly string[]][] = [
     ],
   ],
   ["bls.gov", ["us bls", "bls", "bureau of labor statistics", "us bureau of labor statistics"]],
+  ["bea.gov", ["bea", "us bea", "bureau of economic analysis", "us bureau of economic analysis"]],
+  ["treasury.gov", ["us treasury", "treasury department", "us department of the treasury"]],
+  ["ecb.europa.eu", ["ecb", "european central bank"]],
+  ["bankofengland.co.uk", ["boe", "bank of england"]],
+  ["boj.or.jp", ["boj", "bank of japan"]],
+  ["pbc.gov.cn", ["pboc", "peoples bank of china"]],
+  ["snb.ch", ["snb", "swiss national bank"]],
+  ["rba.gov.au", ["rba", "reserve bank of australia"]],
+  ["bankofcanada.ca", ["bank of canada"]],
+  ["imf.org", ["imf", "international monetary fund"]],
+  ["worldbank.org", ["world bank", "world bank group"]],
+  ["adb.org", ["adb", "asian development bank"]],
+  ["opec.org", ["opec", "organization of the petroleum exporting countries"]],
 ];
 
 const KNOWN_BY_ALIAS = new Map(
