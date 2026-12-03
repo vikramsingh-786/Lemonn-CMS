@@ -13,6 +13,23 @@ const COPY_WORDS = 12;
 const ADVICE =
   /\b(?:buy(?![- ]?backs?\b)|sell(?![- ]?offs?\b)|target price|price target|should invest|must invest|multibaggers?|guaranteed returns?|accumulate|book profits?|stop[- ]loss|top picks?|add to (?:your )?portfolio)\b/i;
 
+/**
+ * Superlatives that are claims of fact ("record profit", "biggest deal"): allowed only when the
+ * claims or evidence use the same word.
+ */
+const HYPE =
+  /\b(?:record(?:[- ](?:high|low|breaking))?|all[- ]time[- ](?:high|low)|highest[- ]ever|lowest[- ]ever|best[- ]ever|first[- ]ever|biggest|largest|historic|unprecedented|landmark)\b/gi;
+
+/** Hype words in `text` that `allowed` (claims and evidence) doesn't contain. */
+export function unsupportedHype(text: string, allowed: string): string[] {
+  const lower = allowed.toLowerCase();
+  const found = [...text.matchAll(HYPE)].map((m) => m[0].toLowerCase());
+  return [...new Set(found)].filter((w) => {
+    const head = w.split(/[- ]/)[0]!; // "record-high" is backed by "record"
+    return !new RegExp(`\\b${head}\\b`).test(lower);
+  });
+}
+
 /** Numbers as written, with a following %/unit so unit conversions are checked too. */
 // Not digits inside a word or name ("5G", "Q3", "FY27", "Web3", "Covid-19", "Nifty50"), and a
 // trailing comma is punctuation ("December 3, 2026" → "3" and "2026").
@@ -126,6 +143,9 @@ export function runDraftChecks(draft: DraftText, ctx: CheckContext): DraftCheck[
   // 4. Advice language.
   const advice = all.match(ADVICE)?.[0];
 
+  // 4b. Superlatives the evidence doesn't use.
+  const hype = unsupportedHype(all, ctx.allowedText);
+
   // 5. Traceability: sentences that state things the claims and evidence don't contain.
   const untraceable = untraceableSentences([draft.summary, draft.body].join("\n"), ctx.allowedText);
 
@@ -167,6 +187,13 @@ export function runDraftChecks(draft: DraftText, ctx: CheckContext): DraftCheck[
       note: copied ? `Copied ${COPY_WORDS}+ words: "${copied}"` : "",
     },
     { check: "no_advice", passed: !advice, note: advice ? `Advice language: "${advice}"` : "" },
+    {
+      check: "no_hype",
+      passed: hype.length === 0,
+      note: hype.length
+        ? `Not in the claims or evidence: ${hype.map((w) => `"${w}"`).join(", ")}`
+        : "",
+    },
     {
       check: "traceable",
       passed: untraceable.length === 0,

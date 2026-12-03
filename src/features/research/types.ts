@@ -280,7 +280,7 @@ export type ResearchDraft = {
 };
 
 export type DraftCheck = {
-  check: "figures" | "claim_ids" | "no_copying" | "no_advice" | "traceable" | "lengths";
+  check: "figures" | "claim_ids" | "no_copying" | "no_advice" | "no_hype" | "traceable" | "lengths";
   passed: boolean;
   note: string;
 };

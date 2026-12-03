@@ -28,6 +28,7 @@ const CHECK_LABEL: Record<DraftCheck["check"], string> = {
   claim_ids: "Claim ids valid",
   no_copying: "No copied sentences",
   no_advice: "No investment advice",
+  no_hype: "No superlatives the evidence doesn't use",
   traceable: "Every sentence traces to the evidence",
   lengths: "Field lengths",
 };

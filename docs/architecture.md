@@ -46,7 +46,11 @@ AI; "Core verified" means every high-importance claim is verified. Verified stor
 down the ranking (up to 8 extra stories), but only when at least a quarter of the stories checked had a claim officially confirmed. Every other partially verified story is queued too:
 its draft states verified claims as fact and attributes partially verified ones ("according to
 media reports"), lists them for the author, and is never marked ready for review. Step 6 (`draft.ts`) has Gemini write an original article from verified claims
-and their official evidence only, then runs deterministic checks (`draft-checks.ts`).
+and their official evidence only, then runs deterministic checks (`draft-checks.ts`). The model
+also gets each claim's basis (forecasts written as expectations, attributed claims kept attributed)
+and event date, and the story's verification warnings with rules to follow them. A story with any
+warning is never "ready for review" and its draft lists the warnings; `no_hype` (blocking in the
+article editor) fails a superlative ("record", "biggest", "historic") the claims and evidence don't use.
 `POST /api/research/[runId]/verify` and `/draft` prepare a retry of only failed or unfinished
 stories; the step loop then runs it.
 The source list is fixed in `src/features/dashboard/data.ts`; each source's default on/off is the

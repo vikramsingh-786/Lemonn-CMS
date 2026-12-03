@@ -231,12 +231,15 @@ async function draftOne(
       .map((a) => a.claim),
     ...verified.map((a) => a.gaps.trim()).filter(Boolean),
   ];
+  const warnings = (c.flags ?? []).map((f) => f.note);
   const input: DraftInput = {
     verifiedClaims: claims.map((k) => ({
       id: k.kId,
       claim: k.assessment.claim,
       authority: k.assessment.authority,
       figures: k.assessment.figures,
+      basis: k.assessment.basis ?? "fact",
+      eventDate: k.assessment.eventDate ?? "",
       evidence: k.texts,
     })),
     partiallyVerifiedClaims: partialClaims.map((k) => ({
@@ -246,9 +249,12 @@ async function draftOne(
       figures: k.assessment.figures,
       whyPartial: k.assessment.explanation,
       unconfirmedFigures: k.assessment.unconfirmedFigures ?? [],
+      basis: k.assessment.basis ?? "fact",
+      eventDate: k.assessment.eventDate ?? "",
       evidence: k.texts,
     })),
     unconfirmed,
+    warnings,
     originalReport: { publisher: c.publisher, url: c.url, publishedAt: c.publishedAt },
   };
 
@@ -263,8 +269,12 @@ async function draftOne(
   const used = all.filter((k) => out.claimIdsUsed.includes(k.kId));
   const usedPartial = used.filter((k) => k.kId.startsWith("P"));
   const failed = checks.filter((x) => !x.passed);
+  // Verification's warnings (old news, an order that is only an LoI…) always need an editor's look.
   const ready =
-    q.readiness === "ready_for_review" && failed.length === 0 && usedPartial.length === 0;
+    q.readiness === "ready_for_review" &&
+    failed.length === 0 &&
+    usedPartial.length === 0 &&
+    warnings.length === 0;
   const uniq = (xs: string[]) => [...new Set(xs)];
 
   return {
@@ -295,6 +305,7 @@ async function draftOne(
       ),
     })),
     missingEvidenceWarnings: [
+      ...warnings.map((w) => `Verification warning: ${w}`),
       ...partialClaims.map(
         (k) =>
           `Partially verified, check before publishing: ${k.assessment.claim} (${k.assessment.explanation})`,
@@ -311,6 +322,8 @@ async function draftOne(
           q.readiness !== "ready_for_review" &&
             usedPartial.length === 0 &&
             "Some supporting claims are not verified.",
+          warnings.length > 0 &&
+            `Verification raised ${warnings.length} warning${warnings.length === 1 ? "" : "s"} (listed below); check the draft follows them.`,
           ...failed.map((x) => `${x.check.replace("_", " ")}: ${x.note}`),
         ]
           .filter(Boolean)

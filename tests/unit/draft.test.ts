@@ -157,3 +157,144 @@ describe("drafting steps with partially verified stories", () => {
     expect(run.draftQueue[0]!.draftError).toContain("no verified or partially verified claims");
   });
 });
+
+describe("drafting with verification's warnings, claim basis and dates", () => {
+  const FILING =
+    "LARSEN & TOUBRO LIMITED Disclosure under Regulation 30. The company has received a Letter of Intent from NHAI for a project worth Rs 2,500 crore. The company expects to sign the contract by March 2027.";
+  const story = candidate({
+    id: "c1",
+    headline: "L&T bags Rs 2,500 crore order from NHAI",
+    status: "verified",
+    verificationScore: 16,
+    claims: [
+      {
+        id: "c1-k1",
+        claim:
+          "Larsen & Toubro received a letter of intent from NHAI for a project worth Rs 2,500 crore",
+        type: "corporate_action",
+        status: "verified",
+        materiality: "high",
+        authority: "Larsen & Toubro",
+        figures: ["Rs 2,500 crore"],
+        stage: "not_applicable",
+        basis: "fact",
+        eventDate: "December 2",
+        links: [{ evidenceId: "c1-e1", relation: "supports" }],
+        evidenceUrls: [],
+        explanation: "",
+        gaps: "",
+      },
+      {
+        id: "c1-k2",
+        claim: "Larsen & Toubro expects to sign the contract by March 2027",
+        type: "corporate_action",
+        status: "verified",
+        materiality: "medium",
+        authority: "Larsen & Toubro",
+        figures: ["March 2027"],
+        stage: "not_applicable",
+        basis: "forecast",
+        links: [{ evidenceId: "c1-e1", relation: "supports" }],
+        evidenceUrls: [],
+        explanation: "",
+        gaps: "",
+      },
+    ],
+    evidence: [
+      record({
+        id: "c1-e1",
+        organisation: "Larsen & Toubro",
+        url: "https://nsearchives.nseindia.com/corporate/LT.pdf",
+        publisher: "nseindia.com",
+      }),
+    ],
+    flags: [
+      {
+        kind: "order_not_confirmed",
+        note: "The story reports an order, but the official source describes only a letter of intent or lowest-bidder (L1) status.",
+      },
+    ],
+  });
+  const lnt = (): ResearchRun => ({
+    ...makeRun(),
+    candidates: [structuredClone(story)],
+    draftQueue: [
+      {
+        candidateId: "c1",
+        rank: 1,
+        headline: story.headline,
+        verificationScore: 16,
+        readiness: "ready_for_review",
+        reason: "All material claims verified by official sources.",
+      },
+    ],
+  });
+  const body =
+    "NHAI has issued a letter of intent to Larsen & Toubro for a Rs 2,500 crore project, the company told the exchanges in a filing. ".repeat(
+      7,
+    );
+
+  beforeEach(async () => {
+    const store = await import("@/features/research/run-store");
+    vi.mocked(store.loadEvidence).mockResolvedValue({
+      "c1-e1": { text: FILING, organisation: "Larsen & Toubro", url: "u" },
+    });
+    vi.mocked(gemini.draftArticle).mockResolvedValue({
+      headline: "L&T receives letter of intent from NHAI for Rs 2,500 crore project",
+      summary: "Larsen & Toubro has received a letter of intent from NHAI.",
+      body,
+      seoTitle: "L&T receives NHAI letter of intent",
+      seoDescription: "Larsen & Toubro has received a letter of intent from NHAI.",
+      category: "Company announcements",
+      tags: ["L&T", "NHAI"],
+      claimIdsUsed: ["K1", "K2"],
+    });
+  });
+
+  it("passes the warnings, each claim's basis and date to the model", async () => {
+    const run = lnt();
+    while (!(await draftStep(run, env)));
+    const input = vi.mocked(gemini.draftArticle).mock.calls[0]![0];
+    expect(input.warnings).toEqual([story.flags![0]!.note]);
+    expect(input.verifiedClaims.map((k) => [k.basis, k.eventDate])).toEqual([
+      ["fact", "December 2"],
+      ["forecast", ""],
+    ]);
+  });
+
+  it("never marks a story with warnings ready, and lists the warning for the editor", async () => {
+    const run = lnt();
+    while (!(await draftStep(run, env)));
+    const draft = run.drafts[0]!;
+    expect(draft.checks.every((x) => x.passed)).toBe(true);
+    expect(draft.readiness).toBe("needs_recheck");
+    expect(draft.readinessReason).toContain("1 warning");
+    expect(draft.missingEvidenceWarnings[0]).toBe(`Verification warning: ${story.flags![0]!.note}`);
+  });
+
+  it("without warnings the same story is ready for review", async () => {
+    const run = lnt();
+    delete run.candidates[0]!.flags;
+    while (!(await draftStep(run, env)));
+    expect(run.drafts[0]!.readiness).toBe("ready_for_review");
+  });
+
+  it("fails the no-hype check on a superlative the evidence doesn't use", async () => {
+    vi.mocked(gemini.draftArticle).mockResolvedValueOnce({
+      headline: "L&T receives its biggest letter of intent from NHAI",
+      summary: "Larsen & Toubro has received a letter of intent from NHAI.",
+      body,
+      seoTitle: "L&T receives NHAI letter of intent",
+      seoDescription: "Larsen & Toubro has received a letter of intent from NHAI.",
+      category: "Company announcements",
+      tags: ["L&T", "NHAI"],
+      claimIdsUsed: ["K1"],
+    });
+    const run = lnt();
+    delete run.candidates[0]!.flags;
+    while (!(await draftStep(run, env)));
+    const hype = run.drafts[0]!.checks.find((x) => x.check === "no_hype")!;
+    expect(hype).toMatchObject({ passed: false, note: expect.stringContaining('"biggest"') });
+    expect(run.drafts[0]!.readiness).toBe("needs_recheck");
+  });
+});
