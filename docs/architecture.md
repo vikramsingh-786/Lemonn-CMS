@@ -22,7 +22,11 @@ tick starts the scheduled run that is due (`schedule.ts`: `RESEARCH_SCHEDULE` ti
 admins' default sources, up to an hour late, once per slot via the `ScheduledRun` table, at most
 `RESEARCH_SCHEDULE_MAX_PER_DAY` a day, skipped when someone's run is going) or resumes a
 scheduled run that stalled because ticks came late (within 3 hours, at most 3 times; never one a
-person stopped). The lock (`stepLockUntil` +
+person stopped). Every authenticated tick is recorded (`WorkerTick`); the Runs page shows admins a
+Background card (worker mode, schedule, next and last scheduled run, when the trigger last called,
+with a warning after 15 minutes of silence in worker mode) and an API usage card (Tavily and Gemini
+attempts today, 7 and 30 days, by step, from the operation journal; `background.ts`). In worker mode
+the dashboard says research continues with the page closed and shows the next scheduled run. The lock (`stepLockUntil` +
 `stepLockToken`) uses the database clock and a random token, is renewed while a step works and
 expires 90 s after its holder dies; every save made during a step (run snapshot, evidence,
 off-topic) lands only while the token is still the step's, and a step starts no new story or

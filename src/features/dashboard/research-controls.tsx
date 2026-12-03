@@ -12,6 +12,8 @@ type ResearchControlsProps = {
   onCancel?: () => void;
   /** This page is driving the run (it only moves while the page stays open). */
   driving?: boolean;
+  /** The background worker carries runs on with the page closed; the next scheduled run. */
+  background?: { worker: boolean; nextRun: string | null };
   /** The role can't run research: show who can, instead of the button. */
   readOnly?: boolean;
   className?: string;
@@ -30,6 +32,7 @@ export function ResearchControls({
   onCancel,
   readOnly = false,
   driving = false,
+  background,
   className,
 }: ResearchControlsProps) {
   const running = status === "running";
@@ -70,11 +73,17 @@ export function ResearchControls({
       {onCancel && <CancelResearch onCancel={onCancel} />}
       {driving ? (
         <p className="max-w-xs text-xs text-muted-foreground sm:text-right">
-          Keep this page open: research moves only while it is open. Opening a draft pauses it until
-          you come back.
+          {background?.worker
+            ? "You can close this page: the background worker carries the research on."
+            : "Keep this page open: research moves only while it is open. Opening a draft pauses it until you come back."}
         </p>
       ) : (
         !onCancel && <p className="text-xs text-muted-foreground">{researchHint(enabledSources)}</p>
+      )}
+      {!running && background?.nextRun && (
+        <p className="text-xs text-muted-foreground">
+          Next scheduled run: <span className="tabular-nums">{background.nextRun}</span>
+        </p>
       )}
     </div>
   );

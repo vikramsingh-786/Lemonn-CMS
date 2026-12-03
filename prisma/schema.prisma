@@ -132,6 +132,13 @@ model ScheduledRun {
   createdAt DateTime @default(now())
 }
 
+/// When the background trigger last called the tick (one row, id "tick"), so the admins can see
+/// that scheduled runs are still being triggered.
+model WorkerTick {
+  id String   @id
+  at DateTime
+}
+
 /// A CMS account. Grant access by changing `role` here: admin | team | user.
 model User {
   id           String        @id @default(uuid()) @db.Uuid

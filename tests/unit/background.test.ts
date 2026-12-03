@@ -1,0 +1,93 @@
+// The Runs page's background card and API usage, against the QA database.
+import { randomUUID } from "node:crypto";
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { hasDb } from "./qa-db";
+
+const store = await import("@/features/research/run-store");
+const { newRun } = await import("@/features/research/discovery");
+const { DEFAULT_SOURCES } = await import("@/features/dashboard/data");
+const { recordTick, backgroundStatus, apiUsage } = await import("@/features/research/background");
+const { db } = await import("@/lib/db");
+
+const MIN = 60_000;
+const runIds: string[] = [];
+
+beforeEach(async () => {
+  if (!hasDb) return;
+  await db().workerTick.deleteMany({});
+  await db().scheduledRun.deleteMany({});
+});
+afterEach(() => vi.unstubAllEnvs());
+afterAll(async () => {
+  if (!hasDb) return;
+  await db().workerTick.deleteMany({});
+  await db().researchRun.deleteMany({ where: { id: { in: runIds } } }); // cascades to operations
+});
+
+describe.skipIf(!hasDb)("background status and API usage (PostgreSQL)", () => {
+  it("shows the schedule and warns when the trigger has stopped calling", async () => {
+    vi.stubEnv("RESEARCH_DRIVER", "worker");
+    vi.stubEnv("RESEARCH_SCHEDULE", "08:30,16:00");
+    const now = new Date("2026-12-04T10:00:00+05:30");
+    // Never called yet: stale.
+    expect(await backgroundStatus(now)).toMatchObject({
+      worker: true,
+      schedule: ["08:30", "16:00"],
+      next: { time: "16:00", day: "today" },
+      lastTickAt: null,
+      tickStale: true,
+    });
+    await recordTick(new Date(now.getTime() - 5 * MIN));
+    expect((await backgroundStatus(now)).tickStale).toBe(false);
+    await recordTick(new Date(now.getTime() - 20 * MIN));
+    expect((await backgroundStatus(now)).tickStale).toBe(true);
+  });
+
+  it("never warns about the trigger in browser mode", async () => {
+    vi.stubEnv("RESEARCH_DRIVER", "browser");
+    expect(await backgroundStatus()).toMatchObject({ worker: false, tickStale: false, next: null });
+  });
+
+  it("counts paid calls (attempts) by provider for today, 7 and 30 days, and by step", async () => {
+    const run = newRun(DEFAULT_SOURCES.slice(0, 1), { start: "", end: "" }, "Test");
+    run.stage = "completed";
+    runIds.push(run.runId);
+    await store.createRun(run);
+    const now = new Date();
+    const op = (provider: string, stage: string, attempts: number, daysAgo: number) => ({
+      key: randomUUID(),
+      runId: run.runId,
+      passId: "p",
+      stage,
+      provider,
+      inputHash: "h",
+      status: "completed",
+      attempts,
+      createdAt: new Date(now.getTime() - daysAgo * 24 * 60 * MIN),
+    });
+    const before = await apiUsage(now);
+    await db().operationResult.createMany({
+      data: [
+        op("tavily", "verify", 3, 0),
+        op("gemini", "verify", 2, 0),
+        op("gemini", "draft", 1, 3),
+        op("tavily", "discover", 4, 20),
+        op("tavily", "verify", 9, 40), // older than 30 days: not counted
+      ],
+    });
+    const after = await apiUsage(now);
+    const added = (p: "tavily" | "gemini", w: "today" | "week" | "month") =>
+      after.totals[p][w] - before.totals[p][w];
+    expect([added("tavily", "today"), added("tavily", "week"), added("tavily", "month")]).toEqual([
+      3, 3, 7,
+    ]);
+    expect([added("gemini", "today"), added("gemini", "week"), added("gemini", "month")]).toEqual([
+      2, 3, 3,
+    ]);
+    expect(after.byStage.map((s) => s.stage)).toEqual(
+      ["discover", "rank", "verify", "draft"].filter((s) =>
+        after.byStage.some((x) => x.stage === s),
+      ),
+    );
+  });
+});

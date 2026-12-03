@@ -1,6 +1,6 @@
 // Which scheduled slot is due (IST times, up to an hour late), and the schedule setting itself.
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { dueSlot, istDay } from "@/features/research/schedule";
+import { dueSlot, istDay, nextSlot } from "@/features/research/schedule";
 import { workerEnv } from "@/lib/env";
 
 const at = (ist: string) => new Date(`${ist}+05:30`);
@@ -22,6 +22,15 @@ describe("scheduled slots", () => {
 
   it("picks the latest slot when two are within the hour", () => {
     expect(dueSlot(at("2026-12-04T12:40:00"), ["12:00", "12:30"])).toBe("2026-12-04 12:30");
+  });
+});
+
+describe("the next scheduled run", () => {
+  it("is the next time today, else the first one tomorrow; none without a schedule", () => {
+    expect(nextSlot(at("2026-12-04T08:00:00"), TIMES)).toEqual({ time: "08:30", day: "today" });
+    expect(nextSlot(at("2026-12-04T08:30:00"), TIMES)).toEqual({ time: "12:30", day: "today" });
+    expect(nextSlot(at("2026-12-04T17:00:00"), TIMES)).toEqual({ time: "08:30", day: "tomorrow" });
+    expect(nextSlot(at("2026-12-04T17:00:00"), [])).toBeNull();
   });
 });
 

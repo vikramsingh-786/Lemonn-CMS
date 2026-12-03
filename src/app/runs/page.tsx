@@ -12,7 +12,10 @@ import { db } from "@/lib/db";
 import { can } from "@/lib/roles";
 import { Prisma } from "@/generated/prisma/client";
 import type { SessionUser } from "@/lib/roles";
+import { apiUsage, backgroundStatus } from "@/features/research/background";
+import { workerEnv } from "@/lib/env";
 import { AdminTabs } from "../admin/admin-tabs";
+import { BackgroundPanel } from "./background-panel";
 import { RunActions, type RunState } from "./run-actions";
 
 export const metadata: Metadata = { title: "Research runs · Lemonn Newsroom" };
@@ -165,6 +168,8 @@ async function RunsView() {
       </p>
     );
   const all = can(me.role, "runs:manage");
+  const worker = workerEnv().RESEARCH_DRIVER === "worker";
+  const [status, usage] = all ? await Promise.all([backgroundStatus(), apiUsage()]) : [null, null];
   return (
     <>
       {all && <AdminTabs active="/runs" />}
@@ -174,10 +179,14 @@ async function RunsView() {
         </h1>
         <p className="mt-2 max-w-2xl text-sm text-muted-foreground sm:text-base">
           {all ? "Every run and the account that owns it." : "The runs you started."} Stop a running
-          run, resume a stopped one where it stopped (it then moves on its research page; keep that
-          page open), or delete a run with its articles.
+          run, resume a stopped one where it stopped (
+          {worker
+            ? "the background worker carries it on"
+            : "it then moves on its research page; keep that page open"}
+          ), or delete a run with its articles.
         </p>
       </div>
+      {status && usage && <BackgroundPanel status={status} usage={usage} />}
       <RunsList me={me} all={all} />
     </>
   );
