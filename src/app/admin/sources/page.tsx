@@ -2,10 +2,13 @@ import type { Metadata } from "next";
 import { Suspense } from "react";
 import { AppShell } from "@/components/layout/app-shell";
 import { Badge } from "@/components/ui/badge";
+import { formatIst } from "@/features/dashboard/format";
+import { companyListStatus } from "@/features/research/companies";
 import { configuredSources } from "@/features/research/source-settings";
 import { requireUser } from "@/lib/auth";
 import { can } from "@/lib/roles";
 import { AdminTabs } from "../admin-tabs";
+import { CompanyUpload } from "./company-upload";
 import { DefaultSwitch } from "./default-switch";
 
 export const metadata: Metadata = { title: "Sources · Lemonn Newsroom" };
@@ -42,6 +45,28 @@ async function SourcesList() {
   );
 }
 
+async function CompanyList() {
+  const me = await requireUser("/admin/sources");
+  if (!can(me.role, "sources:manage")) return null;
+  const { count, updatedAt } = await companyListStatus();
+  return (
+    <section className="surface-raised rounded-lg border border-border bg-card px-5 py-4 sm:px-6">
+      <h2 className="text-sm font-medium">Listed companies</h2>
+      <p className="mt-1 max-w-2xl text-xs text-muted-foreground">
+        {count > 0 && updatedAt
+          ? `${count} companies, last changed ${formatIst(updatedAt.toISOString())}. `
+          : "No company list yet. "}
+        Verification uses it to remember each company&apos;s validated official website, so later
+        runs don&apos;t search for it again. Download NSE&apos;s equity list (EQUITY_L.csv) from
+        nseindia.com and import it here; refreshing it monthly is enough.
+      </p>
+      <div className="mt-3">
+        <CompanyUpload />
+      </div>
+    </section>
+  );
+}
+
 export default function SourcesPage() {
   return (
     <AppShell>
@@ -55,6 +80,9 @@ export default function SourcesPage() {
       </div>
       <Suspense fallback={<p className="text-sm text-muted-foreground">Loading sources…</p>}>
         <SourcesList />
+      </Suspense>
+      <Suspense fallback={null}>
+        <CompanyList />
       </Suspense>
     </AppShell>
   );

@@ -209,3 +209,21 @@ model OfficialFeedState {
   /// New entries saved by the last successful poll.
   lastAdded     Int       @default(0)
 }
+
+/// A listed company (from NSE's company list, uploaded by an admin) and the official websites
+/// verification has validated for it, so later runs don't search for them again. companies.ts.
+model Company {
+  id         String   @id @default(uuid()) @db.Uuid
+  name       String
+  /// The name as companies.ts compares names: lower-case, no "Limited"/"Ltd", no punctuation.
+  normalized String
+  /// Other normalised names (e.g. a former name).
+  aliases    String[]
+  nseSymbol  String?  @unique
+  isin       String?  @unique
+  /// Validated official website domains (e.g. "infosys.com").
+  domains    String[]
+  updatedAt  DateTime @updatedAt
+
+  @@index([normalized])
+}

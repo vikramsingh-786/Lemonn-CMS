@@ -17,6 +17,10 @@ vi.mock("@/features/research/official-index", async (importActual) => ({
   findOfficialDocuments: vi.fn(async () => []),
   cacheDocumentText: vi.fn(async () => {}),
 }));
+vi.mock("@/features/research/companies", () => ({
+  resolveCompany: vi.fn(async () => ({ company: null, parentName: null })),
+  rememberCompanyDomain: vi.fn(async () => {}),
+}));
 vi.mock("@/lib/safe-fetch", async (importActual) => ({
   ...(await importActual<typeof import("@/lib/safe-fetch")>()),
   fetchApproved: vi.fn(),
