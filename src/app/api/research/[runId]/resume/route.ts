@@ -26,7 +26,9 @@ export async function POST(_request: Request, ctx: RouteContext<"/api/research/[
   const auth = await requireApi("research:run");
   if (auth.denied) return auth.denied;
   const { runId } = await ctx.params;
-  const owned = await getRun(runId);
+  // Records a stall (no progress for 30 minutes) as stopped now: read while holding the lock below,
+  // the run would count as active (the lock is a step in progress) and could not be resumed.
+  const owned = await getRun(runId, { stopAbandoned: true });
   if (!owned) return fail(404, "not_found", "Research run not found.");
   const denied = ownerBlock(owned, auth.user, "resume");
   if (denied) return fail(403, "forbidden", denied);

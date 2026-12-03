@@ -70,11 +70,13 @@ async function resumeStalled(env: ServerEnv, now: Date): Promise<ScheduledAction
   });
   if (!recent?.runId || recent.resumes >= MAX_RESUMES) return null;
   const runId = recent.runId;
-  const seen = await getRun(runId);
+  // Records the stall first (stage "cancelled"): read while holding the lock, the run would count
+  // as active (the lock is a step in progress) and never as stalled.
+  const seen = await getRun(runId, { stopAbandoned: true });
   // Only a stall: a run someone stopped, or one that failed, stays as it is.
   if (seen?.stage !== "cancelled" || !seen.stageDetail.startsWith(STALLED)) return null;
   const resumed = await withRunLock(runId, async (lock) => {
-    const run = await getRun(runId, { stopAbandoned: true });
+    const run = await getRun(runId);
     if (!run || prepareResume(run, env, SCHEDULE_NAME)) return false;
     return (await saveReopenedRun(run, lock)) === "ok";
   });
