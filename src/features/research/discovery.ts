@@ -4,6 +4,7 @@ import { DEFAULT_SOURCES, sourceDomain, type NewsSource } from "@/features/dashb
 import { pool } from "@/lib/pool";
 import { FetchError, isWithinDomain } from "@/lib/safe-fetch";
 import type { ServerEnv } from "@/lib/env";
+import { passIdFor } from "./operations";
 import { saveOffTopic } from "./run-store";
 import { NEWS_SITEMAPS, readNewsSitemaps, type RawItem } from "./sitemaps";
 import { searchTavily } from "./tavily";
@@ -160,13 +161,14 @@ async function discoverSource(
     if (!raw) {
       raw = await searchTavily(domain, {
         apiKey: tavilyKey,
-        spendCall: () => {
-          if (run.counts.searchesUsed >= MAX_TAVILY_CALLS)
-            throw new FetchError(
-              "budget",
-              `Tavily call limit for discovery (${MAX_TAVILY_CALLS}) reached`,
-            );
-          run.counts.searchesUsed++;
+        spendCall: () => void run.counts.searchesUsed++,
+        // At most MAX_TAVILY_CALLS for the whole run, crashes and resumes included.
+        ledger: {
+          runId: run.runId,
+          stage: "discover",
+          passId: await passIdFor(run, "discover"),
+          limits: { tavily: MAX_TAVILY_CALLS },
+          perRun: true,
         },
       });
     }

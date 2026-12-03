@@ -1,7 +1,7 @@
 import "server-only";
 import { extractText } from "unpdf";
 import type { FetchedDoc } from "@/lib/safe-fetch";
-import { amountConversions, numbersNear, unitOf } from "./figures";
+import { amountConversions, columnHeader, numbersNear, unitOf } from "./figures";
 import { decodeEntities } from "./sitemaps";
 
 const DROP_BLOCKS = /<(script|style|noscript|nav|header|footer|aside|svg|form)\b[\s\S]*?<\/\1>/gi;
@@ -180,9 +180,15 @@ export function relevantExcerpt(
   // Tables state their unit once ("(Amt in Rs. millions)"); without it the model can't read
   // 633.27 as ₹63.33 crore (Quality Power, 1 Nov 2026), so every unit statement goes first.
   const units = [...new Set([...text.matchAll(UNIT_STATEMENT)].map((m) => m[0].trim()))];
+  // Likewise the table's column dates: without them a computed YoY/QoQ change can't be tied to the
+  // year-earlier or previous-quarter column, so its basis is not confirmed (figures.ts).
+  const columns = columnHeader(text);
   const head = [
     text.slice(0, COVER),
     ...(units.length > 0 ? [`[Units stated: ${units.slice(0, 3).join("; ")}]`] : []),
+    ...(columns && !text.slice(0, COVER).includes(columns.text)
+      ? [`[Columns: ${columns.text}]`]
+      : []),
   ];
   return [...head, ...chosen.map((c) => text.slice(c.start, c.end))].join(" … ");
 }

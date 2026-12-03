@@ -5,7 +5,7 @@ import { pool } from "@/lib/pool";
 import { FetchError, fetchApproved, isWithinDomain } from "@/lib/safe-fetch";
 import { buildDraftQueue, meetsEvidenceBar, verificationScore } from "./draft-score";
 import { articleText, documentText, namesOrganisationExactly, relevantExcerpt } from "./extract";
-import { basisAndPeriod, checkFigure, dateHint, stageSupported } from "./figures";
+import { basisAndPeriod, checkFigure, dateHint, movementCheck, stageSupported } from "./figures";
 import {
   extractClaims,
   matchEvidence,
@@ -20,7 +20,8 @@ import {
   searchOfficialDomain,
   type DomainCheck,
 } from "./official-domains";
-import { saveEvidence, saveRun } from "./run-store";
+import { passIdFor, type Ledger } from "./operations";
+import { saveEvidence, saveRun, stepInterrupted } from "./run-store";
 import { searchOfficial, searchWeb, type TavilyAccess } from "./tavily";
 import {
   DRAFT_MIN,
@@ -157,24 +158,6 @@ function countError(run: ResearchRun, provider: string, e: unknown) {
   run.errorCounts[key] = (run.errorCounts[key] ?? 0) + 1;
 }
 
-/** Budget for the pass: `max` calls counted from `atStart` (the counter when the pass began). */
-function budget(
-  run: ResearchRun,
-  field: "searchesUsed" | "aiCallsUsed",
-  atStart: number,
-  max: number,
-  name: string,
-) {
-  return () => {
-    if (run.counts[field] >= atStart + max)
-      throw new FetchError(
-        "budget",
-        `${name} call limit for this verification pass (${max}) reached`,
-      );
-    run.counts[field]++;
-  };
-}
-
 function markNotProcessed(c: CandidateReport, reason: string) {
   c.status = "not_processed";
   c.statusReason = reason;
@@ -243,6 +226,7 @@ export function beginVerifyPass(run: ResearchRun, env: ServerEnv, retry = false)
     extra: 0,
     stopReason: null,
   };
+  delete run.passIds?.verify; // a new pass: its calls are journaled (and budgeted) afresh
   run.stage = "processing";
   run.currentStep = "verify";
 }
@@ -265,6 +249,7 @@ export function queueStory(run: ResearchRun, candidateId: string): string | null
     extra: MAX_EXTRA, // no extension: only the chosen story
     stopReason: null,
   };
+  delete run.passIds?.verify;
   run.stage = "processing";
   run.currentStep = "verify";
   return null;
@@ -330,21 +315,32 @@ export async function verifyStep(run: ResearchRun, env: ServerEnv): Promise<bool
     return true;
   }
 
+  // Every provider call of the pass is journaled and reserved against the pass's budget in the
+  // database before it is sent, so the budget holds across crashed and repeated steps.
+  const ledger: Ledger = {
+    runId: run.runId,
+    stage: "verify",
+    passId: await passIdFor(run, "verify"),
+    limits: { tavily: MAX_TAVILY_CALLS, gemini: MAX_GEMINI_CALLS },
+  };
   const ctx: Ctx = {
     run,
     tavily: {
       apiKey: env.TAVILY_API_KEY,
-      spendCall: budget(run, "searchesUsed", pass.searchesAtStart, MAX_TAVILY_CALLS, "Tavily"),
+      spendCall: () => void run.counts.searchesUsed++,
+      ledger,
     },
     fast: {
       apiKey: env.GEMINI_API_KEY!,
       model: env.GEMINI_MODEL_FAST,
-      spendCall: budget(run, "aiCallsUsed", pass.aiCallsAtStart, MAX_GEMINI_CALLS, "Gemini"),
+      spendCall: () => void run.counts.aiCallsUsed++,
+      ledger,
     },
     reasoning: {
       apiKey: env.GEMINI_API_KEY!,
       model: env.GEMINI_MODEL_REASONING,
-      spendCall: budget(run, "aiCallsUsed", pass.aiCallsAtStart, MAX_GEMINI_CALLS, "Gemini"),
+      spendCall: () => void run.counts.aiCallsUsed++,
+      ledger,
     },
     deadline: Date.parse(pass.startedAt) + TIME_LIMIT_MS,
     stopReason: null,
@@ -357,6 +353,9 @@ export async function verifyStep(run: ResearchRun, env: ServerEnv): Promise<bool
   await pool(batch, CONCURRENCY, async (c) => {
     if (ctx.stopReason)
       return markNotProcessed(c, `${ctx.stopReason} Not verified; retry to continue.`);
+    // Cancelled, or this step's lock taken over: spend no more API calls on this step.
+    const interrupted = await stepInterrupted(run.runId);
+    if (interrupted) return markNotProcessed(c, `${interrupted} Not verified; retry to continue.`);
     await verifyCandidate(c, ctx);
     summarise(run);
     // Finished stories survive a cut-off step; a failure here also fails the step's final save.
@@ -927,7 +926,11 @@ export function figuresToCheck(cl: { text: string; figures: readonly string[] })
  * Figures and the stage are checked in the passage the matcher judged (`excerpts`), not anywhere in
  * the document. Every amount and percentage written in the claim is checked, also when the
  * extractor left it out of `figures`. The stage is checked only for deals and corporate actions.
- * The reporting basis (standalone/consolidated) and quarter must not contradict the passage.
+ * The reporting basis (standalone/consolidated) and period (quarter, half-year, nine months, year)
+ * must not differ from the passage's. A percent change the passage doesn't print must compute from
+ * its figures in the claim's direction and, when the claim states YoY/QoQ, from that column.
+ * conflicting_evidence also when the official passage itself states the opposite (movementCheck):
+ * a fall for a rise, a loss for a profit, the other comparison basis.
  */
 export function gate(
   c: CandidateReport,
@@ -974,16 +977,21 @@ export function gate(
     const figures = figuresToCheck(cl);
     const checks = fresh.map((l) => {
       const text = excerpts?.get(l.evidenceId) ?? byId.get(l.evidenceId)!.text;
-      const missing = figures.filter((f) => !checkFigure(f, text, figures).found);
+      const missing = figures.filter((f) => !checkFigure(f, text, figures, cl.text).found);
+      const movement = movementCheck(cl.text, figures, text);
       const notes = [
-        ...missing.map((f) => checkFigure(f, text, figures).note),
+        ...missing.map((f) => checkFigure(f, text, figures, cl.text).note),
         ...(STAGED_TYPES.has(cl.type) ? [stageSupported(cl.stage, text)] : []),
         basisAndPeriod(cl.text, text),
+        movement,
       ]
         .map((r) => (typeof r === "string" ? r : r.found ? "" : r.note))
         .filter(Boolean);
-      return { link: l, notes, missing };
+      return { link: l, notes, missing, contradicted: movement.contradicts ? movement.note : null };
     });
+    // The official text itself states the opposite (a fall for a rise, a loss for a profit, the
+    // other comparison basis): decided by code, whatever the model's link says.
+    const stated = checks.find((x) => x.contradicted);
     const full = checks.find((x) => x.notes.length === 0);
     // Figures that no official passage confirmed although the source otherwise supports the claim:
     // drafts and articles may not print them (a filing that has the data but not this number
@@ -1003,6 +1011,9 @@ export function gate(
     if (contradiction) {
       status = "conflicting_evidence";
       why = `An official source contradicts it: ${contradiction.explanation}`;
+    } else if (stated) {
+      status = "conflicting_evidence";
+      why = `The official source contradicts it: ${stated.contradicted}.`;
     } else if (full) {
       status = "verified";
       why = `Confirmed by ${cl.authority}'s official source, figures and dates included: ${full.link.explanation}`;

@@ -48,11 +48,5 @@ next-env.d.ts
 /playwright-report/
 /playwright/.cache/
 
-# Tests stay local-only (not pushed to GitHub)
-/tests/
-/vitest.config.mts
-/vitest.setup.ts
-/playwright.config.ts
-
 # local research run results (JSON); never committed
 /.data/

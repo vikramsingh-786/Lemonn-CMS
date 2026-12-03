@@ -13,22 +13,62 @@ datasource db {
 /// One research run. `data` is the snapshot the dashboard reads; `evidence` holds the official
 /// passages drafting needs and is never returned by the API.
 model ResearchRun {
-  id            String    @id @db.Uuid
+  id            String            @id @db.Uuid
   stage         String
   data          Json
-  evidence      Json      @default("{}")
+  evidence      Json              @default("{}")
   /// Stories discovery dropped as off-topic (OffTopicItem[]), loaded only when an editor asks.
-  offTopic      Json      @default("[]")
-  /// A step request holds the run until this time, so two requests never work on it at once.
+  offTopic      Json              @default("[]")
+  /// A step holds the run until this time (database clock, renewed while it works), so two
+  /// requests or workers never work on it at once.
   stepLockUntil DateTime?
-  createdAt     DateTime  @default(now())
-  updatedAt     DateTime  @updatedAt
+  /// The holder's token: renewals, releases and saves only land while it is still theirs.
+  stepLockToken String?           @db.Uuid
+  createdAt     DateTime          @default(now())
+  updatedAt     DateTime          @updatedAt
   articles      Article[]
+  operations    OperationResult[]
   /// Who started the run (null for runs from before accounts existed).
-  createdById   String?   @db.Uuid
-  createdBy     User?     @relation(fields: [createdById], references: [id], onDelete: SetNull)
+  createdById   String?           @db.Uuid
+  createdBy     User?             @relation(fields: [createdById], references: [id], onDelete: SetNull)
 
   @@index([stage, updatedAt])
+}
+
+/// One paid provider request of a research run (a Gemini or Tavily call with its retries).
+/// Every HTTP attempt is reserved here before it is sent, so spend survives a crash and is counted
+/// against the stage's budget; a completed result is reused instead of calling again. See
+/// docs/phase-1/ARCHITECTURE.md, "Operations and budgets".
+model OperationResult {
+  /// sha256(runId, passId, stage, provider, request): the operation's identity.
+  key       String      @id
+  runId     String      @db.Uuid
+  run       ResearchRun @relation(fields: [runId], references: [id], onDelete: Cascade)
+  passId    String
+  /// discover | rank | verify | draft
+  stage     String
+  /// gemini | tavily
+  provider  String
+  /// sha256 of the request alone (model + body; never the API key).
+  inputHash String
+  /// pending (an attempt was reserved, outcome not recorded yet) | completed | failed
+  status    String
+  /// HTTP attempts reserved; each counts against the budget, whatever its outcome.
+  attempts  Int         @default(0)
+  /// Attempts whose holder stopped before recording an outcome (it may or may not have been billed).
+  uncertain Int         @default(0)
+  /// Step lock token of the latest attempt.
+  holder    String?     @db.Uuid
+  /// The validated provider output (no raw response, no keys).
+  result    Json?
+  /// Provider-reported usage of the completed attempt (Gemini token counts), for reconciliation.
+  usage     Json?
+  /// Safe error message of the last failed attempt.
+  error     String?
+  createdAt DateTime    @default(now())
+  updatedAt DateTime    @default(now()) @updatedAt
+
+  @@index([runId, stage, provider, passId])
 }
 
 /// An editor's working copy of one AI draft (the run's draft stays untouched). Created on first

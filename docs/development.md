@@ -35,14 +35,17 @@ pnpm dev                              # http://localhost:3000
 
 ## Environment variables
 
-| Variable                   | Needed for                  | Notes                                                                                |
-| -------------------------- | --------------------------- | ------------------------------------------------------------------------------------ |
-| `DATABASE_URL`             | Prisma CLI, database access | The CMS's own PostgreSQL. Never Lemonn production.                                   |
-| `GEMINI_API_KEY`           | Research ranking (Step 4)   | Optional. Gemini relevance screen; without it ranking is rules-only. Spends credits. |
-| `GEMINI_MODEL_FAST`        | Research ranking (Step 4)   | Optional. Default `gemini-3.5-flash-lite`; falls back to legacy `GEMINI_MODEL`.      |
-| `GEMINI_MODEL_REASONING`   | Claim verification (Step 5) | Optional. Default `gemini-3.8-flash`; matches claims to evidence.                    |
-| `NEWS_RESEARCH_MAX_VERIFY` | Claim verification (Step 5) | Optional. Stories verified per run, 1–20 (default 12).                               |
-| `TAVILY_API_KEY`           | Research discovery          | Tavily Search API. Needed for Reuters/NSE/BSE and sitemap fallback. Spends credits.  |
+| Variable                   | Needed for                  | Notes                                                                                              |
+| -------------------------- | --------------------------- | -------------------------------------------------------------------------------------------------- |
+| `DATABASE_URL`             | Prisma CLI, database access | The CMS's own PostgreSQL. Never Lemonn production.                                                 |
+| `GEMINI_API_KEY`           | Research ranking (Step 4)   | Optional. Gemini relevance screen; without it ranking is rules-only. Spends credits.               |
+| `GEMINI_MODEL_FAST`        | Research ranking (Step 4)   | Optional. Default `gemini-3.5-flash-lite`; falls back to legacy `GEMINI_MODEL`.                    |
+| `GEMINI_MODEL_REASONING`   | Claim verification (Step 5) | Optional. Default `gemini-3.8-flash`; matches claims to evidence.                                  |
+| `NEWS_RESEARCH_MAX_VERIFY` | Claim verification (Step 5) | Optional. Stories verified per run, 1–20 (default 12).                                             |
+| `TAVILY_API_KEY`           | Research discovery          | Tavily Search API. Needed for Reuters/NSE/BSE and sitemap fallback. Spends credits.                |
+| `RESEARCH_DRIVER`          | Research execution          | Optional. `browser` (default: the owner's open page drives runs) or `worker` (the cron tick does). |
+| `CRON_SECRET`              | `GET /api/research/tick`    | Required for worker mode. 16+ letters/digits; Vercel Cron sends it as a bearer token.              |
+| `TEST_DATABASE_URL`        | Tests only                  | The QA database; its name must end in `_qa`. Tests never read `DATABASE_URL`.                      |
 
 All variables are server-only. Validate new ones with Zod on the server and add a placeholder to
 `.env.example`.
@@ -65,6 +68,18 @@ All variables are server-only. Validate new ones with Zod on the server and add 
 
 - Unit tests go in `tests/unit/` (or next to code as `*.test.ts`), run in jsdom with
   Testing Library matchers available.
+- **Database tests use only the QA database.** Set `TEST_DATABASE_URL` in `.env` to a database
+  whose name ends in `_qa` (locally `lemonn_news_cms_qa`). `tests/setup/env.ts` drops
+  `DATABASE_URL` in every test worker and uses `TEST_DATABASE_URL` instead; any other name stops
+  the run. `tests/setup/migrate-qa.ts` checks `current_database()` on the live connection and applies
+  the committed migrations before the tests. DB-backed files import `tests/unit/qa-db.ts` first,
+  which checks the connection again. Without `TEST_DATABASE_URL` the DB tests are skipped; they
+  never fall back to the dev database.
+- Database-backed test files are listed in `DB_TESTS` in `vitest.config.mts` and run one file at
+  a time (they share the QA database, and some assert run-wide rules such as one active run). Add
+  a new DB test file to that list.
+- Gemini, Tavily and page fetches are mocked with `vi.mock` or a stubbed `fetch` in tests; no test
+  spends API credits.
 - E2E tests go in `tests/e2e/`. Playwright starts `pnpm dev` automatically.
 
 ## Adding UI components

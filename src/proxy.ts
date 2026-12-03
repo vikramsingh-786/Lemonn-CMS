@@ -9,6 +9,8 @@ import { SESSION_COOKIE } from "@/lib/session-cookie";
 export function proxy(request: NextRequest) {
   if (request.cookies.has(SESSION_COOKIE)) return NextResponse.next();
   const { pathname, search } = request.nextUrl;
+  // The cron tick has no session; it authenticates with CRON_SECRET in the route itself.
+  if (pathname === "/api/research/tick") return NextResponse.next();
   if (pathname.startsWith("/api/"))
     return Response.json(
       {
