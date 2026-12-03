@@ -37,9 +37,11 @@ import {
   type CandidateReport,
   type CandidateStatus,
   type ClaimAssessment,
+  type CalculationCheck,
   type ClaimStatus,
   type EvidenceRecord,
   type ResearchRun,
+  type SearchStep,
 } from "./types";
 
 const CONCURRENCY = 3;
@@ -139,7 +141,17 @@ type Claim = ExtractedClaim & {
   registryDomains?: string[];
   /** The listed parent that files with the exchanges for this (unlisted) subsidiary. */
   parentName?: string | null;
+  /** Where verification looked for this claim (shared with its ClaimAssessment). */
+  plan?: SearchStep[];
 };
+
+/** Records one place looked for a claim's evidence (shown to editors as "Where we looked"). */
+function note(cl: Claim, source: string, outcome: SearchStep["outcome"], detail: string) {
+  (cl.plan ??= []).push({ source, outcome, detail });
+}
+
+/** Failed page reads kept per story. */
+const MAX_STORY_FAILURES = 10;
 
 /** The filing is the claim's company's, or its listed parent's (which files for a subsidiary). */
 const filedFor = (text: string, cl: Claim) =>
@@ -439,6 +451,8 @@ function resetForVerification(c: CandidateReport) {
   c.independentSources = 0;
   c.verificationScore = null;
   c.verificationScoreReasons = [];
+  c.retrievalFailures = [];
+  delete c.originalSource;
 }
 
 async function verifyCandidate(c: CandidateReport, ctx: Ctx): Promise<void> {
@@ -456,12 +470,17 @@ async function verifyCandidate(c: CandidateReport, ctx: Ctx): Promise<void> {
       ctx.fast,
     );
     c.entities = extracted.entities;
+    c.originalSource = extracted.originalSource ?? "";
     // Share-price and market-cap moves are never in a company's or regulator's own document, so
     // they are not checked and don't count against the story (1 Nov 2026: "shares ended 2.27% higher").
+    // Opinions are no one's official fact to confirm: shown, never checked.
     const claims: Claim[] = extracted.claims.map((cl, i) => ({
       id: `${c.id}-k${i + 1}`,
       ...cl,
-      materiality: cl.type === "market_movement" ? "low" : cl.materiality,
+      basis: cl.basis ?? "fact",
+      eventDate: cl.eventDate ?? "",
+      materiality: cl.type === "market_movement" || cl.basis === "opinion" ? "low" : cl.materiality,
+      plan: [],
     }));
     // The company list: domains validated in earlier runs, and the listed parent of a subsidiary.
     for (const cl of claims)
@@ -479,14 +498,19 @@ async function verifyCandidate(c: CandidateReport, ctx: Ctx): Promise<void> {
       authority: cl.authority,
       figures: cl.figures,
       stage: cl.stage,
+      basis: cl.basis,
+      eventDate: cl.eventDate,
+      searchPlan: cl.plan, // filled while collecting evidence
       links: [],
       evidenceUrls: [],
       explanation:
         cl.type === "market_movement"
           ? "Share-price and market moves are not checked against official sources."
-          : cl.materiality === "low"
-            ? "Low materiality: not checked."
-            : "",
+          : cl.basis === "opinion"
+            ? "An opinion or view: not checked."
+            : cl.materiality === "low"
+              ? "Low materiality: not checked."
+              : "",
       gaps: "",
     }));
     const material = claims.filter((cl) => cl.materiality !== "low");
@@ -601,7 +625,7 @@ function pickForModel(items: readonly Evidence[]): Evidence[] {
 /** Lead article text from the publisher's own domain; headline (+ other titles) if unavailable. */
 async function readArticle(c: CandidateReport, ctx: Ctx): Promise<string> {
   const fallback = [c.headline, ...c.otherReports.map((r) => r.title)].join("\n");
-  const page = await fetchPage(c.url, [host(c.url)], ctx, ["html"]);
+  const page = await fetchPage(c.url, [host(c.url)], ctx, ["html"], c);
   if (page === null) return fallback;
   const { text } = articleText(page);
   return text.length > 0 ? `${c.headline}\n${text}` : fallback;
@@ -616,6 +640,8 @@ async function fetchPage(
   domains: readonly string[],
   ctx: Ctx,
   accept: ("html" | "pdf" | "text")[],
+  /** The story being verified: failures are also kept on it. */
+  c?: CandidateReport,
 ): Promise<string | null> {
   const key = `${accept.join(",")}|${url}`;
   const cached = pageCache.get(key);
@@ -634,9 +660,11 @@ async function fetchPage(
   } catch (e) {
     if (e instanceof FetchError && e.kind === "blocked") counts.pagesBlocked++;
     countError(ctx.run, "fetch", e);
+    const failure = `${e instanceof FetchError ? e.message : "request failed"}: ${url}`;
     const failures = (ctx.run.fetchFailures ??= []);
-    if (failures.length < MAX_FETCH_FAILURES)
-      failures.push(`${e instanceof FetchError ? e.message : "request failed"}: ${url}`);
+    if (failures.length < MAX_FETCH_FAILURES) failures.push(failure);
+    const mine = c ? (c.retrievalFailures ??= []) : null;
+    if (mine && mine.length < MAX_STORY_FAILURES && !mine.includes(failure)) mine.push(failure);
     return null;
   }
 }
@@ -666,6 +694,7 @@ async function collectOfficial(
   // web search for this claim (A2, 3 Dec 2026).
   if (await lookupIndexed(c, cl, domains, evidence, budgetLeft, ctx)) {
     ctx.run.counts.officialIndexHits = (ctx.run.counts.officialIndexHits ?? 0) + 1;
+    note(cl, "Web search", "skipped", "A current official document was found in the index.");
     return;
   }
 
@@ -692,12 +721,17 @@ async function collectOfficial(
       await searchAndRead(c, cl, EXCHANGES, evidence, budgetLeft, ctx, filingQuery(cl));
   }
 
-  let check = domains.get(cl.authority) ?? cachedOfficialDomain(cl.authority) ?? registryDomain(cl);
+  const known = domains.get(cl.authority);
+  let check = known ?? cachedOfficialDomain(cl.authority) ?? registryDomain(cl);
+  let how = known ? "checked earlier for this story" : check ? "remembered" : "";
   if (!check && isCompany) {
     for (const e of evidence.values()) {
       if (e.record.sourceType !== "official_filing" || e.record.retrieval !== "page") continue;
       check = domainFromFiling(e.text, cl.authority, filedBy(e.text, cl.authority));
-      if (check) break;
+      if (check) {
+        how = "from the company's filing";
+        break;
+      }
     }
   }
   if (!check) {
@@ -713,8 +747,19 @@ async function collectOfficial(
         reason: "Website search failed",
       } as DomainCheck;
     });
+    how = "searched";
   }
   domains.set(cl.authority, check);
+  note(
+    cl,
+    isCompany ? "Company website" : "Official website",
+    check.status === "validated"
+      ? "found"
+      : check.reason === "Website search failed"
+        ? "failed"
+        : "nothing",
+    `${check.domain ?? "No official website"}: ${check.reason} (${how})`,
+  );
   // Remembered on the company, so later runs (and restarts) don't search for it again.
   if (
     isCompany &&
@@ -732,8 +777,12 @@ async function collectOfficial(
     extra.push(["amfiindia.com", "sebi.gov.in"].filter((d) => d !== check.domain));
   if (isCompany && !indian && US.test(context)) extra.push(["sec.gov"]);
   for (const ds of extra) {
-    if (budgetLeft.pages <= 0 || budgetLeft.attempts <= 0) break;
-    if (ds.length > 0) await searchAndRead(c, cl, ds, evidence, budgetLeft, ctx);
+    if (ds.length === 0) continue;
+    if (budgetLeft.pages <= 0 || budgetLeft.attempts <= 0) {
+      note(cl, siteLabel(ds), "skipped", "This claim's page allowance was used up.");
+      continue;
+    }
+    await searchAndRead(c, cl, ds, evidence, budgetLeft, ctx);
   }
 }
 
@@ -768,6 +817,7 @@ async function lookupIndexed(
 ): Promise<boolean> {
   const sources = indexSources(cl);
   if (sources.length === 0) return false;
+  const label = `Official index (${sources.map((x) => x.toUpperCase()).join(", ")})`;
   const storyTime = c.publishedAt ? Date.parse(c.publishedAt) : Date.now();
   let docs;
   try {
@@ -779,6 +829,7 @@ async function lookupIndexed(
     });
   } catch (e) {
     countError(ctx.run, "official-index", e);
+    note(cl, label, "failed", "The index could not be read.");
     return false;
   }
   const want = words(`${cl.text} ${c.headline}`);
@@ -820,7 +871,7 @@ async function lookupIndexed(
         reason: `Official ${feed.label} feed`,
       });
   }
-  return [...evidence.values()].some(
+  const hit = [...evidence.values()].some(
     (e) =>
       e.claimIds.has(cl.id) &&
       e.record.kind === "primary" &&
@@ -828,6 +879,24 @@ async function lookupIndexed(
       !e.record.stale &&
       [...feedDomains].some((dom) => isWithinDomain(e.record.publisher, dom)),
   );
+  note(
+    cl,
+    label,
+    hit ? "found" : "nothing",
+    hit
+      ? `Matched: ${best.map(({ d }) => d.subject).join(" · ")}`
+      : best.length > 0
+        ? `${best.length} matching announcement(s), none usable for this claim.`
+        : `No matching announcement among ${docs.length} published within 3 days before to 1 day after the story.`,
+  );
+  return hit;
+}
+
+/** Plan label for a site-restricted search. */
+function siteLabel(domains: readonly string[]): string {
+  return domains.join(",") === EXCHANGES.join(",")
+    ? "Exchange filings (BSE, NSE)"
+    : `Official site (${domains.join(", ")})`;
 }
 
 /** How a company's exchange filing for this kind of claim is titled. */
@@ -852,9 +921,16 @@ async function searchAndRead(
 ) {
   // One search per story, organisation, site set and wording; later claims reuse its results.
   const key = `${c.id}|${cl.authority.toLowerCase()}|${domains.join(",")}|${query === `${cl.authority} ${c.headline}` ? "" : query}`;
+  const label = siteLabel(domains);
   const done = ctx.searched.get(key);
   if (done) {
     for (const url of done) evidence.get(url)?.claimIds.add(cl.id);
+    note(
+      cl,
+      label,
+      done.length > 0 ? "found" : "nothing",
+      `Same search as an earlier claim ("${query}"): ${done.length} official page(s).`,
+    );
     return;
   }
   const found: string[] = [];
@@ -878,6 +954,7 @@ async function searchAndRead(
     if (e instanceof FetchError && e.kind === "budget") throw e;
     c.evidenceSearchFailures++;
     countError(ctx.run, "tavily", e);
+    note(cl, label, "failed", `Search failed ("${query}").`);
     return;
   }
   const usable = results
@@ -912,6 +989,12 @@ async function searchAndRead(
     if (left.pages <= 0 || left.attempts <= 0) break;
     if (await readOfficial(c, cl, r, domains, evidence, left, ctx)) found.push(r.url);
   }
+  note(
+    cl,
+    label,
+    found.length > 0 ? "found" : "nothing",
+    `"${query}": ${results.length} result(s), ${usable.length} usable, ${found.length} kept.`,
+  );
 }
 
 type Found = { url: string; title: string; snippet: string; publishedAt: string | null };
@@ -945,7 +1028,7 @@ async function readOfficial(
   const isFiling = EXCHANGES.some((d) => isWithinDomain(host(r.url), d));
   let text = cached?.text ?? null;
   if (text === null) {
-    text = await fetchPage(r.url, domains, ctx, ["html", "pdf", "text"]);
+    text = await fetchPage(r.url, domains, ctx, ["html", "pdf", "text"], c);
     if (text !== null) await cached?.save(text).catch(() => {});
   }
   text ??= "";
@@ -1167,17 +1250,39 @@ export function gate(
     const figures = figuresToCheck(cl);
     const checks = fresh.map((l) => {
       const text = excerpts?.get(l.evidenceId) ?? byId.get(l.evidenceId)!.text;
-      const missing = figures.filter((f) => !checkFigure(f, text, figures, cl.text).found);
       const movement = movementCheck(cl.text, figures, text);
-      const notes = [
-        ...missing.map((f) => checkFigure(f, text, figures, cl.text).note),
-        ...(STAGED_TYPES.has(cl.type) ? [stageSupported(cl.stage, text)] : []),
-        basisAndPeriod(cl.text, text),
-        movement,
-      ]
-        .map((r) => (typeof r === "string" ? r : r.found ? "" : r.note))
-        .filter(Boolean);
-      return { link: l, notes, missing, contradicted: movement.contradicts ? movement.note : null };
+      const results: CalculationCheck[] = [
+        ...figures.map((f) => {
+          const r = checkFigure(f, text, figures, cl.text);
+          return { check: "figure" as const, subject: f, passed: r.found, note: r.note };
+        }),
+        ...(STAGED_TYPES.has(cl.type)
+          ? [
+              {
+                check: "stage" as const,
+                subject: cl.stage,
+                ...outcome(stageSupported(cl.stage, text)),
+              },
+            ]
+          : []),
+        {
+          check: "basis_period",
+          subject: "reporting basis and period",
+          ...outcome(basisAndPeriod(cl.text, text)),
+        },
+        { check: "direction", subject: "direction and comparison", ...outcome(movement) },
+      ];
+      const missing = results
+        .filter((r) => r.check === "figure" && !r.passed)
+        .map((r) => r.subject);
+      const notes = results.filter((r) => !r.passed).map((r) => r.note);
+      return {
+        link: l,
+        notes,
+        missing,
+        results,
+        contradicted: movement.contradicts ? movement.note : null,
+      };
     });
     // The official text itself states the opposite (a fall for a rise, a loss for a profit, the
     // other comparison basis): decided by code, whatever the model's link says.
@@ -1189,6 +1294,15 @@ export function gate(
     a.unconfirmedFigures = full
       ? []
       : figures.filter((f) => checks.length > 0 && checks.every((x) => x.missing.includes(f)));
+    // The checks behind the status: the contradicting passage, else the confirming one, else the
+    // official passage that came closest (fewest failed checks).
+    const shown = stated ?? full ?? [...checks].sort((x, y) => x.notes.length - y.notes.length)[0];
+    if (shown)
+      a.calculations = {
+        evidenceUrl: byId.get(shown.link.evidenceId)!.record.url,
+        results: shown.results,
+      };
+    else delete a.calculations;
 
     a.links = mine.map((l) => ({ evidenceId: l.evidenceId, relation: l.relation }));
     a.evidenceUrls = mine
@@ -1233,6 +1347,9 @@ export function gate(
   c.claimCounts = countClaims(c.claims);
   rollUp(c);
 }
+
+/** A check result as passed/note. */
+const outcome = (r: { found: boolean; note: string }) => ({ passed: r.found, note: r.note });
 
 /** Story status from its material claims (documented on gate()). */
 export function rollUp(c: CandidateReport) {
