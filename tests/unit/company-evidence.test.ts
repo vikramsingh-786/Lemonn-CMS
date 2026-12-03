@@ -128,6 +128,8 @@ beforeEach(() => {
   vi.clearAllMocks();
   (globalThis as { __evidencePages?: Map<string, unknown> }).__evidencePages?.clear();
   (globalThis as { __officialDomains?: Map<string, unknown> }).__officialDomains?.clear();
+  // clearAllMocks keeps implementations, so reset the company lookup each test.
+  vi.mocked(companies.resolveCompany).mockResolvedValue({ company: null, parentName: null });
   vi.mocked(safeFetch.fetchApproved).mockImplementation(async (url) => ({
     url,
     kind: url.includes("livemint") ? "html" : "text",
