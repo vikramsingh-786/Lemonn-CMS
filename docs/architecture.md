@@ -17,7 +17,7 @@ depends on `RESEARCH_DRIVER`: `browser` (default) — the owner's dashboard call
 `POST /api/research/[runId]/step` in a loop; `worker` — a GitHub Actions workflow
 (`.github/workflows/research-tick.yml`, free) calls `GET /api/research/tick` every 5 minutes
 (`CRON_SECRET`; a Vercel Pro cron could call it every minute instead), which runs steps of the
-active run for up to 2 minutes (`driveRun`), and pages only show progress. With no run going, the
+active run for up to 2 minutes (`driveRun`); an open page keeps driving too (the run's lock lets one step run at a time). With no run going, the
 tick starts the scheduled run that is due (`schedule.ts`: `RESEARCH_SCHEDULE` times in IST, the
 admins' default sources, up to an hour late, once per slot via the `ScheduledRun` table, at most
 `RESEARCH_SCHEDULE_MAX_PER_DAY` a day, skipped when someone's run is going) or resumes a
