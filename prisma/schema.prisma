@@ -171,3 +171,41 @@ model SeenStory {
   @@index([titleKey])
   @@index([seenAt])
 }
+
+/// An entry from an official feed (SEBI, RBI; BSE and NSE when enabled): a lookup table for
+/// verification, never a news story. Kept 180 days. See official-index.ts.
+model OfficialDocument {
+  id          String   @id @default(uuid()) @db.Uuid
+  /// sebi | rbi | bse | nse
+  source      String
+  /// The feed it came from (official-index.ts OFFICIAL_FEEDS id).
+  feed        String
+  /// The feed's own id for the entry (its guid, else its link).
+  externalId  String
+  /// NSE symbol or BSE code, when the feed names one.
+  companyCode String?
+  companyName String?
+  subject     String
+  summary     String   @default("")
+  url         String
+  publishedAt DateTime
+  /// The linked document's text, cached the first time verification reads it.
+  text        String?
+  /// read | unreadable | blocked (null: not read yet)
+  textStatus  String?
+  fetchedAt   DateTime @default(now())
+
+  @@unique([source, externalId])
+  @@index([companyCode, publishedAt])
+  @@index([source, publishedAt])
+}
+
+/// When each official feed was last polled and whether it worked (polls are at most every 15 min).
+model OfficialFeedState {
+  feed          String    @id
+  lastPolledAt  DateTime
+  lastSuccessAt DateTime?
+  lastError     String?
+  /// New entries saved by the last successful poll.
+  lastAdded     Int       @default(0)
+}

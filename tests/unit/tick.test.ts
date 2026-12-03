@@ -6,10 +6,14 @@ vi.mock("@/features/research/pipeline", () => ({
   driveRun: vi.fn(async () => ({ status: "done", run: { stage: "processing" } })),
 }));
 vi.mock("@/features/research/run-store", () => ({ activeRunId: vi.fn(async () => null) }));
+vi.mock("@/features/research/official-index", () => ({
+  pollOfficialFeeds: vi.fn(async () => []),
+}));
 
 const { GET } = await import("@/app/api/research/tick/route");
 const pipeline = await import("@/features/research/pipeline");
 const store = await import("@/features/research/run-store");
+const feeds = await import("@/features/research/official-index");
 
 const SECRET = "abcdefghijklmnop1234";
 const call = (auth?: string) =>
@@ -23,6 +27,14 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllEnvs());
 
 describe("GET /api/research/tick", () => {
+  it("polls the official feeds only for an authenticated tick, in either driver mode", async () => {
+    await call();
+    expect(feeds.pollOfficialFeeds).not.toHaveBeenCalled();
+    vi.stubEnv("RESEARCH_DRIVER", "browser");
+    await call(`Bearer ${SECRET}`);
+    expect(feeds.pollOfficialFeeds).toHaveBeenCalledTimes(1);
+  });
+
   it("refuses a missing or wrong secret, and refuses everything when CRON_SECRET is unset", async () => {
     expect((await call()).status).toBe(401);
     expect((await call(`Bearer ${SECRET}x`)).status).toBe(401);
