@@ -5,7 +5,17 @@ import { pool } from "@/lib/pool";
 import { FetchError, fetchApproved, isWithinDomain } from "@/lib/safe-fetch";
 import { buildDraftQueue, meetsEvidenceBar, verificationScore } from "./draft-score";
 import { articleText, documentText, namesOrganisationExactly, relevantExcerpt } from "./extract";
-import { basisAndPeriod, checkFigure, dateHint, movementCheck, stageSupported } from "./figures";
+import {
+  CLAIM_AMOUNT,
+  basisAndPeriod,
+  checkFigure,
+  claimsOrder,
+  dateHint,
+  movementCheck,
+  orderFirmness,
+  stageSupported,
+} from "./figures";
+import { storyFlags, wireOf } from "./flags";
 import {
   extractClaims,
   matchEvidence,
@@ -452,6 +462,7 @@ function resetForVerification(c: CandidateReport) {
   c.verificationScore = null;
   c.verificationScoreReasons = [];
   c.retrievalFailures = [];
+  c.flags = [];
   delete c.originalSource;
 }
 
@@ -532,7 +543,12 @@ async function verifyCandidate(c: CandidateReport, ctx: Ctx): Promise<void> {
 
     const items = [...evidence.values()];
     items.forEach((e, i) => (e.record.id = `${c.id}-e${i + 1}`));
-    c.independentSources = independentPublishers(items, c.publisher, c.url);
+    c.independentSources = independentPublishers(
+      items,
+      c.publisher,
+      c.url,
+      wireOf(c.originalSource ?? ""),
+    );
     if (items.length === 0) {
       for (const a of c.claims)
         if (a.materiality !== "low") a.explanation = `No evidence was retrieved. ${NOT_FALSE}`;
@@ -596,6 +612,7 @@ async function verifyCandidate(c: CandidateReport, ctx: Ctx): Promise<void> {
       ctx.reasoning,
     );
     gate(c, material, toModel, links, domains, excerpts);
+    c.flags = storyFlags(c, excerpts);
   } catch (e) {
     if (e instanceof FetchError && e.kind === "budget") {
       ctx.stopReason ??= `${e.message}.`;
@@ -1136,21 +1153,26 @@ function overlap(a: Set<string>, b: Set<string>): number {
 
 /**
  * Distinct publishers among secondary evidence, excluding the story's own publisher. Reports
- * whose text is a near copy of another (syndicated wire copy) count once.
+ * whose text is a near copy of another (syndicated wire copy) count once, as do reports crediting
+ * the same news agency (five sites running one PTI story are one source); a report crediting the
+ * agency the lead story credits (`leadWire`) is the lead's own lineage and doesn't count.
  */
 export function independentPublishers(
   items: readonly Evidence[],
   leadPublisher: string,
   leadUrl: string,
+  leadWire: string | null = null,
 ): number {
   const leadHost = host(leadUrl);
-  const groups: { text: Set<string>; publishers: Set<string> }[] = [];
+  const groups: { wire: string | null; text: Set<string>; publishers: Set<string> }[] = [];
   for (const e of items) {
     if (e.record.kind !== "secondary" || e.record.publisher === leadHost) continue;
+    const wire = wireOf(e.text);
+    if (wire && wire === leadWire) continue;
     const text = words(e.text);
-    const copy = groups.find((g) => overlap(g.text, text) >= 0.8);
+    const copy = groups.find((g) => (wire && g.wire === wire) || overlap(g.text, text) >= 0.8);
     if (copy) copy.publishers.add(e.record.publisher);
-    else groups.push({ text, publishers: new Set([e.record.publisher]) });
+    else groups.push({ wire, text, publishers: new Set([e.record.publisher]) });
   }
   const publishers = new Set<string>();
   for (const g of groups) publishers.add([...g.publishers][0]!); // one per original report
@@ -1168,10 +1190,6 @@ const STAGED_TYPES = new Set([
   "pricing",
   "product_launch",
 ]);
-
-/** Amounts and percentages written in a claim (with any currency in front). */
-const CLAIM_AMOUNT =
-  /(?<![\p{L}\d.,])(?:(?:us\$|[$₹€£¥]|rs\.?|inr|usd)\s*)?\d[\d,]*(?:\.\d+)?\s*(?:%|per\s?cent(?!age)|(?:lakhs?|lacs?)\s*(?:crores?|cr\.?)|thousand\s*crores?|crores?|cr\b\.?|lakhs?|lacs?|millions?|mn\b|billions?|bn\b|trillions?|tn\b)/giu;
 
 /** The claim's figures plus any amount or percentage in its text that the extractor left out. */
 export function figuresToCheck(cl: { text: string; figures: readonly string[] }): string[] {
@@ -1271,6 +1289,15 @@ export function gate(
           ...outcome(basisAndPeriod(cl.text, text)),
         },
         { check: "direction", subject: "direction and comparison", ...outcome(movement) },
+        ...(claimsOrder(cl.text)
+          ? [
+              {
+                check: "order_type" as const,
+                subject: "order vs letter of intent",
+                ...outcome(orderFirmness(cl.text, text)),
+              },
+            ]
+          : []),
       ];
       const missing = results
         .filter((r) => r.check === "figure" && !r.passed)
@@ -1338,7 +1365,10 @@ export function gate(
             : `Supported by an official page that is not ${cl.authority}'s own.`;
     } else {
       status = "unverified";
-      why = `No retrieved evidence establishes this claim. ${NOT_FALSE}`;
+      why =
+        cl.basis === "attributed"
+          ? `The story attributes this claim to someone; no retrieved official source confirms it. Report it as attributed, not as fact. ${NOT_FALSE}`
+          : `No retrieved evidence establishes this claim. ${NOT_FALSE}`;
     }
     a.status = status;
     a.explanation = why;

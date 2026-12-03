@@ -104,9 +104,23 @@ export type SearchStep = {
   detail: string;
 };
 
+/**
+ * A warning for editors about the story as a whole, decided by application code. Warnings don't
+ * change statuses; they say what to check or how to word the article.
+ */
+export type StoryFlag = {
+  kind:
+    | "old_news"
+    | "headline_figure"
+    | "headline_superlative"
+    | "attributed_only"
+    | "order_not_confirmed";
+  note: string;
+};
+
 /** A deterministic check (application code, not the AI) of a claim against an official passage. */
 export type CalculationCheck = {
-  check: "figure" | "stage" | "basis_period" | "direction";
+  check: "figure" | "stage" | "basis_period" | "direction" | "order_type";
   /** The figure, stage or aspect checked. */
   subject: string;
   passed: boolean;
@@ -194,6 +208,8 @@ export type CandidateReport = {
   originalSource?: string;
   /** Pages this story's verification could not read (reason: URL). Absent in older runs. */
   retrievalFailures?: string[];
+  /** Warnings for editors (old news, headline beyond the source…). Absent in older runs. */
+  flags?: StoryFlag[];
 };
 
 /** A story chosen for drafting (Step 6), best evidence first; at most DRAFT_TARGET. */

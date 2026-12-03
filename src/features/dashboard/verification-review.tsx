@@ -42,6 +42,7 @@ const CHECK_LABEL: Record<CalculationCheck["check"], string> = {
   stage: "Deal stage",
   basis_period: "Basis / period",
   direction: "Direction",
+  order_type: "Order",
 };
 
 /** Not-processed stories that a retry would pick up (failed, interrupted or stopped by a limit). */
@@ -153,6 +154,11 @@ export function VerificationReview({
               {queuePosition.has(c.id) && (
                 <Badge variant="success">Draft #{queuePosition.get(c.id)}</Badge>
               )}
+              {c.flags && c.flags.length > 0 && (
+                <Badge variant="warning">
+                  {c.flags.length} warning{c.flags.length === 1 ? "" : "s"}
+                </Badge>
+              )}
               <span className="pill-raised rounded-full bg-muted px-3 py-1 font-medium">
                 {c.publisher}
               </span>
@@ -196,6 +202,16 @@ function Details({ c }: { c: CandidateReport }) {
         )}
       </div>
       <p className="text-muted-foreground">{c.statusReason}</p>
+      {c.flags && c.flags.length > 0 && (
+        <div className="rounded-2xl border border-warning/40 px-4 py-3">
+          <h3 className="text-sm font-semibold">Warnings for editors</h3>
+          <ul className="mt-1.5 list-disc space-y-0.5 pl-4">
+            {c.flags.map((f) => (
+              <li key={f.kind + f.note}>{f.note}</li>
+            ))}
+          </ul>
+        </div>
+      )}
       {c.verificationScore !== null && (
         <div>
           <h3 className="text-sm font-semibold">Evidence score {c.verificationScore}</h3>

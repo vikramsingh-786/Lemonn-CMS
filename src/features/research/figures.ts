@@ -790,3 +790,35 @@ export function dateHint(url: string, publishedAt: string | null, text = ""): Da
   if (mdy) return new Date(Date.UTC(Number(mdy[3]), monthIndex(mdy[1]!), Number(mdy[2])));
   return null;
 }
+
+/** A claim that a company won/bagged/received an order or contract. */
+const ORDER_CLAIM =
+  /\b(?:bag(?:s|ged)?|wins?|won|secur(?:es|ed)|receiv(?:es|ed)|gets?|got|bagging|winning|securing|receiving)\b[^.]{0,60}?\b(?:orders?|contracts?)\b|\b(?:orders?|contracts?)\s+(?:worth|valued at|of\s+(?:rs\.?|₹|inr|\$|usd))/i;
+/** Wording for a stage before a firm order: a letter of intent, or being the lowest bidder. */
+const PRE_ORDER =
+  /\bletters?\s+of\s+intent\b|\bLoIs?\b|\bL-?1\s+bidder\b|\blowest\s+(?:bidder|bid)\b|\bemerged\s+as\s+(?:the\s+)?L-?1\b/i;
+/** Wording for a firm order or contract (a letter of award counts: it awards the work). */
+const FIRM_ORDER =
+  /\b(?:purchase|work|firm|supply|service|export)\s+orders?\b|\bletters?\s+of\s+award\b|\bLoAs?\b|\b(?:contract|agreement)\s+(?:has\s+been\s+|was\s+)?(?:signed|executed|awarded)\b|\bawarded\b|\breceived\s+(?:an?\s+)?orders?\b/i;
+
+/** Does the claim assert a won order or contract? */
+export const claimsOrder = (claim: string) => ORDER_CLAIM.test(claim);
+
+/**
+ * Order vs letter of intent: a claim that a company won an order is not confirmed by an official
+ * text that only describes a letter of intent or lowest-bidder (L1) status without firm-order
+ * wording. Never a contradiction: the order may still follow.
+ */
+export function orderFirmness(claim: string, text: string): FigureCheck {
+  if (!claimsOrder(claim)) return { found: true, note: "" };
+  if (PRE_ORDER.test(text) && !FIRM_ORDER.test(text))
+    return {
+      found: false,
+      note: "the official source describes a letter of intent or lowest-bidder (L1) status, not a confirmed order",
+    };
+  return { found: true, note: "" };
+}
+
+/** Amounts and percentages written in a claim (with any currency in front). */
+export const CLAIM_AMOUNT =
+  /(?<![\p{L}\d.,])(?:(?:us\$|[$₹€£¥]|rs\.?|inr|usd)\s*)?\d[\d,]*(?:\.\d+)?\s*(?:%|per\s?cent(?!age)|(?:lakhs?|lacs?)\s*(?:crores?|cr\.?)|thousand\s*crores?|crores?|cr\b\.?|lakhs?|lacs?|millions?|mn\b|billions?|bn\b|trillions?|tn\b)/giu;
