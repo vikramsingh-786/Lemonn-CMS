@@ -36,42 +36,29 @@ async function UsersList() {
   return (
     <section className="surface-raised overflow-hidden rounded-lg border border-border bg-card">
       <div className="overflow-x-auto">
-        <table className="w-full min-w-[60rem] text-left text-sm">
+        <table className="w-full min-w-[48rem] text-left text-sm">
           <thead className="bg-muted text-xs text-muted-foreground">
             <tr>
-              <th scope="col" className="px-5 py-3 font-medium">
-                Name
-              </th>
-              <th scope="col" className="px-5 py-3 font-medium">
-                Email
-              </th>
-              <th scope="col" className="px-5 py-3 font-medium">
-                Role
-              </th>
-              <th scope="col" className="px-5 py-3 font-medium">
-                Signed up
-              </th>
-              <th scope="col" className="px-5 py-3 font-medium">
-                Last active
-              </th>
-              <th scope="col" className="px-5 py-3 font-medium">
-                Password
-              </th>
-              <th scope="col" className="px-5 py-3 font-medium">
-                Status
-              </th>
+              {["Account", "Role", "Activity", "Status", "Actions"].map((h) => (
+                <th key={h} scope="col" className="px-5 py-3 font-medium">
+                  {h}
+                </th>
+              ))}
             </tr>
           </thead>
           <tbody className="divide-y divide-border">
             {users.map((u) => {
               const role = toRole(u.role);
               const active = !u.deactivatedAt;
+              const self = u.id === me.id;
               return (
-                <tr key={u.id} className={active ? undefined : "text-muted-foreground"}>
-                  <td className="px-5 py-3 font-medium">{u.name}</td>
-                  <td className="px-5 py-3 break-all text-muted-foreground">{u.email}</td>
+                <tr key={u.id} className={active ? "align-top" : "align-top text-muted-foreground"}>
                   <td className="px-5 py-3">
-                    {u.id === me.id ? (
+                    <span className="font-medium">{u.name}</span>
+                    <span className="block text-xs break-all text-muted-foreground">{u.email}</span>
+                  </td>
+                  <td className="px-5 py-3">
+                    {self ? (
                       // Own role is fixed here, so there is always an admin.
                       <Badge variant="success" title="Another admin can change your role">
                         {ROLE_LABEL[role]} (you)
@@ -81,33 +68,36 @@ async function UsersList() {
                     )}
                   </td>
                   <td className="px-5 py-3 text-muted-foreground">
-                    {formatIst(u.createdAt.toISOString())}
-                  </td>
-                  <td className="px-5 py-3 text-muted-foreground">
                     {u.sessions[0]
-                      ? formatIst(u.sessions[0].lastSeenAt.toISOString())
+                      ? `Active ${formatIst(u.sessions[0].lastSeenAt.toISOString())}`
                       : "Not signed in"}
+                    <span className="block text-xs">
+                      Signed up {formatIst(u.createdAt.toISOString())}
+                    </span>
                   </td>
                   <td className="px-5 py-3">
-                    {u.id === me.id ? (
-                      <span className="text-xs text-muted-foreground">Change on Account</span>
+                    {active ? (
+                      <Badge variant="success">Active</Badge>
                     ) : (
-                      <SetPassword userId={u.id} name={u.name} />
+                      <>
+                        <Badge variant="neutral">Deactivated</Badge>
+                        <span className="mt-1 block text-xs text-muted-foreground">
+                          {formatIst(u.deactivatedAt!.toISOString())}
+                        </span>
+                      </>
                     )}
                   </td>
                   <td className="px-5 py-3">
-                    <div className="flex flex-wrap items-center gap-2">
-                      {active ? (
-                        <Badge variant="success">Active</Badge>
-                      ) : (
-                        <Badge variant="neutral">
-                          Deactivated {formatIst(u.deactivatedAt!.toISOString())}
-                        </Badge>
-                      )}
-                      {u.id !== me.id && (
+                    {self ? (
+                      <span className="text-xs text-muted-foreground">
+                        Change your password on Account
+                      </span>
+                    ) : (
+                      <div className="flex flex-wrap items-start gap-2">
+                        <SetPassword userId={u.id} name={u.name} />
                         <ActiveToggle userId={u.id} name={u.name} active={active} />
-                      )}
-                    </div>
+                      </div>
+                    )}
                   </td>
                 </tr>
               );
