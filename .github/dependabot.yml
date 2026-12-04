@@ -1,0 +1,25 @@
+# Weekly update PRs (CI checks each one). Regular commits also keep GitHub from pausing the
+# scheduled research tick, which it does after 60 days without repository activity.
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+      time: "09:00"
+      timezone: Asia/Kolkata
+    open-pull-requests-limit: 5
+    groups:
+      minor-and-patch:
+        update-types: [minor, patch]
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+      time: "09:00"
+      timezone: Asia/Kolkata
+    groups:
+      actions:
+        patterns: ["*"]

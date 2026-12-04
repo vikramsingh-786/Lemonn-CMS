@@ -1,0 +1,61 @@
+# Runs every check on each pull request and on main: typecheck, lint, formatting, unit and database
+# tests (on a throwaway Postgres named *_qa), the production build, then browser smoke tests
+# against that build. A red check means: don't merge.
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: lemonn
+          POSTGRES_PASSWORD: lemonn
+          POSTGRES_DB: lemonn_news_cms_qa
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U lemonn"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      # Only the throwaway CI database, for tests and the build alike; no secrets are needed.
+      TEST_DATABASE_URL: postgresql://lemonn:lemonn@localhost:5432/lemonn_news_cms_qa?schema=public
+      DATABASE_URL: postgresql://lemonn:lemonn@localhost:5432/lemonn_news_cms_qa?schema=public
+      NEXT_TELEMETRY_DISABLED: "1"
+    steps:
+      - uses: actions/checkout@v5
+      - uses: pnpm/action-setup@v4 # version from package.json "packageManager"
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm typecheck
+      - run: pnpm lint
+      - run: pnpm format:check
+      - run: pnpm test
+      - run: pnpm build
+      - run: pnpm exec playwright install --with-deps chromium
+      - run: pnpm test:e2e
+      - if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-traces
+          path: test-results/
+          retention-days: 7
+          if-no-files-found: ignore
