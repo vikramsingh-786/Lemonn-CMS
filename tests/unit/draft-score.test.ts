@@ -49,7 +49,7 @@ describe("buildDraftQueue", () => {
     status: ReturnType<typeof candidate>["status"],
     score: number,
     claims: ClaimAssessment[],
-  ) => candidate({ id, rank, status, verificationScore: score, claims });
+  ) => candidate({ id, rank, status, verificationScore: score, claims, headline: `Story ${id}` });
   it("orders by evidence score, keeps eligible stories only, caps at the target", () => {
     const queue = buildDraftQueue(
       [
@@ -88,7 +88,7 @@ describe("buildDraftQueue: partially verified stories", () => {
     status: ReturnType<typeof candidate>["status"],
     score: number,
     claims: ClaimAssessment[],
-  ) => candidate({ id, rank, status, verificationScore: score, claims });
+  ) => candidate({ id, rank, status, verificationScore: score, claims, headline: `Story ${id}` });
   const passing = mk("p1", 1, "verified", 30, [claim("verified", "high")]);
   const someVerified = mk("s1", 2, "partially_verified", 12, [
     claim("unverified", "high"),

@@ -1,3 +1,4 @@
+import { sameStory } from "./same-story";
 import type { CandidateReport, DraftQueueItem } from "./types";
 
 /**
@@ -74,7 +75,8 @@ const bestFirst = (a: DraftQueueItem, b: DraftQueueItem) =>
 /**
  * Draft queue, best evidence first (ties → better rank), at most `target`: stories that meet the
  * evidence bar, then every other partially verified story (drafted for the author to review before
- * publishing). Unverified and conflicting stories never qualify.
+ * publishing). Unverified and conflicting stories never qualify. Each event is queued once: a
+ * story about the same event as one already queued (see sameStory) is listed on that item instead.
  */
 export function buildDraftQueue(
   candidates: readonly CandidateReport[],
@@ -99,7 +101,20 @@ export function buildDraftQueue(
     )
     .map((c) => item(c, "needs_recheck", PARTIAL_REASON))
     .sort(bestFirst);
-  return [...strong, ...partial].slice(0, target);
+  const byId = new Map(candidates.map((c) => [c.id, c]));
+  const queue: DraftQueueItem[] = [];
+  for (const q of [...strong, ...partial]) {
+    const c = byId.get(q.candidateId)!;
+    const first = queue.find((p) => sameStory(byId.get(p.candidateId)!, c));
+    if (first)
+      (first.sameStory ??= []).push({
+        candidateId: c.id,
+        headline: c.headline,
+        publisher: c.publisher,
+      });
+    else if (queue.length < target) queue.push(q);
+  }
+  return queue;
 }
 
 export const PARTIAL_REASON =

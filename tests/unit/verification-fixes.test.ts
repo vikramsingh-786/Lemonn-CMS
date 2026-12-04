@@ -119,30 +119,23 @@ describe("story status and extension", () => {
     expect(c.statusReason).toMatch(/^Core verified: all 2 high-importance/);
   });
 
-  it("verifies more stories only when enough of the checked ones had a claim confirmed", () => {
-    const done = (verified: boolean) =>
+  it("verifies more stories while at least one checked story can be drafted", () => {
+    const done = (status: "partially_verified" | "unverified", id: string) =>
       candidate({
-        status: "partially_verified",
-        claims: [claim(verified ? "verified" : "partially_verified", "high")],
+        id,
+        status,
+        verificationScore: status === "unverified" ? null : 3,
+        claims: [claim(status === "unverified" ? "unverified" : "partially_verified", "high")],
       });
     expect(
       extensionWorthwhile({
-        candidates: [done(true), ...Array.from({ length: 11 }, () => done(false))],
+        candidates: Array.from({ length: 12 }, (_, i) => done("unverified", `u${i}`)),
       }),
-    ).toBe(false); // 1 of 12
+    ).toBe(false); // nothing draftable: an outage or nothing checkable today
     expect(
       extensionWorthwhile({
-        candidates: [
-          done(true),
-          done(true),
-          done(true),
-          done(false),
-          done(false),
-          done(false),
-          done(false),
-          done(false),
-        ],
+        candidates: [done("partially_verified", "p"), done("unverified", "u")],
       }),
-    ).toBe(true); // 3 of 8
+    ).toBe(true);
   });
 });

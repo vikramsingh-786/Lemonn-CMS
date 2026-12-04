@@ -112,9 +112,9 @@ export function VerificationReview({
           </span>
         </h3>
         <p className="mt-1 text-xs text-muted-foreground">
-          Best-evidenced stories first. Verified stories, plus partially verified ones whose every
-          high-materiality claim is verified. Drafting (Step 6) is not built yet; every draft needs
-          human review.
+          Best-evidenced stories first: verified stories, then partially verified ones. One story
+          per event; other reports of the same event are listed under it. Every draft needs human
+          review.
         </p>
         {draftQueue.length === 0 ? (
           <p className="mt-3 rounded-2xl bg-muted px-4 py-3 text-xs text-muted-foreground">
@@ -136,6 +136,14 @@ export function VerificationReview({
                 >
                   {d.headline}
                 </button>
+                {d.sameStory && d.sameStory.length > 0 && (
+                  <span
+                    className="w-full pl-7 text-xs text-muted-foreground"
+                    title={d.sameStory.map((o) => `${o.publisher}: ${o.headline}`).join("\n")}
+                  >
+                    Same event also reported by {d.sameStory.map((o) => o.publisher).join(", ")}
+                  </span>
+                )}
               </li>
             ))}
           </ol>
