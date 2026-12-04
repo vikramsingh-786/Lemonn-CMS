@@ -6,3 +6,15 @@ allowBuilds:
 overrides:
   # Company npm mirror quarantines the newest vite release; pin the latest it serves.
   vite: 8.3.4
+  # Same for lucide-react: the Dependabot bump to 1.85.0 isn't mirrored yet.
+  lucide-react: 1.82.0
+  # Same for Playwright: @playwright/test 1.65.1 is mirrored but its pinned "playwright"
+  # dependency at the same version isn't yet, so both are held at the last version both have.
+  playwright: 1.65.0
+  "@playwright/test": 1.65.0
+  # caniuse-lite releases near-daily; pin to the latest the mirror has synced.
+  caniuse-lite: 1.0.30001828
+  # @babel/core and its own dependencies release in lockstep; pin core to the mirror's latest
+  # so it pulls its own matching helper versions instead of the newer, not-yet-mirrored ones.
+  "@babel/core": 7.29.13
+  "@babel/generator": 7.29.13
