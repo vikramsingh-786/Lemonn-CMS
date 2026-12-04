@@ -63,7 +63,7 @@ describe("prepareStoryVerification", () => {
       stageDetail: "Verifying one story chosen by Asha",
     });
     expect(r.candidates.map((c) => c.status)).toEqual(["queued", "verified"]);
-    expect(r.verifyPass).toMatchObject({ searchesAtStart: 3, aiCallsAtStart: 4, extra: 8 });
+    expect(r.verifyPass).toMatchObject({ searchesAtStart: 3, aiCallsAtStart: 4, extra: 28 });
   });
 
   it("refuses verified or unknown stories, and runs that are going or cancelled", () => {

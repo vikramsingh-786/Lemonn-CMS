@@ -21,9 +21,10 @@ import {
 
 const CONCURRENCY = 2;
 /** Per drafting pass, retries included. */
-const MAX_GEMINI_CALLS = 12;
-// Counted from the first drafting step; steps of CONCURRENCY drafts run back to back.
-const TIME_LIMIT_MS = 10 * 60_000;
+const MAX_GEMINI_CALLS = 15;
+// Counted from the first drafting step; steps of CONCURRENCY drafts run back to back. A draft takes
+// about 2 minutes (4 Dec 2026: 5 drafts in 290 s), so 10 need about 10 minutes.
+const TIME_LIMIT_MS = 20 * 60_000;
 const PASSAGES_PER_CLAIM = 2;
 const PASSAGE_CHARS = 1200;
 
@@ -153,6 +154,11 @@ function updateShortfall(run: ResearchRun) {
         `Fewer than ${DRAFT_MIN} checked stories were verified or partially verified; unverified and conflicting stories are never drafted.`,
       );
   }
+  const merged = run.draftQueue.reduce((n, q) => n + (q.sameStory?.length ?? 0), 0);
+  if (merged > 0)
+    reasons.push(
+      `${merged} checked ${merged === 1 ? "story was" : "stories were"} about the same event as a queued story and ${merged === 1 ? "was" : "were"} not drafted again.`,
+    );
   const failed = run.draftQueue.filter((q) => q.draftError);
   if (failed.length > 0) {
     reasons.push(

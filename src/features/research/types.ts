@@ -226,6 +226,8 @@ export type DraftQueueItem = {
   reason: string;
   /** Why drafting this story failed or was skipped (absent when drafted or not tried yet). */
   draftError?: string;
+  /** Other checked stories about the same event, not drafted again (absent in older runs). */
+  sameStory?: { candidateId: string; headline: string; publisher: string }[];
 };
 
 export type ExclusionReason =

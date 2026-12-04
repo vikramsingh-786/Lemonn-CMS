@@ -3,7 +3,7 @@ import { DEFAULT_SOURCES, sourceDomain } from "@/features/dashboard/data";
 import type { ServerEnv } from "@/lib/env";
 import { pool } from "@/lib/pool";
 import { FetchError, fetchApproved, isWithinDomain } from "@/lib/safe-fetch";
-import { buildDraftQueue, meetsEvidenceBar, verificationScore } from "./draft-score";
+import { buildDraftQueue, verificationScore } from "./draft-score";
 import { articleText, documentText, namesOrganisationExactly, relevantExcerpt } from "./extract";
 import {
   CLAIM_AMOUNT,
@@ -42,7 +42,6 @@ import { passIdFor, type Ledger } from "./operations";
 import { saveEvidence, saveRun, stepInterrupted } from "./run-store";
 import { searchOfficial, searchWeb, type TavilyAccess } from "./tavily";
 import {
-  DRAFT_MIN,
   DRAFT_TARGET,
   type CandidateReport,
   type CandidateStatus,
@@ -56,12 +55,13 @@ import {
 
 const CONCURRENCY = 3;
 /** Per verification pass (a retry gets a fresh allowance). */
-// Sized for NEWS_RESEARCH_MAX_VERIFY stories plus up to MAX_EXTRA more when < DRAFT_MIN pass.
-const MAX_TAVILY_CALLS = 100;
-const MAX_GEMINI_CALLS = 50;
-const TIME_LIMIT_MS = 12 * 60_000;
-/** Extra stories verified (in the same order) while fewer than DRAFT_MIN meet the evidence bar. */
-const MAX_EXTRA = 8;
+// Sized for NEWS_RESEARCH_MAX_VERIFY stories plus up to MAX_EXTRA more (about 5 searches and 2.5
+// Gemini calls a story), so a pass can check up to 40 stories to fill the draft queue.
+const MAX_TAVILY_CALLS = 200;
+const MAX_GEMINI_CALLS = 100;
+const TIME_LIMIT_MS = 25 * 60_000;
+/** Extra stories verified (in the same order) while the draft queue has fewer than DRAFT_TARGET. */
+const MAX_EXTRA = 28;
 const PAGES_PER_CLAIM = 2;
 const ATTEMPTS_PER_CLAIM = 4;
 const SNIPPETS_PER_CLAIM = 2;
@@ -312,9 +312,9 @@ export function queueStory(run: ResearchRun, candidateId: string): string | null
 }
 
 /**
- * One verification step: verifies the next CONCURRENCY queued stories. When none are left and
- * fewer than DRAFT_MIN stories meet the evidence bar, the pass extends to the next stories in the
- * same order (up to MAX_EXTRA). Returns true when the pass is finished.
+ * One verification step: verifies the next CONCURRENCY queued stories. When none are left and the
+ * draft queue (one story per event) has fewer than DRAFT_TARGET, the pass extends to the next
+ * stories in the same order (up to MAX_EXTRA). Returns true when the pass is finished.
  */
 export async function verifyStep(run: ResearchRun, env: ServerEnv): Promise<boolean> {
   const missing = [
@@ -343,18 +343,18 @@ export async function verifyStep(run: ResearchRun, env: ServerEnv): Promise<bool
   let batch = pass.stopReason
     ? []
     : order.filter((c) => PENDING.has(c.status)).slice(0, CONCURRENCY);
-  // Fewer than DRAFT_MIN stories meet the evidence bar: verify the next ones in the same order,
-  // but only if the stories checked so far show official evidence can be found today.
+  // Fewer than DRAFT_TARGET stories can be drafted: verify the next ones in the same order, unless
+  // none of the stories checked so far could be (a provider outage, or nothing checkable today).
   const short =
     batch.length === 0 &&
     !pass.stopReason &&
     pass.extra < MAX_EXTRA &&
-    run.candidates.filter(meetsEvidenceBar).length < DRAFT_MIN;
+    buildDraftQueue(run.candidates, DRAFT_TARGET).length < DRAFT_TARGET;
   if (short && !extensionWorthwhile(run)) {
     pass.extra = MAX_EXTRA;
     warnOnce(
       run,
-      "Few stories had a claim confirmed by an official source, so no further stories were verified (it would spend credits for little gain). Use “Verify this story” for a specific one.",
+      "None of the checked stories was verified or partially verified, so no further stories were verified (it would spend credits for little gain). Use “Verify this story” for a specific one.",
     );
   } else if (short) {
     batch = order
@@ -427,18 +427,13 @@ export async function verifyStep(run: ResearchRun, env: ServerEnv): Promise<bool
   return false;
 }
 
-/** At least this share of checked stories must have a claim confirmed officially to extend. */
-const EXTEND_MIN_YIELD = 0.25;
-
 /**
- * Worth verifying more stories: enough of those checked had at least one claim confirmed by an
- * official source. On 1 Nov 2026 1 of 12 did, and 8 more cost 25 searches for nothing.
+ * Worth verifying more stories to fill the draft queue: at least one story checked so far can be
+ * drafted. None means a provider outage or nothing checkable today, and more would spend credits
+ * for nothing.
  */
 export function extensionWorthwhile(run: Pick<ResearchRun, "candidates">): boolean {
-  const checked = run.candidates.filter((c) => FINISHED.has(c.status));
-  if (checked.length === 0) return false;
-  const confirmed = checked.filter((c) => c.claims.some((a) => a.status === "verified"));
-  return confirmed.length / checked.length >= EXTEND_MIN_YIELD;
+  return buildDraftQueue(run.candidates, DRAFT_TARGET).length > 0;
 }
 
 /** Counts and the draft queue, from the candidates' current statuses. */
