@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import {
   ArrowLeft,
   Bold,
+  ExternalLink,
   CircleCheck,
   CircleDashed,
   CircleX,
@@ -104,16 +105,23 @@ export function ArticleEditor({
   initial,
   context,
   canEdit = true,
+  canPublish = false,
+  wordpress = "not_configured",
 }: {
   initial: Article;
   context: ArticleContext;
   /** False for read-only roles: everything is shown, nothing can be changed. */
   canEdit?: boolean;
+  /** Admins: may send ready articles to WordPress. */
+  canPublish?: boolean;
+  /** Whether the WordPress settings are present on the server. */
+  wordpress?: "connected" | "not_configured";
 }) {
   const [saved, setSaved] = useState(initial);
   const [fields, setFields] = useState<ArticleFields>(() => fieldsOf(initial));
   const [mode, setMode] = useState<"write" | "preview">(canEdit ? "write" : "preview");
   const [saving, setSaving] = useState(false);
+  const [sending, setSending] = useState(false);
   const [message, setMessage] = useState<{
     kind: "error" | "conflict" | "info";
     text: string;
@@ -186,6 +194,34 @@ export function ArticleEditor({
     },
     [fields, saved.id, saved.version, confirmPartial, confirmWarnings, reason, router],
   );
+
+  const sendToWordPress = useCallback(async () => {
+    setSending(true);
+    setMessage(null);
+    try {
+      const response = await fetch(`/api/articles/${saved.id}/wordpress`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ version: saved.version }),
+      });
+      const data = (await response.json().catch(() => null)) as
+        (Article & { error?: undefined }) | { error: { message: string } } | null;
+      if (!response.ok || !data || data.error) {
+        const text = data?.error?.message ?? `Sending to WordPress failed (${response.status}).`;
+        setMessage({ kind: response.status === 409 ? "conflict" : "error", text });
+        return;
+      }
+      setSaved(data);
+      setMessage({
+        kind: "info",
+        text: `Sent to WordPress as ${data.wordpress?.status === "publish" ? "a published post" : `a ${data.wordpress?.status ?? "draft"} post`}.`,
+      });
+    } catch {
+      setMessage({ kind: "error", text: "Could not reach the server. Nothing was sent." });
+    } finally {
+      setSending(false);
+    }
+  }, [saved.id, saved.version]);
 
   // Back from signing in again: text that couldn't be saved, kept in this browser (read without
   // an effect; the editor chooses to restore or discard it).
@@ -268,6 +304,17 @@ export function ArticleEditor({
               : `Saved ${formatIst(saved.updatedAt)}${saved.updatedByName ? ` by ${saved.updatedByName}` : ""}`}
         </span>
         {!canEdit && <Badge variant="neutral">Read-only</Badge>}
+        {saved.wordpress && (
+          <a
+            href={saved.wordpress.link}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex items-center gap-1 rounded text-xs text-muted-foreground hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+          >
+            WordPress · {saved.wordpress.status}
+            <ExternalLink aria-hidden className="size-3" />
+          </a>
+        )}
         <div className={cn("ml-auto flex flex-wrap items-center gap-2", !canEdit && "hidden")}>
           <Button
             variant="outline"
@@ -312,13 +359,31 @@ export function ArticleEditor({
             </>
           )}
           <Button
-            variant="ghost"
+            variant={saved.status === "ready" && canPublish ? "default" : "ghost"}
             size="sm"
-            disabled
-            title="Publishing to lemonn.co.in is not connected yet"
+            onClick={() => void sendToWordPress()}
+            disabled={
+              !canPublish ||
+              wordpress !== "connected" ||
+              saved.status !== "ready" ||
+              dirty ||
+              saving ||
+              sending
+            }
+            title={
+              !canPublish
+                ? "Only admins can send articles to WordPress"
+                : wordpress !== "connected"
+                  ? "WordPress isn't connected yet (WORDPRESS_* settings)"
+                  : saved.status !== "ready"
+                    ? "Mark the article ready first"
+                    : dirty
+                      ? "Save your changes first"
+                      : undefined
+            }
           >
             <Send aria-hidden />
-            Publish
+            {sending ? "Sending…" : saved.wordpress ? "Update in WordPress" : "Send to WordPress"}
           </Button>
         </div>
       </div>
@@ -686,6 +751,7 @@ const EVENT_LABEL: Record<ArticleEvent["kind"], string> = {
   rejected: "Rejected",
   restored: "Restored to editing",
   reopened: "Back to editing",
+  sent: "Sent to WordPress",
 };
 
 /** Who did what and when, newest first: the approval record. */

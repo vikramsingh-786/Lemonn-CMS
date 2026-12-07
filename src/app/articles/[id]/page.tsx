@@ -4,6 +4,7 @@ import { AppShell } from "@/components/layout/app-shell";
 import { ArticleEditor } from "@/features/articles/article-editor";
 import { getArticle, getArticleContext } from "@/features/articles/store";
 import { requireUser } from "@/lib/auth";
+import { wordpressConfig } from "@/lib/env";
 import { can } from "@/lib/roles";
 
 export const metadata: Metadata = { title: "Article · Lemonn Newsroom" };
@@ -26,6 +27,8 @@ export default async function ArticleEditorPage({ params }: PageProps<"/articles
         initial={article}
         context={context}
         canEdit={can(user.role, "articles:edit")}
+        canPublish={can(user.role, "articles:publish")}
+        wordpress={wordpressConfig() ? "connected" : "not_configured"}
       />
     </AppShell>
   );
