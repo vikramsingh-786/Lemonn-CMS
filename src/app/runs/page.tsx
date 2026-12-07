@@ -2,7 +2,9 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { Suspense } from "react";
 import { AppShell } from "@/components/layout/app-shell";
+import { FileText } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
+import { buttonVariants } from "@/components/ui/button";
 import { formatIst } from "@/features/dashboard/format";
 import { STAGE_LABEL } from "@/features/dashboard/research-progress";
 import { isActive } from "@/features/research/run-store";
@@ -77,13 +79,14 @@ async function RunsList({ me, all }: { me: SessionUser; all: boolean }) {
     "Started",
     "Last activity",
     "Results",
+    "Drafts",
     "Actions",
   ];
 
   return (
     <section className="surface-raised overflow-hidden rounded-lg border border-border bg-card">
       <div className="overflow-x-auto">
-        <table className="w-full min-w-[56rem] text-left text-sm">
+        <table className="w-full min-w-[62rem] text-left text-sm">
           <thead className="bg-muted text-xs text-muted-foreground">
             <tr>
               {columns.map((h) => (
@@ -145,6 +148,19 @@ async function RunsList({ me, all }: { me: SessionUser; all: boolean }) {
                   <td className="px-5 py-3 text-xs text-muted-foreground tabular-nums">
                     {plural(r.stories, "story", "stories")} · {plural(r.drafts, "draft")} ·{" "}
                     {plural(Number(r.articles), "article")}
+                  </td>
+                  <td className="px-5 py-3">
+                    {r.drafts > 0 ? (
+                      <Link
+                        href={`/research/${r.id}#articles`}
+                        className={buttonVariants({ variant: "outline", size: "sm" })}
+                      >
+                        <FileText aria-hidden />
+                        View {r.drafts}
+                      </Link>
+                    ) : (
+                      <span className="text-xs text-muted-foreground">None</span>
+                    )}
                   </td>
                   <td className="px-5 py-3">
                     <RunActions runId={r.id} state={state} articles={Number(r.articles)} />
