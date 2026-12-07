@@ -36,8 +36,10 @@ import {
   type ArticleFields,
   type ArticleStatus,
   type ArticleSummary,
+  type WordPressPrepared,
 } from "./types";
-import { buildPost, pushPost, trashPost, WordPressError } from "./wordpress";
+import { buildPost } from "./wordpress";
+import { pushPost, trashPost, WordPressError, type WordPressResult } from "./wordpress-api";
 
 const CATEGORIES = TOPICS.map((t) => t.name);
 const ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -388,59 +390,68 @@ export async function saveArticle(id: string, input: unknown, userId: string): P
   return { ok: true, article: (await getArticle(id))! };
 }
 
-export type SendResult =
-  | { ok: true; article: Article }
-  | { ok: false; status: 404 | 409 | 422 | 502 | 503; message: string };
+type Failure = { ok: false; status: 400 | 404 | 409 | 422 | 502 | 503; message: string };
+export type SendResult = { ok: true; article: Article } | Failure;
+
+const STALE = "This article was saved in another tab or window. Reload to see the latest version.";
 
 /**
- * Sends a ready article to WordPress (admins only; the route checks): creates its post the first
- * time and updates the same post after that. The editor's version must be current, so what is
- * sent is what they see. The post id, link and status are saved with a "sent" history entry.
+ * The checks every send makes: WordPress configured, the editor's version current (what is sent is
+ * what they see), the article ready, its research run present. Then the post, built here from the
+ * article (never from the browser).
  */
-export async function sendToWordPress(
-  id: string,
-  version: number,
-  userId: string,
-): Promise<SendResult> {
+async function prepare(id: string, version: number) {
   const config = wordpressConfig();
   if (!config)
     return {
-      ok: false,
-      status: 503,
-      message:
-        "WordPress isn't connected: set WORDPRESS_URL, WORDPRESS_USERNAME and WORDPRESS_APP_PASSWORD.",
+      ok: false as const,
+      status: 503 as const,
+      message: "WordPress isn't connected: set WORDPRESS_URL (and the WORDPRESS_* settings).",
     };
   const article = await getArticle(id);
-  if (!article) return { ok: false, status: 404, message: "Article not found." };
+  if (!article) return { ok: false as const, status: 404 as const, message: "Article not found." };
   if (article.version !== version)
-    return {
-      ok: false,
-      status: 409,
-      message: "This article was saved in another tab or window. Reload to see the latest version.",
-    };
+    return { ok: false as const, status: 409 as const, message: STALE };
   if (article.status !== "ready")
-    return { ok: false, status: 422, message: "Mark the article ready before sending it." };
+    return {
+      ok: false as const,
+      status: 422 as const,
+      message: "Mark the article ready before sending it.",
+    };
   const context = await getArticleContext(article);
   if (!context)
-    return { ok: false, status: 404, message: "The research run for this article is gone." };
+    return {
+      ok: false as const,
+      status: 404 as const,
+      message: "The research run for this article is gone.",
+    };
+  return {
+    ok: true as const,
+    config,
+    post: buildPost(article, context, config),
+    existingId: article.wordpress?.postId ?? null,
+  };
+}
 
-  const existing = article.wordpress?.postId ?? null;
-  let post;
-  try {
-    post = await pushPost(config, buildPost(article, context, config), existing);
-  } catch (e) {
-    if (e instanceof WordPressError) return { ok: false, status: 502, message: e.message };
-    throw e;
-  }
-
-  // Conditional on the post id we started from: two sends racing can't both record a post.
-  const saved = await db().$transaction(async (tx) => {
+/**
+ * Records a send: the post id, link and status on the article and a "sent" history entry, in one
+ * transaction, conditional on the version and on the post id the send started from, so two sends
+ * racing can't record two posts.
+ */
+async function record(
+  id: string,
+  version: number,
+  existingId: number | null,
+  result: WordPressResult & { created: boolean },
+  userId: string,
+): Promise<boolean> {
+  return db().$transaction(async (tx) => {
     const { count } = await tx.article.updateMany({
-      where: { id, version, wpPostId: existing },
+      where: { id, version, wpPostId: existingId },
       data: {
-        wpPostId: post.postId,
-        wpLink: post.link,
-        wpStatus: post.status,
+        wpPostId: result.postId,
+        wpLink: result.link,
+        wpStatus: result.status,
         wpSentAt: new Date(),
       },
     });
@@ -449,21 +460,88 @@ export async function sendToWordPress(
       data: {
         articleId: id,
         kind: "sent",
-        note: `${post.created ? "Created" : "Updated"} WordPress post ${post.postId} (${post.status}).`,
+        note: `${result.created ? "Created" : "Updated"} WordPress post ${result.postId} (${result.status}).`,
         version,
         userId,
       },
     });
     return true;
   });
-  if (!saved) {
-    // Another send or save won: don't leave a second post behind.
-    if (post.created) await trashPost(config, post.postId);
+}
+
+const RACED = "This article changed or was sent from another tab. Reload and try again.";
+
+/**
+ * Sends a ready article to WordPress from the server (WORDPRESS_SEND_FROM=server; admins only, the
+ * route checks): creates its post the first time and updates the same post after that.
+ */
+export async function sendToWordPress(
+  id: string,
+  version: number,
+  userId: string,
+): Promise<SendResult> {
+  const ready = await prepare(id, version);
+  if (!ready.ok) return ready;
+  const { config, post, existingId } = ready;
+  if (config.sendFrom !== "server" || !config.credentials)
     return {
       ok: false,
-      status: 409,
-      message: "This article changed or was sent from another tab. Reload and try again.",
+      status: 422,
+      message: "WordPress is set to send from the browser (WORDPRESS_SEND_FROM=browser).",
     };
+  let result;
+  try {
+    result = await pushPost({ url: config.url, ...config.credentials }, post, existingId);
+  } catch (e) {
+    if (e instanceof WordPressError) return { ok: false, status: 502, message: e.message };
+    throw e;
   }
+  if (!(await record(id, version, existingId, result, userId))) {
+    // Another send or save won: don't leave a second post behind.
+    if (result.created) await trashPost({ url: config.url, ...config.credentials }, result.postId);
+    return { ok: false, status: 409, message: RACED };
+  }
+  return { ok: true, article: (await getArticle(id))! };
+}
+
+/** Step 1 of a browser send: the checks, and the post for the browser to send. */
+export async function prepareWordPressSend(
+  id: string,
+  version: number,
+): Promise<{ ok: true; prepared: WordPressPrepared } | Failure> {
+  const ready = await prepare(id, version);
+  if (!ready.ok) return ready;
+  if (ready.config.sendFrom !== "browser")
+    return {
+      ok: false,
+      status: 422,
+      message: "WordPress is set to send from the server (WORDPRESS_SEND_FROM=server).",
+    };
+  return {
+    ok: true,
+    prepared: { url: ready.config.url, post: ready.post, existingId: ready.existingId },
+  };
+}
+
+/**
+ * Step 2 of a browser send: records what WordPress answered the browser. The link must be on
+ * WORDPRESS_URL's site; the article must still be at the version that was prepared.
+ */
+export async function recordWordPressSend(
+  id: string,
+  input: {
+    version: number;
+    existingId: number | null;
+    result: WordPressResult & { created: boolean };
+  },
+  userId: string,
+): Promise<SendResult> {
+  const config = wordpressConfig();
+  if (!config) return { ok: false, status: 503, message: "WordPress isn't connected." };
+  if (!ID.test(id)) return { ok: false, status: 404, message: "Article not found." };
+  if (new URL(input.result.link).origin !== new URL(config.url).origin)
+    return { ok: false, status: 400, message: "That post link isn't on the WordPress site." };
+  if (!(await record(id, input.version, input.existingId, input.result, userId)))
+    return { ok: false, status: 409, message: RACED };
   return { ok: true, article: (await getArticle(id))! };
 }

@@ -1,4 +1,5 @@
 import type { CandidateReport, DraftCheck, ResearchDraft } from "@/features/research/types";
+import type { WordPressPayload } from "./wordpress-api";
 
 /** draft → ready (approved, checks pass) or rejected. A ready article can be sent to WordPress. */
 export type ArticleStatus = "draft" | "ready" | "rejected";
@@ -117,4 +118,12 @@ export const STATUS_LABEL: Record<ArticleStatus, string> = {
   draft: "In editing",
   ready: "Ready to publish",
   rejected: "Rejected",
+};
+
+/** What the browser needs to send an article itself (WORDPRESS_SEND_FROM=browser). */
+export type WordPressPrepared = {
+  url: string;
+  post: WordPressPayload;
+  /** The post to update, or null to create one. */
+  existingId: number | null;
 };

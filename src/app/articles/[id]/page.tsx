@@ -28,7 +28,7 @@ export default async function ArticleEditorPage({ params }: PageProps<"/articles
         context={context}
         canEdit={can(user.role, "articles:edit")}
         canPublish={can(user.role, "articles:publish")}
-        wordpress={wordpressConfig() ? "connected" : "not_configured"}
+        wordpress={wordpressConfig()?.sendFrom ?? "not_configured"}
       />
     </AppShell>
   );
