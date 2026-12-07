@@ -74,6 +74,23 @@ describe("generateImage", () => {
     await expect(generateImage("p", config, fn)).rejects.toThrow(/allowance/i);
   });
 
+  it("explains a wrong account id, and passes on Cloudflare's reason otherwise", async () => {
+    const wrong = fakeFetch({
+      status: 400,
+      body: {
+        errors: [{ code: 7003, message: "Could not route to /client/v4/accounts/x/ai/run" }],
+      },
+    });
+    await expect(generateImage("p", config, wrong.fn)).rejects.toThrow(/Account ID/);
+    const other = fakeFetch({
+      status: 400,
+      body: { errors: [{ code: 5006, message: "bad input" }] },
+    });
+    await expect(generateImage("p", config, other.fn)).rejects.toThrow(
+      "Cloudflare answered 400: 5006: bad input.",
+    );
+  });
+
   it("refuses an answer without an image", async () => {
     const { fn } = fakeFetch({ status: 200, body: { result: {} } });
     await expect(generateImage("p", config, fn)).rejects.toBeInstanceOf(ImageError);
