@@ -145,7 +145,11 @@ const wordpressSchema = z.object({
 export type WordPressConfig = {
   url: string;
   sendFrom: "browser" | "server";
-  /** Server mode only. */
+  /**
+   * WORDPRESS_USERNAME and WORDPRESS_APP_PASSWORD. Server mode: the server's login. Browser mode:
+   * handed to the admin's browser for each send, so nobody types it (unset: each admin enters
+   * their own login once).
+   */
   credentials: { username: string; appPassword: string } | null;
   categoryIds: number[];
   status: "draft" | "pending" | "publish";
@@ -167,7 +171,7 @@ export function wordpressConfig(): WordPressConfig | null {
   return {
     url: env.WORDPRESS_URL,
     sendFrom: env.WORDPRESS_SEND_FROM,
-    credentials: env.WORDPRESS_SEND_FROM === "server" ? credentials : null,
+    credentials,
     categoryIds: env.WORDPRESS_CATEGORY_IDS,
     status: env.WORDPRESS_POST_STATUS,
     disclaimer: env.WORDPRESS_DISCLAIMER,

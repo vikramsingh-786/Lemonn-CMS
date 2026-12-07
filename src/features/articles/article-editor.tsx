@@ -237,12 +237,6 @@ export function ArticleEditor({
   const sendToWordPress = useCallback(
     async (login?: WordPressLogin) => {
       setMessage(null);
-      let creds: WordPressLogin | null = null;
-      if (wordpress === "browser") {
-        creds = login ?? readWordPressLogin();
-        // No saved login: ask for one first (sent from this browser, kept only here).
-        if (!creds) return setAskingLogin(true);
-      }
       setSending(true);
       try {
         let outcome: { data: Article } | { error: string; status: number };
@@ -257,16 +251,28 @@ export function ArticleEditor({
             });
             return;
           }
-          const { url, post, existingId } = prepared.data;
-          const target = { url, ...creds! };
+          const { url, post, existingId, login: shared } = prepared.data;
+          // The shared login from the server's settings, else this admin's own (asked once).
+          const creds = shared ?? login ?? readWordPressLogin();
+          if (!creds) {
+            setAskingLogin(true);
+            return;
+          }
+          const target = { url, ...creds };
           let result;
           try {
             result = await pushPost(target, post, existingId);
           } catch (e) {
-            if (e instanceof WordPressError && e.httpStatus === 401) forgetWordPressLogin();
+            const refused = e instanceof WordPressError && e.httpStatus === 401;
+            if (refused && !shared) forgetWordPressLogin();
             setMessage({
               kind: "error",
-              text: e instanceof WordPressError ? e.message : "Sending to WordPress failed.",
+              text:
+                refused && shared
+                  ? "WordPress refused the saved login (401). Check WORDPRESS_USERNAME and WORDPRESS_APP_PASSWORD in Vercel, then redeploy."
+                  : e instanceof WordPressError
+                    ? e.message
+                    : "Sending to WordPress failed.",
             });
             return;
           }

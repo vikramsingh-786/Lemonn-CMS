@@ -126,4 +126,6 @@ export type WordPressPrepared = {
   post: WordPressPayload;
   /** The post to update, or null to create one. */
   existingId: number | null;
+  /** The shared login from WORDPRESS_USERNAME / WORDPRESS_APP_PASSWORD; absent: the admin's own. */
+  login?: { username: string; appPassword: string };
 };
