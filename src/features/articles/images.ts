@@ -23,7 +23,10 @@ export class ImageError extends Error {
 }
 
 /** Plain words for a Cloudflare error status. */
-export function describeImageFailure(status: number): string {
+export function describeImageFailure(status: number, reason?: string): string {
+  // 7003: "Could not route to /accounts/…": the account id is wrong (often a zone id).
+  if (reason && /\b7003\b|could not route/i.test(reason))
+    return "Cloudflare doesn't recognise CLOUDFLARE_ACCOUNT_ID. Copy the Account ID from the Cloudflare dashboard (account home → Account ID), not a Zone ID.";
   if (status === 401 || status === 403)
     return `Cloudflare refused the token (${status}). Check CLOUDFLARE_AI_TOKEN (Workers AI permission) and CLOUDFLARE_ACCOUNT_ID.`;
   if (status === 404)
@@ -31,7 +34,7 @@ export function describeImageFailure(status: number): string {
   if (status === 429)
     return "Today's free Cloudflare image allowance is used up, or requests are too fast (429). Try again later (it resets at 05:30 IST).";
   if (status >= 500) return `Cloudflare had an error (${status}). Try again in a minute.`;
-  return `Cloudflare answered ${status}.`;
+  return `Cloudflare answered ${status}${reason ? `: ${reason}` : ""}.`;
 }
 
 /** The image type from its first bytes (Workers AI returns JPEG, but don't assume). */
@@ -82,8 +85,20 @@ export async function generateImage(
     );
   }
   if (!response.ok) {
-    console.error("image generation failed", { status: response.status });
-    throw new ImageError(describeImageFailure(response.status), response.status);
+    // Cloudflare says why in errors[].message (e.g. 7003: the account id isn't one it knows).
+    const detail = (await response.json().catch(() => null)) as {
+      errors?: { code?: unknown; message?: unknown }[];
+    } | null;
+    const reason = detail?.errors
+      ?.map((e) => [e.code, e.message].filter((x) => x !== undefined).join(": "))
+      .filter(Boolean)
+      .join("; ")
+      .slice(0, 300);
+    console.error("image generation failed", { status: response.status, reason });
+    throw new ImageError(
+      describeImageFailure(response.status, reason || undefined),
+      response.status,
+    );
   }
   const body = (await response.json().catch(() => null)) as {
     result?: { image?: unknown };
