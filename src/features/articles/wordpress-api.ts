@@ -12,6 +12,8 @@ export type WordPressPayload = {
   slug: string;
   status: "draft" | "pending" | "publish";
   categories?: number[];
+  /** The media item shown as the post's featured image. */
+  featured_media?: number;
 };
 
 /**
@@ -100,7 +102,12 @@ type Fetch = typeof fetch;
 async function call(
   target: WordPressTarget,
   path: string,
-  init: { method: "POST" | "DELETE"; body?: unknown },
+  init: {
+    method: "POST" | "DELETE";
+    body?: unknown;
+    /** A file upload instead of JSON: the bytes, their type and file name. */
+    file?: { data: Blob | Uint8Array<ArrayBuffer>; mimeType: string; filename: string };
+  },
   fetchFn: Fetch,
 ): Promise<Response> {
   const browser = inBrowser();
@@ -113,8 +120,13 @@ async function call(
         // Some firewalls block requests that don't say what they are (browsers send their own).
         ...(!browser && { "User-Agent": USER_AGENT }),
         ...(init.body !== undefined && { "Content-Type": "application/json" }),
+        ...(init.file && {
+          "Content-Type": init.file.mimeType,
+          "Content-Disposition": `attachment; filename="${init.file.filename}"`,
+        }),
       },
       ...(init.body !== undefined && { body: JSON.stringify(init.body) }),
+      ...(init.file && { body: init.file.data }),
       cache: "no-store",
       // WordPress authenticates by the password only: never send the browser's WordPress cookies.
       credentials: "omit",
@@ -237,4 +249,44 @@ export async function trashPost(
   await call(target, postsPath(target, postId), { method: "DELETE" }, fetchFn).catch(
     () => undefined,
   );
+}
+
+/**
+ * Uploads an image to WordPress's media library (POST /wp/v2/media) and sets its alt text (best
+ * effort). Returns the media id, for featured_media and the banner field.
+ */
+export async function uploadMedia(
+  target: WordPressTarget,
+  file: { data: Blob | Uint8Array<ArrayBuffer>; mimeType: string; filename: string; alt: string },
+  fetchFn: Fetch = fetch,
+): Promise<number> {
+  const response = await call(target, "/wp/v2/media", { method: "POST", file }, fetchFn);
+  if (!response.ok) {
+    const error = await failure(response, "media");
+    throw new WordPressError(`Uploading the image failed: ${error.message}`, error.httpStatus);
+  }
+  const data = (await response.json().catch(() => null)) as { id?: unknown } | null;
+  if (typeof data?.id !== "number")
+    throw new WordPressError("WordPress answered the image upload without a media id.", 201);
+  await call(
+    target,
+    `/wp/v2/media/${data.id}`,
+    { method: "POST", body: { alt_text: file.alt } },
+    fetchFn,
+  ).catch(() => undefined);
+  return data.id;
+}
+
+/** The post and fields with the uploaded image as featured image and (custom post types) banner. */
+export function withImage(
+  post: WordPressPayload,
+  fields: WordPressFields,
+  mediaId: number | null,
+  postType: string,
+): { post: WordPressPayload; fields: WordPressFields } {
+  if (mediaId === null) return { post, fields };
+  return {
+    post: { ...post, featured_media: mediaId },
+    fields: postType === "posts" ? fields : { ...fields, blog_banner_image: mediaId },
+  };
 }

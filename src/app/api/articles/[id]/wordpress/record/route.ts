@@ -17,6 +17,7 @@ const body = z
         fieldsError: z.string().max(500).optional(),
       })
       .strict(),
+    mediaId: z.number().int().positive().nullable().optional(),
   })
   .strict();
 

@@ -24,7 +24,9 @@ export type ArticleEventKind =
   | "restored"
   | "reopened"
   /** Sent to WordPress (created or updated the post). */
-  | "sent";
+  | "sent"
+  /** A banner image was generated (or regenerated). */
+  | "image";
 
 export type ArticleEvent = {
   kind: ArticleEventKind;
@@ -53,6 +55,8 @@ export type Article = ArticleFields & {
   history: ArticleEvent[];
   /** The WordPress post it was last sent to; null until sent. */
   wordpress: WordPressPost | null;
+  /** Its banner image (bytes at /api/articles/[id]/image); null until generated. */
+  image: { mimeType: string; createdAt: string; wpMediaId: number | null } | null;
 };
 
 export type WordPressPost = {
@@ -83,6 +87,7 @@ export type ArticleSummary = Pick<
   wordpressStatus: string | null;
   /** Ready, and never sent or changed since it was last sent: "Send all approved" sends it. */
   needsSend: boolean;
+  hasImage: boolean;
 };
 
 /** What the editor shows beside the text: the AI draft it came from and the story's evidence. */
@@ -135,6 +140,18 @@ export type WordPressPrepared = {
   fields: WordPressFields;
   /** WORDPRESS_DRY_RUN: show the request, send nothing. */
   dryRun: boolean;
+  /**
+   * The banner image: uploaded to WordPress media first (unless already uploaded, mediaId), then
+   * used as the featured image and the banner field. null: the article has none.
+   */
+  image: {
+    /** Where this browser fetches the bytes (our own API). */
+    path: string;
+    mimeType: string;
+    filename: string;
+    alt: string;
+    mediaId: number | null;
+  } | null;
   /** The post to update, or null to create one. */
   existingId: number | null;
   /** The shared login from WORDPRESS_USERNAME / WORDPRESS_APP_PASSWORD; absent: the admin's own. */

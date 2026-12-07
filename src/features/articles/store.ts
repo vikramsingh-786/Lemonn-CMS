@@ -15,9 +15,12 @@ type Row = ArticleRow & {
     at: Date;
     user: { name: string } | null;
   }[];
+  image: { mimeType: string; createdAt: Date; wpMediaId: number | null } | null;
 };
 const WITH_EDITOR = {
   updatedBy: { select: { name: true } },
+  // The image's facts only: its bytes are served by /api/articles/[id]/image.
+  image: { select: { mimeType: true, createdAt: true, wpMediaId: true } },
   events: {
     orderBy: { at: "asc" },
     take: 200,
@@ -27,7 +30,7 @@ const WITH_EDITOR = {
 /** A rejection needs at least this much of a reason. */
 const MIN_REASON = 3;
 import { db } from "@/lib/db";
-import { wordpressConfig } from "@/lib/env";
+import { imageConfig, wordpressConfig } from "@/lib/env";
 import {
   BLOCKING_CHECKS,
   type Article,
@@ -38,8 +41,16 @@ import {
   type ArticleSummary,
   type WordPressPrepared,
 } from "./types";
-import { buildFields, buildPost } from "./wordpress";
-import { pushPost, trashPost, WordPressError, type WordPressResult } from "./wordpress-api";
+import { generateImage, ImageError, imagePrompt } from "./images";
+import { buildFields, buildPost, slugOf } from "./wordpress";
+import {
+  pushPost,
+  trashPost,
+  uploadMedia,
+  withImage,
+  WordPressError,
+  type WordPressResult,
+} from "./wordpress-api";
 
 const CATEGORIES = TOPICS.map((t) => t.name);
 const ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -99,6 +110,13 @@ function toArticle(row: Row): Article {
             sentAt: (row.wpSentAt ?? row.updatedAt).toISOString(),
           }
         : null,
+    image: row.image
+      ? {
+          mimeType: row.image.mimeType,
+          createdAt: row.image.createdAt.toISOString(),
+          wpMediaId: row.image.wpMediaId,
+        }
+      : null,
   };
 }
 
@@ -221,6 +239,7 @@ export async function listArticles(runId?: string): Promise<ArticleSummary[]> {
       version: true,
       wpPostId: true,
       wpStatus: true,
+      image: { select: { wpMediaId: true } },
       updatedBy: { select: { name: true } },
       events: {
         where: { kind: { in: ["ready", "sent"] } },
@@ -230,7 +249,7 @@ export async function listArticles(runId?: string): Promise<ArticleSummary[]> {
       },
     },
   });
-  return rows.map(({ updatedBy, events, wpPostId, wpStatus, ...r }) => {
+  return rows.map(({ updatedBy, events, wpPostId, wpStatus, image, ...r }) => {
     const approval = r.status === "ready" ? events.find((e) => e.kind === "ready") : undefined;
     // A send records the article's version at that moment: a later version is unsent text.
     const lastSent = events.find((e) => e.kind === "sent");
@@ -242,8 +261,14 @@ export async function listArticles(runId?: string): Promise<ArticleSummary[]> {
       approvedByName: approval?.user?.name ?? null,
       approvedAt: approval?.at.toISOString() ?? null,
       wordpressStatus: wpPostId !== null ? (wpStatus ?? "") : null,
+      hasImage: image !== null,
       needsSend:
-        r.status === "ready" && (wpPostId === null || !lastSent || lastSent.version < r.version),
+        r.status === "ready" &&
+        (wpPostId === null ||
+          !lastSent ||
+          lastSent.version < r.version ||
+          // A new image since the last send.
+          (image !== null && image.wpMediaId === null)),
     };
   });
 }
@@ -433,9 +458,17 @@ async function prepare(id: string, version: number) {
       status: 404 as const,
       message: "The research run for this article is gone.",
     };
+  const image = article.image && {
+    path: `/api/articles/${id}/image?v=${encodeURIComponent(article.image.createdAt)}`,
+    mimeType: article.image.mimeType,
+    filename: `${slugOf(article.headline) || "lemonn-news"}.${article.image.mimeType.split("/")[1] === "jpeg" ? "jpg" : article.image.mimeType.split("/")[1]}`,
+    alt: article.headline,
+    mediaId: article.image.wpMediaId,
+  };
   return {
     ok: true as const,
     config,
+    image,
     post: buildPost(article, context, config),
     fields: buildFields(article, config),
     existingId: article.wordpress?.postId ?? null,
@@ -454,8 +487,12 @@ async function record(
   result: WordPressResult & { created: boolean },
   postType: string,
   userId: string,
+  /** The media id the image was just uploaded as (none: no image, or uploaded before). */
+  mediaId: number | null = null,
 ): Promise<boolean> {
   return db().$transaction(async (tx) => {
+    if (mediaId !== null)
+      await tx.articleImage.updateMany({ where: { articleId: id }, data: { wpMediaId: mediaId } });
     const { count } = await tx.article.updateMany({
       where: { id, version, wpPostId: existingId },
       data: {
@@ -498,7 +535,7 @@ export async function sendToWordPress(
 ): Promise<SendResult> {
   const ready = await prepare(id, version);
   if (!ready.ok) return ready;
-  const { config, post, fields, existingId } = ready;
+  const { config, existingId } = ready;
   if (config.sendFrom !== "server" || !config.credentials)
     return {
       ok: false,
@@ -511,8 +548,9 @@ export async function sendToWordPress(
       target: config.url,
       postType: config.postType,
       existingId,
-      post,
-      fields,
+      post: ready.post,
+      fields: ready.fields,
+      image: ready.image,
     });
     return {
       ok: false,
@@ -521,13 +559,31 @@ export async function sendToWordPress(
     };
   }
   let result;
+  let uploaded: number | null = null;
   try {
+    // The banner image first (once per image), then the post pointing at it.
+    if (ready.image && ready.image.mediaId === null) {
+      const bytes = await getArticleImage(id);
+      if (bytes)
+        uploaded = await uploadMedia(target, {
+          data: bytes.data,
+          mimeType: bytes.mimeType,
+          filename: ready.image.filename,
+          alt: ready.image.alt,
+        });
+    }
+    const { post, fields } = withImage(
+      ready.post,
+      ready.fields,
+      uploaded ?? ready.image?.mediaId ?? null,
+      config.postType,
+    );
     result = await pushPost(target, post, existingId, fetch, fields);
   } catch (e) {
     if (e instanceof WordPressError) return { ok: false, status: 502, message: e.message };
     throw e;
   }
-  if (!(await record(id, version, existingId, result, config.postType, userId))) {
+  if (!(await record(id, version, existingId, result, config.postType, userId, uploaded))) {
     // Another send or save won: don't leave a second post behind.
     if (result.created) await trashPost(target, result.postId);
     return { ok: false, status: 409, message: RACED };
@@ -556,6 +612,7 @@ export async function prepareWordPressSend(
       post: ready.post,
       fields: ready.fields,
       dryRun: ready.config.dryRun,
+      image: ready.image,
       existingId: ready.existingId,
       ...(ready.config.credentials && { login: ready.config.credentials }),
     },
@@ -572,6 +629,8 @@ export async function recordWordPressSend(
     version: number;
     existingId: number | null;
     result: WordPressResult & { created: boolean };
+    /** The media id this browser uploaded the image as, if it uploaded one. */
+    mediaId?: number | null;
   },
   userId: string,
 ): Promise<SendResult> {
@@ -580,7 +639,93 @@ export async function recordWordPressSend(
   if (!ID.test(id)) return { ok: false, status: 404, message: "Article not found." };
   if (new URL(input.result.link).origin !== new URL(config.url).origin)
     return { ok: false, status: 400, message: "That post link isn't on the WordPress site." };
-  if (!(await record(id, input.version, input.existingId, input.result, config.postType, userId)))
+  if (
+    !(await record(
+      id,
+      input.version,
+      input.existingId,
+      input.result,
+      config.postType,
+      userId,
+      input.mediaId ?? null,
+    ))
+  )
     return { ok: false, status: 409, message: RACED };
   return { ok: true, article: (await getArticle(id))! };
+}
+
+export type ImageResult =
+  { ok: true; article: Article } | { ok: false; status: 404 | 422 | 502 | 503; message: string };
+
+/**
+ * Generates (or regenerates) a ready article's banner image from its headline and summary, with
+ * Cloudflare Workers AI, replacing any earlier one (which must then be uploaded to WordPress again).
+ * Recorded in the article's history.
+ */
+export async function generateArticleImage(id: string, userId: string): Promise<ImageResult> {
+  const config = imageConfig();
+  if (!config)
+    return {
+      ok: false,
+      status: 503,
+      message:
+        "Image generation isn't set up: add CLOUDFLARE_ACCOUNT_ID and CLOUDFLARE_AI_TOKEN in Vercel.",
+    };
+  const article = await getArticle(id);
+  if (!article) return { ok: false, status: 404, message: "Article not found." };
+  if (article.status !== "ready")
+    return { ok: false, status: 422, message: "Mark the article ready before making its image." };
+  const prompt = imagePrompt(article);
+  let image;
+  try {
+    image = await generateImage(prompt, config);
+  } catch (e) {
+    if (e instanceof ImageError) return { ok: false, status: 502, message: e.message };
+    throw e;
+  }
+  const regenerated = article.image !== null;
+  await db().$transaction([
+    db().articleImage.upsert({
+      where: { articleId: id },
+      create: {
+        articleId: id,
+        data: image.data,
+        mimeType: image.mimeType,
+        prompt,
+        model: config.model,
+        createdById: userId,
+      },
+      update: {
+        data: image.data,
+        mimeType: image.mimeType,
+        prompt,
+        model: config.model,
+        createdById: userId,
+        createdAt: new Date(),
+        wpMediaId: null,
+      },
+    }),
+    db().articleEvent.create({
+      data: {
+        articleId: id,
+        kind: "image",
+        note: regenerated ? "Regenerated the banner image." : "Generated the banner image.",
+        version: article.version,
+        userId,
+      },
+    }),
+  ]);
+  return { ok: true, article: (await getArticle(id))! };
+}
+
+/** The image's bytes and type, for serving and for sending to WordPress. */
+export async function getArticleImage(
+  id: string,
+): Promise<{ data: Uint8Array<ArrayBuffer>; mimeType: string; wpMediaId: number | null } | null> {
+  if (!ID.test(id)) return null;
+  const row = await db().articleImage.findUnique({
+    where: { articleId: id },
+    select: { data: true, mimeType: true, wpMediaId: true },
+  });
+  return row ? { data: row.data, mimeType: row.mimeType, wpMediaId: row.wpMediaId } : null;
 }
