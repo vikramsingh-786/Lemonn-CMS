@@ -63,7 +63,8 @@ describe("generateImage", () => {
     expect((calls[0]!.init.headers as Record<string, string>).Authorization).toBe(
       "Bearer cf-token",
     );
-    expect(JSON.parse(calls[0]!.init.body as string)).toMatchObject({
+    // Exactly these: the model refuses any other property (e.g. seed).
+    expect(JSON.parse(calls[0]!.init.body as string)).toEqual({
       prompt: "a prompt",
       steps: 4,
     });
