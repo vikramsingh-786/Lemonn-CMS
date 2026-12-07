@@ -18,15 +18,21 @@ export function imagePrompt(article: Pick<Article, "headline" | "summary">): str
  */
 const SCENE_INSTRUCTION = [
   "You write prompts for an image generator that cannot write words or numbers.",
-  "Read the Indian business news story and describe ONE realistic photograph that shows what the",
-  "story means for real people or businesses, so a reader gets the point at a glance.",
-  "Show it through people, places, objects, actions and mood: for example a shopper picking fewer",
-  "items in a kirana store for slowing FMCG sales, or a couple at a bank counter for higher deposit",
-  "rates, or a busy factory floor for a company expanding.",
+  "Read the Indian business news story. First work out, silently: (1) the company or sector and",
+  "what it makes, sells or does; (2) what happened (the event); (3) who it affects.",
+  "Then describe ONE realistic photograph that combines them, so a reader recognises THIS story,",
+  "not just the industry: the company's own world (its products, plants, stores, branches,",
+  "workers, customers) shown in the middle of the event.",
+  "Examples: a paint maker's share buyback: rows of paint tins in a factory warehouse while",
+  "executives shake hands over a deal; slowing FMCG sales: a kirana owner beside full shelves of",
+  "soap and biscuit packs with few customers; a bank raising deposit rates: an elderly couple",
+  "smiling at a public-sector bank counter as a clerk hands over a deposit receipt.",
+  "Use concrete details from the story (the product, the place, the people). Make the mood match",
+  "the news: upbeat for good news, subdued for bad.",
   "Never include charts, graphs, arrows, screens, tickers, signboards, documents, logos, newspapers,",
   "banners or any visible words, letters or numbers.",
   "Set it in India. Say the lighting and the camera framing (wide shot).",
-  "Under 70 words. Reply with the description only, as one paragraph.",
+  "Under 80 words. Reply with the description only, as one paragraph.",
 ].join(" ");
 
 /** Added to every picture description, for one consistent editorial look. */
@@ -41,8 +47,8 @@ export async function scenePrompt(
   article: Pick<Article, "headline" | "summary" | "body">,
   config: ImageConfig,
   fetchFn: typeof fetch = fetch,
-): Promise<string> {
-  const story = `${imagePrompt(article)}\n\n${article.body.trim().slice(0, 1500)}`;
+): Promise<{ prompt: string; fromStory: boolean }> {
+  const story = `${imagePrompt(article)}\n\n${article.body.trim().slice(0, 2500)}`;
   try {
     const response = await fetchFn(
       `https://api.cloudflare.com/client/v4/accounts/${config.accountId}/ai/run/${config.textModel}`,
@@ -54,9 +60,9 @@ export async function scenePrompt(
             { role: "system", content: SCENE_INSTRUCTION },
             { role: "user", content: story },
           ],
-          max_tokens: 200,
+          max_tokens: 220,
           // Some variety, so Regenerate tries a different picture.
-          temperature: 0.9,
+          temperature: 0.8,
         }),
         cache: "no-store",
         signal: AbortSignal.timeout(20_000),
@@ -67,12 +73,18 @@ export async function scenePrompt(
     } | null;
     const scene = body?.result?.response;
     if (response.ok && typeof scene === "string" && scene.trim().length > 0)
-      return `${scene.trim().replace(/^["']|["']$/g, "")} ${STYLE}`.slice(0, MAX_PROMPT);
+      return { prompt: withStyle(scene.replace(/^["']|["']$/g, "")), fromStory: true };
     console.error("scene prompt failed", { status: response.status });
   } catch {
     console.error("scene prompt failed: unreachable or timed out");
   }
-  return imagePrompt(article);
+  return { prompt: imagePrompt(article), fromStory: false };
+}
+
+/** The description plus the house style (once). */
+export function withStyle(description: string): string {
+  const text = description.trim();
+  return (text.includes(STYLE) ? text : `${text} ${STYLE}`).slice(0, MAX_PROMPT);
 }
 
 /** A failed generation, with a message safe to show editors (no response bodies, no token). */
@@ -133,9 +145,9 @@ export async function generateImage(
       {
         method: "POST",
         headers: { Authorization: `Bearer ${config.token}`, "Content-Type": "application/json" },
-        // No seed: this model refuses one (5006), and picks a new one itself each time, so
+        // 8: the model's most detailed setting. No seed: this model refuses one (5006), and picks a new one itself each time, so
         // "Regenerate" still gives a different picture.
-        body: JSON.stringify({ prompt, steps: 4 }),
+        body: JSON.stringify({ prompt, steps: 8 }),
         cache: "no-store",
         signal: AbortSignal.timeout(TIMEOUT_MS),
       },

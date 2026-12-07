@@ -5,6 +5,7 @@ import {
   imagePrompt,
   scenePrompt,
   sniffImageType,
+  withStyle,
 } from "@/features/articles/images";
 import { pushPost, uploadMedia, withImage } from "@/features/articles/wordpress-api";
 
@@ -58,7 +59,8 @@ describe("scenePrompt", () => {
       status: 200,
       body: { result: { response: '"A bank counter in Pune, a customer opening a deposit."' } },
     });
-    const prompt = await scenePrompt(story, config, fn);
+    const { prompt, fromStory } = await scenePrompt(story, config, fn);
+    expect(fromStory).toBe(true);
     expect(prompt).toMatch(/^A bank counter in Pune, a customer opening a deposit\. Editorial/);
     expect(calls[0]!.url).toContain("/ai/run/@cf/meta/llama-3.3-70b-instruct-fp8-fast");
     const sent = JSON.parse(calls[0]!.init.body as string);
@@ -70,7 +72,18 @@ describe("scenePrompt", () => {
 
   it("falls back to the headline and summary when the text model fails", async () => {
     const { fn } = fakeFetch({ status: 500, body: {} });
-    expect(await scenePrompt(story, config, fn)).toBe(imagePrompt(story));
+    expect(await scenePrompt(story, config, fn)).toEqual({
+      prompt: imagePrompt(story),
+      fromStory: false,
+    });
+  });
+});
+
+describe("withStyle", () => {
+  it("adds the house style once, so an edited description keeps it without doubling", () => {
+    const once = withStyle("A kirana store in Pune.");
+    expect(once).toMatch(/^A kirana store in Pune\. Editorial news photograph/);
+    expect(withStyle(once)).toBe(once);
   });
 });
 
@@ -101,7 +114,7 @@ describe("generateImage", () => {
     // Exactly these: the model refuses any other property (e.g. seed).
     expect(JSON.parse(calls[0]!.init.body as string)).toEqual({
       prompt: "a prompt",
-      steps: 4,
+      steps: 8,
     });
   });
 
