@@ -69,8 +69,9 @@ export async function generateImage(
       {
         method: "POST",
         headers: { Authorization: `Bearer ${config.token}`, "Content-Type": "application/json" },
-        // A new seed each time, so "Regenerate" gives a different picture.
-        body: JSON.stringify({ prompt, steps: 4, seed: Math.floor(Math.random() * 1_000_000) }),
+        // No seed: this model refuses one (5006), and picks a new one itself each time, so
+        // "Regenerate" still gives a different picture.
+        body: JSON.stringify({ prompt, steps: 4 }),
         cache: "no-store",
         signal: AbortSignal.timeout(TIMEOUT_MS),
       },
