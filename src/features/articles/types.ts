@@ -1,5 +1,5 @@
 import type { CandidateReport, DraftCheck, ResearchDraft } from "@/features/research/types";
-import type { WordPressPayload } from "./wordpress-api";
+import type { WordPressFields, WordPressPayload } from "./wordpress-api";
 
 /** draft → ready (approved, checks pass) or rejected. A ready article can be sent to WordPress. */
 export type ArticleStatus = "draft" | "ready" | "rejected";
@@ -123,7 +123,13 @@ export const STATUS_LABEL: Record<ArticleStatus, string> = {
 /** What the browser needs to send an article itself (WORDPRESS_SEND_FROM=browser). */
 export type WordPressPrepared = {
   url: string;
+  /** The post type's REST base (WORDPRESS_POST_TYPE), e.g. lemonn_news. */
+  postType: string;
   post: WordPressPayload;
+  /** ACF fields written after the post (e.g. seo), through the ACF to REST-API plugin. */
+  fields: WordPressFields;
+  /** WORDPRESS_DRY_RUN: show the request, send nothing. */
+  dryRun: boolean;
   /** The post to update, or null to create one. */
   existingId: number | null;
   /** The shared login from WORDPRESS_USERNAME / WORDPRESS_APP_PASSWORD; absent: the admin's own. */

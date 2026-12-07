@@ -14,12 +14,28 @@ export type WordPressPayload = {
   categories?: number[];
 };
 
+/**
+ * ACF field values for the post, by field name (e.g. { seo: { title, description, keywords } }),
+ * written through the "ACF to REST-API" plugin after the post is saved.
+ */
+export type WordPressFields = Record<string, unknown>;
+
 /** What we keep from WordPress's answer. */
-export type WordPressResult = { postId: number; link: string; status: string };
+export type WordPressResult = {
+  postId: number;
+  link: string;
+  status: string;
+  /** null: no fields to write; false: the post was saved but its fields weren't. */
+  fieldsSaved?: boolean | null;
+  /** Why the fields weren't saved (when fieldsSaved is false). */
+  fieldsError?: string;
+};
 
 export type WordPressTarget = {
   /** WORDPRESS_URL: the address before /wp-json, without a trailing slash. */
   url: string;
+  /** WORDPRESS_POST_TYPE: the post type's REST base, e.g. "lemonn_news" or "posts". */
+  postType: string;
   username: string;
   appPassword: string;
 };
@@ -47,7 +63,12 @@ function base64(text: string): string {
 }
 
 /** A plain-words message for a WordPress error status (and its error code, when it sent one). */
-export function describeFailure(status: number, code?: string, fromBrowser = false): string {
+export function describeFailure(
+  status: number,
+  code?: string,
+  fromBrowser = false,
+  postType = "posts",
+): string {
   if (status === 401)
     return fromBrowser
       ? "WordPress refused your username or application password (401). Forget the saved password and enter it again."
@@ -62,7 +83,9 @@ export function describeFailure(status: number, code?: string, fromBrowser = fal
       : "A firewall in front of WordPress blocked the request (403, not WordPress itself). It must allow the REST API from the internet; the Vercel logs show which firewall answered.";
   }
   if (status === 404)
-    return "WordPress's REST API was not found (404). Check WORDPRESS_URL (the address before /wp-json).";
+    return code === "rest_no_route"
+      ? `WordPress has no "${postType}" post type in its REST API (404). Check WORDPRESS_POST_TYPE, and in CPT UI that the post type has "Show in REST API" on.`
+      : "WordPress's REST API was not found (404). Check WORDPRESS_URL (the address before /wp-json).";
   if (status === 400)
     return code === "rest_invalid_param"
       ? "WordPress rejected a field (400). Check WORDPRESS_CATEGORY_IDS: every id must exist."
@@ -82,7 +105,7 @@ async function call(
 ): Promise<Response> {
   const browser = inBrowser();
   try {
-    return await fetchFn(`${target.url}/wp-json/wp/v2${path}`, {
+    return await fetchFn(`${target.url}/wp-json${path}`, {
       method: init.method,
       headers: {
         Authorization: `Basic ${base64(`${target.username}:${target.appPassword}`)}`,
@@ -116,7 +139,7 @@ async function call(
  * ray headers and the start of its page) is logged for debugging; never shown to editors, and the
  * request's credentials are never logged.
  */
-async function failure(response: Response): Promise<WordPressError> {
+async function failure(response: Response, postType: string): Promise<WordPressError> {
   const text = await response.text().catch(() => "");
   let code: string | undefined;
   try {
@@ -133,27 +156,37 @@ async function failure(response: Response): Promise<WordPressError> {
     contentType: header("content-type"),
     body: text.replace(/\s+/g, " ").slice(0, 300),
   });
-  return new WordPressError(describeFailure(response.status, code, inBrowser()), response.status);
+  return new WordPressError(
+    describeFailure(response.status, code, inBrowser(), postType),
+    response.status,
+  );
 }
+
+/** The post type's REST path: /wp/v2/<post type>[/<id>]. */
+const postsPath = (target: WordPressTarget, id?: number) =>
+  `/wp/v2/${target.postType}${id === undefined ? "" : `/${id}`}`;
 
 /**
  * Creates the post, or updates `existingId`. A post deleted in WordPress since (404 on update) is
- * created again, so "send" always ends with a post.
+ * created again, so "send" always ends with a post. Then writes `fields` (ACF) through the "ACF to
+ * REST-API" plugin; a failure there doesn't undo the post, it is reported in fieldsSaved and
+ * fieldsError.
  */
 export async function pushPost(
   target: WordPressTarget,
   post: WordPressPayload,
   existingId: number | null,
   fetchFn: Fetch = fetch,
+  fields: WordPressFields = {},
 ): Promise<WordPressResult & { created: boolean }> {
   let response =
     existingId !== null
-      ? await call(target, `/posts/${existingId}`, { method: "POST", body: post }, fetchFn)
+      ? await call(target, postsPath(target, existingId), { method: "POST", body: post }, fetchFn)
       : null;
   if (response?.status === 404) response = null; // gone in WordPress: make a new one
   const created = response === null;
-  response ??= await call(target, "/posts", { method: "POST", body: post }, fetchFn);
-  if (!response.ok) throw await failure(response);
+  response ??= await call(target, postsPath(target), { method: "POST", body: post }, fetchFn);
+  if (!response.ok) throw await failure(response, target.postType);
   const data = (await response.json().catch(() => null)) as {
     id?: unknown;
     link?: unknown;
@@ -161,12 +194,38 @@ export async function pushPost(
   } | null;
   if (typeof data?.id !== "number")
     throw new WordPressError("WordPress answered without a post id.", response.status);
-  return {
+  const result = {
     postId: data.id,
     link: typeof data.link === "string" ? data.link : `${target.url}/?p=${data.id}`,
     status: typeof data.status === "string" ? data.status : post.status,
     created,
+    fieldsSaved: null as boolean | null,
   };
+  if (Object.keys(fields).length === 0) return result;
+  try {
+    const saved = await call(
+      target,
+      `/acf/v3/${target.postType}/${data.id}`,
+      { method: "POST", body: { fields } },
+      fetchFn,
+    );
+    if (saved.ok) return { ...result, fieldsSaved: true };
+    const error = await failure(saved, target.postType);
+    return {
+      ...result,
+      fieldsSaved: false,
+      fieldsError:
+        saved.status === 404
+          ? 'The "ACF to REST-API" plugin didn\'t answer (404): is it active?'
+          : error.message,
+    };
+  } catch (e) {
+    return {
+      ...result,
+      fieldsSaved: false,
+      fieldsError: e instanceof WordPressError ? e.message : "Saving the fields failed.",
+    };
+  }
 }
 
 /** Moves a post to WordPress's trash (used when two sends raced and both created a post). */
@@ -175,5 +234,7 @@ export async function trashPost(
   postId: number,
   fetchFn: Fetch = fetch,
 ): Promise<void> {
-  await call(target, `/posts/${postId}`, { method: "DELETE" }, fetchFn).catch(() => undefined);
+  await call(target, postsPath(target, postId), { method: "DELETE" }, fetchFn).catch(
+    () => undefined,
+  );
 }

@@ -1,16 +1,18 @@
 import { describe, expect, it, vi } from "vitest";
-import { bodyHtml, buildPost, slugOf } from "@/features/articles/wordpress";
+import { bodyHtml, buildFields, buildPost, slugOf } from "@/features/articles/wordpress";
 import { describeFailure, pushPost, WordPressError } from "@/features/articles/wordpress-api";
 
 vi.mock("server-only", () => ({}));
 
 const config = {
+  postType: "posts",
   categoryIds: [465],
   status: "draft" as const,
   disclaimer: "Not investment advice.",
 };
 const target = {
   url: "https://example.com/wordpress",
+  postType: "posts",
   username: "editor",
   appPassword: "abcd efgh ijkl mnop",
 };
@@ -102,6 +104,7 @@ describe("pushPost", () => {
       link: "https://example.com/wordpress/?p=9001",
       status: "draft",
       created: true,
+      fieldsSaved: null,
     });
     expect(calls[0]!.url).toBe("https://example.com/wordpress/wp-json/wp/v2/posts");
     const headers = calls[0]!.init.headers as Record<string, string>;
@@ -223,5 +226,80 @@ describe("sending from the admin's browser", () => {
   it("asks for the login again on a 401", () => {
     expect(describeFailure(401, "incorrect_password", true)).toMatch(/enter it again/);
     expect(describeFailure(403, undefined, true)).toMatch(/company VPN/);
+  });
+});
+
+describe("the lemonn_news post type", () => {
+  const news = { ...config, postType: "lemonn_news" };
+  const newsTarget = { ...target, postType: "lemonn_news" };
+  const seoArticle = {
+    ...article,
+    seoTitle: "IREDA QIP of ₹2,994 crore approved",
+    seoDescription: "IREDA's board approved a QIP.",
+    tags: ["IREDA", "QIP"],
+  };
+
+  it("sends no categories (the post type has none) and fills the SEO fields", () => {
+    expect(buildPost(article, { story }, news)).not.toHaveProperty("categories");
+    expect(buildFields(seoArticle, news)).toEqual({
+      seo: {
+        title: "IREDA QIP of ₹2,994 crore approved",
+        description: "IREDA's board approved a QIP.",
+        keywords: "IREDA, QIP",
+      },
+    });
+    expect(buildFields(seoArticle, config)).toEqual({});
+  });
+
+  it("creates the post under /wp/v2/lemonn_news, then writes the fields through ACF to REST-API", async () => {
+    const { fn, calls } = fakeFetch(
+      {
+        status: 201,
+        body: {
+          id: 77,
+          link: "https://example.com/wordpress/index.php/lemonn_news/x/",
+          status: "draft",
+        },
+      },
+      { status: 200, body: { acf: {} } },
+    );
+    const fields = buildFields(seoArticle, news);
+    const result = await pushPost(
+      newsTarget,
+      buildPost(article, { story }, news),
+      null,
+      fn,
+      fields,
+    );
+    expect(result).toMatchObject({ postId: 77, created: true, fieldsSaved: true });
+    expect(calls.map((c) => c.url.split("/wordpress")[1])).toEqual([
+      "/wp-json/wp/v2/lemonn_news",
+      "/wp-json/acf/v3/lemonn_news/77",
+    ]);
+    expect(JSON.parse(calls[1]!.init.body as string)).toEqual({ fields });
+  });
+
+  it("keeps the post when the fields can't be saved, and says why", async () => {
+    const { fn } = fakeFetch(
+      { status: 201, body: { id: 78, link: "l", status: "draft" } },
+      { status: 404, body: { code: "rest_no_route" } },
+    );
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const result = await pushPost(
+      newsTarget,
+      buildPost(article, { story }, news),
+      null,
+      fn,
+      buildFields(seoArticle, news),
+    );
+    expect(result).toMatchObject({ postId: 78, fieldsSaved: false });
+    expect(result.fieldsError).toMatch(/ACF to REST-API/);
+    vi.restoreAllMocks();
+  });
+
+  it("names the post type when WordPress doesn't know it", () => {
+    expect(describeFailure(404, "rest_no_route", true, "lemonn_news")).toMatch(
+      /no "lemonn_news" post type/,
+    );
   });
 });
