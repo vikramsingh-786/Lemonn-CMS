@@ -218,17 +218,22 @@ export async function listArticles(runId?: string): Promise<ArticleSummary[]> {
       headline: true,
       category: true,
       updatedAt: true,
+      version: true,
+      wpPostId: true,
+      wpStatus: true,
       updatedBy: { select: { name: true } },
       events: {
-        where: { kind: "ready" },
+        where: { kind: { in: ["ready", "sent"] } },
         orderBy: { at: "desc" },
-        take: 1,
-        select: { at: true, user: { select: { name: true } } },
+        take: 20,
+        select: { kind: true, version: true, at: true, user: { select: { name: true } } },
       },
     },
   });
-  return rows.map(({ updatedBy, events, ...r }) => {
-    const approval = r.status === "ready" ? events[0] : undefined;
+  return rows.map(({ updatedBy, events, wpPostId, wpStatus, ...r }) => {
+    const approval = r.status === "ready" ? events.find((e) => e.kind === "ready") : undefined;
+    // A send records the article's version at that moment: a later version is unsent text.
+    const lastSent = events.find((e) => e.kind === "sent");
     return {
       ...r,
       status: r.status as ArticleStatus,
@@ -236,6 +241,9 @@ export async function listArticles(runId?: string): Promise<ArticleSummary[]> {
       updatedByName: updatedBy?.name ?? null,
       approvedByName: approval?.user?.name ?? null,
       approvedAt: approval?.at.toISOString() ?? null,
+      wordpressStatus: wpPostId !== null ? (wpStatus ?? "") : null,
+      needsSend:
+        r.status === "ready" && (wpPostId === null || !lastSent || lastSent.version < r.version),
     };
   });
 }

@@ -74,10 +74,15 @@ export type ArticleSummary = Pick<
   | "category"
   | "updatedAt"
   | "updatedByName"
+  | "version"
 > & {
   /** Who marked it ready, and when (ready articles with a recorded approval only). */
   approvedByName: string | null;
   approvedAt: string | null;
+  /** WordPress's status for its post after the last send (draft, publish …); null if never sent. */
+  wordpressStatus: string | null;
+  /** Ready, and never sent or changed since it was last sent: "Send all approved" sends it. */
+  needsSend: boolean;
 };
 
 /** What the editor shows beside the text: the AI draft it came from and the story's evidence. */
