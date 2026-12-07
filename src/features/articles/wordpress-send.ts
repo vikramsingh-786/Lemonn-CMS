@@ -1,7 +1,7 @@
 "use client";
 
 import type { Article, WordPressPrepared } from "./types";
-import { pushPost, trashPost, WordPressError } from "./wordpress-api";
+import { pushPost, trashPost, uploadMedia, withImage, WordPressError } from "./wordpress-api";
 import { forgetWordPressLogin, readWordPressLogin, type WordPressLogin } from "./wordpress-login";
 
 /** How one send ended, for the editor and for "Send all approved". */
@@ -69,15 +69,19 @@ export async function sendArticle(
     } else {
       const prepared = await route<WordPressPrepared>(articleId, "/prepare", { version });
       if ("error" in prepared) return failed(prepared.error, prepared.status);
-      const { url, postType, post, fields, dryRun, existingId, login: shared } = prepared.data;
+      const { url, postType, dryRun, existingId, image, login: shared } = prepared.data;
       if (dryRun) {
         // WORDPRESS_DRY_RUN: show exactly what would be sent (never the password).
         console.info("WordPress dry run (nothing sent)", {
           request: `POST ${url}/wp-json/wp/v2/${postType}${existingId ? `/${existingId}` : ""}`,
-          body: post,
-          ...(Object.keys(fields).length > 0 && {
+          ...(image &&
+            image.mediaId === null && {
+              first: `POST ${url}/wp-json/wp/v2/media (${image.filename}, ${image.mimeType})`,
+            }),
+          body: prepared.data.post,
+          ...(Object.keys(prepared.data.fields).length > 0 && {
             then: `POST ${url}/wp-json/acf/v3/${postType}/<post id>`,
-            fields,
+            fields: prepared.data.fields,
           }),
         });
         return { kind: "dry_run" };
@@ -87,7 +91,25 @@ export async function sendArticle(
       if (!creds) return { kind: "needs_login" };
       const target = { url, postType, ...creds };
       let result;
+      let uploaded: number | null = null;
       try {
+        // The banner image first (once per image), then the post pointing at it.
+        if (image && image.mediaId === null) {
+          const bytes = await fetch(image.path).then((r) => (r.ok ? r.blob() : null));
+          if (!bytes) return failed("Couldn't load this article's image from the CMS.", null);
+          uploaded = await uploadMedia(target, {
+            data: bytes,
+            mimeType: image.mimeType,
+            filename: image.filename,
+            alt: image.alt,
+          });
+        }
+        const { post, fields } = withImage(
+          prepared.data.post,
+          prepared.data.fields,
+          uploaded ?? image?.mediaId ?? null,
+          postType,
+        );
         result = await pushPost(target, post, existingId, fetch, fields);
       } catch (e) {
         const status = e instanceof WordPressError ? e.httpStatus : null;
@@ -103,7 +125,12 @@ export async function sendArticle(
           status === null || status === 401 || status === 403,
         );
       }
-      outcome = await route<Article>(articleId, "/record", { version, existingId, result });
+      outcome = await route<Article>(articleId, "/record", {
+        version,
+        existingId,
+        result,
+        ...(uploaded !== null && { mediaId: uploaded }),
+      });
       // Not recorded (another tab sent or saved first): don't leave a second post behind.
       if ("error" in outcome && result.created) await trashPost(target, result.postId);
     }

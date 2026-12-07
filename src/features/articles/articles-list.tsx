@@ -3,7 +3,7 @@
 import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ArrowRight, FileText, Send, TriangleAlert } from "lucide-react";
+import { ArrowRight, FileText, ImageIcon, Send, TriangleAlert } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
@@ -30,8 +30,14 @@ export function ArticlesList({
   articles,
   canPublish = false,
   wordpress = "not_configured",
+  canEdit = false,
+  images = false,
 }: {
   articles: ArticleSummary[];
+  /** Editors and admins: may generate banner images. */
+  canEdit?: boolean;
+  /** Banner images can be generated (Cloudflare Workers AI is set up). */
+  images?: boolean;
   /** Admins: may send approved articles to WordPress. */
   canPublish?: boolean;
   /** Who sends to WordPress (WORDPRESS_SEND_FROM), or not_configured. */
@@ -44,6 +50,52 @@ export function ArticlesList({
   const router = useRouter();
   // Approved and never sent, or changed since it was sent.
   const toSend = articles.filter((a) => a.needsSend);
+  // Approved and without a banner image yet.
+  const toImage = articles.filter((a) => a.status === "ready" && !a.hasImage);
+  const [imaging, setImaging] = useState<{ done: number; total: number } | null>(null);
+
+  /** Generates a banner image for each approved article without one, one at a time. */
+  async function generateAll() {
+    setReport(null);
+    let made = 0;
+    let stopped: string | null = null;
+    const failures: Report["failures"] = [];
+    for (const [i, a] of toImage.entries()) {
+      setImaging({ done: i, total: toImage.length });
+      const response = await fetch(`/api/articles/${a.id}/image`, { method: "POST" }).catch(
+        () => null,
+      );
+      if (response?.ok) {
+        made++;
+        continue;
+      }
+      const data = (await response?.json().catch(() => null)) as {
+        error?: { message?: string };
+      } | null;
+      failures.push({
+        id: a.id,
+        headline: a.headline,
+        message: data?.error?.message ?? "Could not reach the server.",
+      });
+      // Not set up, or the day's free allowance is used up: the rest would fail the same way.
+      if (!response || response.status === 503 || /allowance/i.test(data?.error?.message ?? "")) {
+        stopped = `Stopped after this error; ${toImage.length - i - 1} not tried.`;
+        break;
+      }
+    }
+    setImaging(null);
+    setReport({
+      kind: failures.length > 0 ? "error" : "info",
+      text: [
+        `Generated ${made} of ${toImage.length} banner images. Open each article to check it; Regenerate there if one doesn't fit.`,
+        stopped,
+      ]
+        .filter(Boolean)
+        .join(" "),
+      failures,
+    });
+    router.refresh();
+  }
 
   /** Sends every approved article that needs it, one at a time, then refreshes the list. */
   async function sendAll() {
@@ -120,25 +172,48 @@ export function ArticlesList({
               </button>
             ))}
           </div>
-          {canPublish && (
-            <Button
-              size="sm"
-              onClick={() => setConfirming(true)}
-              disabled={wordpress === "not_configured" || toSend.length === 0 || progress !== null}
-              title={
-                wordpress === "not_configured"
-                  ? "WordPress isn't connected yet (WORDPRESS_* settings)"
-                  : toSend.length === 0
-                    ? "Every approved article is already in WordPress"
-                    : undefined
-              }
-            >
-              <Send aria-hidden />
-              {progress
-                ? `Sending ${progress.done + 1} of ${progress.total}…`
-                : `Send all approved (${toSend.length})`}
-            </Button>
-          )}
+          <div className="flex flex-wrap gap-2">
+            {canEdit && images && (
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => void generateAll()}
+                disabled={toImage.length === 0 || imaging !== null || progress !== null}
+                title={
+                  toImage.length === 0 ? "Every approved article has a banner image" : undefined
+                }
+              >
+                <ImageIcon aria-hidden />
+                {imaging
+                  ? `Generating ${imaging.done + 1} of ${imaging.total}…`
+                  : `Generate images (${toImage.length})`}
+              </Button>
+            )}
+            {canPublish && (
+              <Button
+                size="sm"
+                onClick={() => setConfirming(true)}
+                disabled={
+                  wordpress === "not_configured" ||
+                  toSend.length === 0 ||
+                  progress !== null ||
+                  imaging !== null
+                }
+                title={
+                  wordpress === "not_configured"
+                    ? "WordPress isn't connected yet (WORDPRESS_* settings)"
+                    : toSend.length === 0
+                      ? "Every approved article is already in WordPress"
+                      : undefined
+                }
+              >
+                <Send aria-hidden />
+                {progress
+                  ? `Sending ${progress.done + 1} of ${progress.total}…`
+                  : `Send all approved (${toSend.length})`}
+              </Button>
+            )}
+          </div>
         </div>
         {report && (
           <div
@@ -208,6 +283,9 @@ export function ArticlesList({
                     )}
                     {a.needsSend && a.wordpressStatus !== null && (
                       <Badge variant="warning">Changed since sent</Badge>
+                    )}
+                    {images && a.status === "ready" && !a.hasImage && (
+                      <Badge variant="outline">No image</Badge>
                     )}
                     <span className="text-muted-foreground">
                       {a.approvedAt

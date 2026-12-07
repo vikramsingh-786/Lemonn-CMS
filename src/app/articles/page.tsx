@@ -4,7 +4,7 @@ import { AppShell } from "@/components/layout/app-shell";
 import { ArticlesList } from "@/features/articles/articles-list";
 import { listArticles } from "@/features/articles/store";
 import { requireUser } from "@/lib/auth";
-import { wordpressConfig } from "@/lib/env";
+import { imageConfig, wordpressConfig } from "@/lib/env";
 import { can } from "@/lib/roles";
 
 export const metadata: Metadata = { title: "Articles · Lemonn Newsroom" };
@@ -16,6 +16,8 @@ async function Articles() {
       articles={await listArticles()}
       canPublish={can(user.role, "articles:publish")}
       wordpress={wordpressConfig()?.sendFrom ?? "not_configured"}
+      canEdit={can(user.role, "articles:edit")}
+      images={imageConfig() !== null}
     />
   );
 }

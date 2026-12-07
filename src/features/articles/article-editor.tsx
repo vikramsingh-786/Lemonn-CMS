@@ -14,6 +14,7 @@ import {
   CircleX,
   Heading2,
   Heading3,
+  ImageIcon,
   Italic,
   List,
   ListOrdered,
@@ -111,6 +112,7 @@ export function ArticleEditor({
   canEdit = true,
   canPublish = false,
   wordpress = "not_configured",
+  images = false,
 }: {
   initial: Article;
   context: ArticleContext;
@@ -120,6 +122,8 @@ export function ArticleEditor({
   canPublish?: boolean;
   /** Who sends to WordPress (WORDPRESS_SEND_FROM), or not_configured. */
   wordpress?: "browser" | "server" | "not_configured";
+  /** Banner images can be generated (Cloudflare Workers AI is set up). */
+  images?: boolean;
 }) {
   const [saved, setSaved] = useState(initial);
   const [fields, setFields] = useState<ArticleFields>(() => fieldsOf(initial));
@@ -769,6 +773,14 @@ export function ArticleEditor({
               )}
             </Panel>
 
+            {(saved.image || (images && saved.status === "ready")) && (
+              <BannerImage
+                article={saved}
+                canGenerate={images && canEdit && saved.status === "ready"}
+                onGenerated={setSaved}
+              />
+            )}
+
             <Panel title="Search & SEO">
               <div className="flex flex-col gap-3">
                 <Field
@@ -859,6 +871,7 @@ const EVENT_LABEL: Record<ArticleEvent["kind"], string> = {
   restored: "Restored to editing",
   reopened: "Back to editing",
   sent: "Sent to WordPress",
+  image: "Banner image",
 };
 
 /** Who did what and when, newest first: the approval record. */
@@ -1097,6 +1110,75 @@ function FactSheet({ context }: { context: ArticleContext }) {
         <span className="shrink-0 font-medium">Original · {story.publisher}</span>
         <SourceLink href={story.url}>{story.headline}</SourceLink>
       </p>
+    </Panel>
+  );
+}
+
+/**
+ * The banner image (featured image in WordPress): made by Cloudflare Workers AI from the headline
+ * and summary. Look it over and generate again until it fits.
+ */
+function BannerImage({
+  article,
+  canGenerate,
+  onGenerated,
+}: {
+  article: Article;
+  canGenerate: boolean;
+  onGenerated: (article: Article) => void;
+}) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const generate = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      const response = await fetch(`/api/articles/${article.id}/image`, { method: "POST" });
+      const data = (await response.json().catch(() => null)) as
+        (Article & { error?: undefined }) | { error: { message: string } } | null;
+      if (!response.ok || !data || data.error)
+        setError(data?.error?.message ?? `Generating failed (${response.status}).`);
+      else onGenerated(data);
+    } catch {
+      setError("Could not reach the server.");
+    } finally {
+      setBusy(false);
+    }
+  };
+  const image = article.image;
+  return (
+    <Panel
+      title="Banner image"
+      note={
+        image
+          ? `Generated ${formatIst(image.createdAt)}${image.wpMediaId === null ? " · not in WordPress yet" : " · in WordPress"}`
+          : "Made from the headline and summary. Sent as the featured image."
+      }
+    >
+      <div className="flex flex-col gap-3">
+        {image ? (
+          // eslint-disable-next-line @next/next/no-img-element -- our own API, private bytes
+          <img
+            src={`/api/articles/${article.id}/image?v=${encodeURIComponent(image.createdAt)}`}
+            alt={article.headline}
+            className={cn(
+              "aspect-square w-full rounded-lg border border-border object-cover",
+              busy && "opacity-50",
+            )}
+          />
+        ) : (
+          <div className="flex aspect-square w-full items-center justify-center rounded-lg border border-dashed border-border text-muted-foreground">
+            <ImageIcon aria-hidden className="size-8" />
+          </div>
+        )}
+        {error && <p className="text-xs text-destructive">{error}</p>}
+        {canGenerate && (
+          <Button variant="outline" size="sm" onClick={() => void generate()} disabled={busy}>
+            <ImageIcon aria-hidden />
+            {busy ? "Generating…" : image ? "Regenerate" : "Generate image"}
+          </Button>
+        )}
+      </div>
     </Panel>
   );
 }

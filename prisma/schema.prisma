@@ -105,9 +105,27 @@ model Article {
   /// The post's WordPress status after the last send: draft | pending | publish.
   wpStatus       String?
   wpSentAt       DateTime?
+  image          ArticleImage?
 
   @@unique([runId, candidateId])
   @@index([status, updatedAt])
+}
+
+/// The article's banner image (one per article, replaced on regenerate). Generated from the
+/// headline and summary (Cloudflare Workers AI) and reviewed by an editor; sent to WordPress with
+/// the post as its featured image and banner.
+model ArticleImage {
+  articleId   String   @id @db.Uuid
+  article     Article  @relation(fields: [articleId], references: [id], onDelete: Cascade)
+  data        Bytes
+  mimeType    String
+  prompt      String
+  model       String
+  /// Who generated it (no foreign key: the image outlives a removed account).
+  createdById String?  @db.Uuid
+  createdAt   DateTime @default(now())
+  /// The WordPress media item it was uploaded as; null until sent, reset when regenerated.
+  wpMediaId   Int?
 }
 
 /// What happened to an article, by whom and when (the approval record): created | saved | ready |

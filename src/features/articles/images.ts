@@ -1,0 +1,101 @@
+import "server-only";
+import type { ImageConfig } from "@/lib/env";
+import type { Article } from "./types";
+
+/** Workers AI limits a prompt to 2048 characters. */
+const MAX_PROMPT = 2048;
+const TIMEOUT_MS = 60_000;
+
+/** The prompt: the story's headline and summary, nothing else (the editor reviews every image). */
+export function imagePrompt(article: Pick<Article, "headline" | "summary">): string {
+  return `${article.headline.trim()}\n\n${article.summary.trim()}`.slice(0, MAX_PROMPT);
+}
+
+/** A failed generation, with a message safe to show editors (no response bodies, no token). */
+export class ImageError extends Error {
+  constructor(
+    message: string,
+    readonly httpStatus: number | null,
+  ) {
+    super(message);
+    this.name = "ImageError";
+  }
+}
+
+/** Plain words for a Cloudflare error status. */
+export function describeImageFailure(status: number): string {
+  if (status === 401 || status === 403)
+    return `Cloudflare refused the token (${status}). Check CLOUDFLARE_AI_TOKEN (Workers AI permission) and CLOUDFLARE_ACCOUNT_ID.`;
+  if (status === 404)
+    return "Cloudflare doesn't know this model or account (404). Check CLOUDFLARE_IMAGE_MODEL and CLOUDFLARE_ACCOUNT_ID.";
+  if (status === 429)
+    return "Today's free Cloudflare image allowance is used up, or requests are too fast (429). Try again later (it resets at 05:30 IST).";
+  if (status >= 500) return `Cloudflare had an error (${status}). Try again in a minute.`;
+  return `Cloudflare answered ${status}.`;
+}
+
+/** The image type from its first bytes (Workers AI returns JPEG, but don't assume). */
+export function sniffImageType(bytes: Uint8Array): string | null {
+  if (bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) return "image/jpeg";
+  if (bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47)
+    return "image/png";
+  if (
+    bytes[0] === 0x52 &&
+    bytes[1] === 0x49 &&
+    bytes[2] === 0x46 &&
+    bytes[3] === 0x46 &&
+    bytes[8] === 0x57 &&
+    bytes[9] === 0x45 &&
+    bytes[10] === 0x42 &&
+    bytes[11] === 0x50
+  )
+    return "image/webp";
+  return null;
+}
+
+/** Generates one image with Cloudflare Workers AI (POST /accounts/:id/ai/run/:model). */
+export async function generateImage(
+  prompt: string,
+  config: ImageConfig,
+  fetchFn: typeof fetch = fetch,
+): Promise<{ data: Uint8Array<ArrayBuffer>; mimeType: string }> {
+  let response: Response;
+  try {
+    response = await fetchFn(
+      `https://api.cloudflare.com/client/v4/accounts/${config.accountId}/ai/run/${config.model}`,
+      {
+        method: "POST",
+        headers: { Authorization: `Bearer ${config.token}`, "Content-Type": "application/json" },
+        // A new seed each time, so "Regenerate" gives a different picture.
+        body: JSON.stringify({ prompt, steps: 4, seed: Math.floor(Math.random() * 1_000_000) }),
+        cache: "no-store",
+        signal: AbortSignal.timeout(TIMEOUT_MS),
+      },
+    );
+  } catch (e) {
+    const timeout = e instanceof Error && e.name === "TimeoutError";
+    throw new ImageError(
+      timeout
+        ? `Cloudflare didn't return an image within ${TIMEOUT_MS / 1000} seconds. Try again.`
+        : "Couldn't reach Cloudflare. Try again.",
+      null,
+    );
+  }
+  if (!response.ok) {
+    console.error("image generation failed", { status: response.status });
+    throw new ImageError(describeImageFailure(response.status), response.status);
+  }
+  const body = (await response.json().catch(() => null)) as {
+    result?: { image?: unknown };
+    image?: unknown;
+  } | null;
+  const base64 = body?.result?.image ?? body?.image;
+  if (typeof base64 !== "string" || base64.length === 0)
+    throw new ImageError("Cloudflare answered without an image.", response.status);
+  const bytes = Buffer.from(base64, "base64");
+  const data = new Uint8Array(new ArrayBuffer(bytes.length));
+  data.set(bytes);
+  const mimeType = sniffImageType(data);
+  if (!mimeType) throw new ImageError("Cloudflare returned something that isn't an image.", 200);
+  return { data, mimeType };
+}

@@ -193,3 +193,35 @@ export function wordpressConfig(): WordPressConfig | null {
     disclaimer: env.WORDPRESS_DISCLAIMER,
   };
 }
+
+/**
+ * Banner images for ready articles, generated with Cloudflare Workers AI (free daily allowance:
+ * 10,000 neurons, roughly 100+ FLUX.1 Schnell images). Unset account or token: the image buttons are
+ * off.
+ */
+const imageSchema = z.object({
+  CLOUDFLARE_ACCOUNT_ID: optional.refine(
+    (v) => v === undefined || /^[a-f0-9]{32}$/i.test(v),
+    "CLOUDFLARE_ACCOUNT_ID must be the 32-character account id from the Cloudflare dashboard",
+  ),
+  CLOUDFLARE_AI_TOKEN: optional,
+  CLOUDFLARE_IMAGE_MODEL: optional
+    .refine(
+      (v) => v === undefined || /^@cf\/[a-z0-9._/-]+$/i.test(v),
+      "CLOUDFLARE_IMAGE_MODEL must be a Workers AI model like @cf/black-forest-labs/flux-1-schnell",
+    )
+    .transform((v) => v ?? "@cf/black-forest-labs/flux-1-schnell"),
+});
+
+export type ImageConfig = { accountId: string; token: string; model: string };
+
+/** The image generator's settings, or null when Cloudflare isn't configured. */
+export function imageConfig(): ImageConfig | null {
+  const env = imageSchema.parse(process.env);
+  if (!env.CLOUDFLARE_ACCOUNT_ID || !env.CLOUDFLARE_AI_TOKEN) return null;
+  return {
+    accountId: env.CLOUDFLARE_ACCOUNT_ID,
+    token: env.CLOUDFLARE_AI_TOKEN,
+    model: env.CLOUDFLARE_IMAGE_MODEL,
+  };
+}
