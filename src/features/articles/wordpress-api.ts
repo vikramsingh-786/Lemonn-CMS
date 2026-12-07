@@ -1,0 +1,179 @@
+/**
+ * Calls to WordPress's REST API, shared by the browser (WORDPRESS_SEND_FROM=browser: the admin's
+ * browser on the company VPN, past the site's firewall) and the server (=server). No secrets live
+ * here: the caller passes the credentials, and nothing logged includes them.
+ */
+
+/** What we send to WordPress (POST /wp-json/wp/v2/posts), built on the server from the article. */
+export type WordPressPayload = {
+  title: string;
+  content: string;
+  excerpt: string;
+  slug: string;
+  status: "draft" | "pending" | "publish";
+  categories?: number[];
+};
+
+/** What we keep from WordPress's answer. */
+export type WordPressResult = { postId: number; link: string; status: string };
+
+export type WordPressTarget = {
+  /** WORDPRESS_URL: the address before /wp-json, without a trailing slash. */
+  url: string;
+  username: string;
+  appPassword: string;
+};
+
+/** A failed WordPress call, with a message safe to show editors (no response bodies, no secrets). */
+export class WordPressError extends Error {
+  constructor(
+    message: string,
+    readonly httpStatus: number | null,
+  ) {
+    super(message);
+    this.name = "WordPressError";
+  }
+}
+
+const TIMEOUT_MS = 20_000;
+const USER_AGENT = "LemonnNewsCMS/1.0 (+https://lemonn-cms.vercel.app)";
+const inBrowser = () => typeof window !== "undefined";
+
+/** Base64 of UTF-8 text, in the browser and on the server alike. */
+function base64(text: string): string {
+  let binary = "";
+  for (const byte of new TextEncoder().encode(text)) binary += String.fromCharCode(byte);
+  return btoa(binary);
+}
+
+/** A plain-words message for a WordPress error status (and its error code, when it sent one). */
+export function describeFailure(status: number, code?: string, fromBrowser = false): string {
+  if (status === 401)
+    return fromBrowser
+      ? "WordPress refused your username or application password (401). Forget the saved password and enter it again."
+      : "WordPress refused the username or application password (401). Check WORDPRESS_USERNAME and WORDPRESS_APP_PASSWORD.";
+  if (status === 403) {
+    if (code === "rest_cannot_create" || code === "rest_cannot_edit")
+      return "This WordPress user isn't allowed to create or edit posts (403). Give it the Editor or Administrator role.";
+    if (code) return `WordPress refused the request (403, ${code}).`;
+    // No WordPress error code: the answer came from a firewall or proxy in front of WordPress.
+    return fromBrowser
+      ? "A firewall in front of WordPress blocked the request (403, not WordPress itself). Connect to the company VPN and try again."
+      : "A firewall in front of WordPress blocked the request (403, not WordPress itself). It must allow the REST API from the internet; the Vercel logs show which firewall answered.";
+  }
+  if (status === 404)
+    return "WordPress's REST API was not found (404). Check WORDPRESS_URL (the address before /wp-json).";
+  if (status === 400)
+    return code === "rest_invalid_param"
+      ? "WordPress rejected a field (400). Check WORDPRESS_CATEGORY_IDS: every id must exist."
+      : "WordPress rejected the post (400).";
+  if (status === 429) return "WordPress is limiting requests (429). Try again in a minute.";
+  if (status >= 500) return `WordPress had an error (${status}). Try again later.`;
+  return `WordPress answered ${status}.`;
+}
+
+type Fetch = typeof fetch;
+
+async function call(
+  target: WordPressTarget,
+  path: string,
+  init: { method: "POST" | "DELETE"; body?: unknown },
+  fetchFn: Fetch,
+): Promise<Response> {
+  const browser = inBrowser();
+  try {
+    return await fetchFn(`${target.url}/wp-json/wp/v2${path}`, {
+      method: init.method,
+      headers: {
+        Authorization: `Basic ${base64(`${target.username}:${target.appPassword}`)}`,
+        Accept: "application/json",
+        // Some firewalls block requests that don't say what they are (browsers send their own).
+        ...(!browser && { "User-Agent": USER_AGENT }),
+        ...(init.body !== undefined && { "Content-Type": "application/json" }),
+      },
+      ...(init.body !== undefined && { body: JSON.stringify(init.body) }),
+      cache: "no-store",
+      // WordPress authenticates by the password only: never send the browser's WordPress cookies.
+      credentials: "omit",
+      redirect: "error",
+      signal: AbortSignal.timeout(TIMEOUT_MS),
+    });
+  } catch (e) {
+    const timeout = e instanceof Error && e.name === "TimeoutError";
+    throw new WordPressError(
+      timeout
+        ? `WordPress didn't answer within ${TIMEOUT_MS / 1000} seconds.`
+        : browser
+          ? "Couldn't reach WordPress from this browser. Connect to the company VPN and try again."
+          : "Couldn't reach WordPress. Check WORDPRESS_URL and that the site is open to the internet.",
+      null,
+    );
+  }
+}
+
+/**
+ * The error for a failed answer. What answered (WordPress's error code, or a firewall's server and
+ * ray headers and the start of its page) is logged for debugging; never shown to editors, and the
+ * request's credentials are never logged.
+ */
+async function failure(response: Response): Promise<WordPressError> {
+  const text = await response.text().catch(() => "");
+  let code: string | undefined;
+  try {
+    const body = JSON.parse(text) as { code?: unknown };
+    if (typeof body?.code === "string") code = body.code;
+  } catch {}
+  const header = (name: string) => response.headers.get(name) ?? undefined;
+  console.error("WordPress request failed", {
+    status: response.status,
+    code,
+    server: header("server"),
+    cfRay: header("cf-ray"),
+    amzCfId: header("x-amz-cf-id"),
+    contentType: header("content-type"),
+    body: text.replace(/\s+/g, " ").slice(0, 300),
+  });
+  return new WordPressError(describeFailure(response.status, code, inBrowser()), response.status);
+}
+
+/**
+ * Creates the post, or updates `existingId`. A post deleted in WordPress since (404 on update) is
+ * created again, so "send" always ends with a post.
+ */
+export async function pushPost(
+  target: WordPressTarget,
+  post: WordPressPayload,
+  existingId: number | null,
+  fetchFn: Fetch = fetch,
+): Promise<WordPressResult & { created: boolean }> {
+  let response =
+    existingId !== null
+      ? await call(target, `/posts/${existingId}`, { method: "POST", body: post }, fetchFn)
+      : null;
+  if (response?.status === 404) response = null; // gone in WordPress: make a new one
+  const created = response === null;
+  response ??= await call(target, "/posts", { method: "POST", body: post }, fetchFn);
+  if (!response.ok) throw await failure(response);
+  const data = (await response.json().catch(() => null)) as {
+    id?: unknown;
+    link?: unknown;
+    status?: unknown;
+  } | null;
+  if (typeof data?.id !== "number")
+    throw new WordPressError("WordPress answered without a post id.", response.status);
+  return {
+    postId: data.id,
+    link: typeof data.link === "string" ? data.link : `${target.url}/?p=${data.id}`,
+    status: typeof data.status === "string" ? data.status : post.status,
+    created,
+  };
+}
+
+/** Moves a post to WordPress's trash (used when two sends raced and both created a post). */
+export async function trashPost(
+  target: WordPressTarget,
+  postId: number,
+  fetchFn: Fetch = fetch,
+): Promise<void> {
+  await call(target, `/posts/${postId}`, { method: "DELETE" }, fetchFn).catch(() => undefined);
+}

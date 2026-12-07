@@ -1,23 +1,18 @@
 import { describe, expect, it, vi } from "vitest";
-import {
-  bodyHtml,
-  buildPost,
-  describeFailure,
-  pushPost,
-  slugOf,
-  WordPressError,
-} from "@/features/articles/wordpress";
-import type { WordPressConfig } from "@/lib/env";
+import { bodyHtml, buildPost, slugOf } from "@/features/articles/wordpress";
+import { describeFailure, pushPost, WordPressError } from "@/features/articles/wordpress-api";
 
 vi.mock("server-only", () => ({}));
 
-const config: WordPressConfig = {
+const config = {
+  categoryIds: [465],
+  status: "draft" as const,
+  disclaimer: "Not investment advice.",
+};
+const target = {
   url: "https://example.com/wordpress",
   username: "editor",
   appPassword: "abcd efgh ijkl mnop",
-  categoryIds: [465],
-  status: "draft",
-  disclaimer: "Not investment advice.",
 };
 
 const story = {
@@ -102,7 +97,7 @@ describe("pushPost", () => {
       status: 201,
       body: { id: 9001, link: "https://example.com/wordpress/?p=9001", status: "draft" },
     });
-    expect(await pushPost(config, post, null, fn)).toEqual({
+    expect(await pushPost(target, post, null, fn)).toEqual({
       postId: 9001,
       link: "https://example.com/wordpress/?p=9001",
       status: "draft",
@@ -121,7 +116,7 @@ describe("pushPost", () => {
       status: 200,
       body: { id: 9001, link: "l", status: "draft" },
     });
-    expect((await pushPost(config, post, 9001, fn)).created).toBe(false);
+    expect((await pushPost(target, post, 9001, fn)).created).toBe(false);
     expect(calls[0]!.url).toBe("https://example.com/wordpress/wp-json/wp/v2/posts/9001");
   });
 
@@ -130,7 +125,7 @@ describe("pushPost", () => {
       { status: 404, body: { code: "rest_post_invalid_id" } },
       { status: 201, body: { id: 9002, link: "l2", status: "draft" } },
     );
-    expect(await pushPost(config, post, 9001, fn)).toMatchObject({ postId: 9002, created: true });
+    expect(await pushPost(target, post, 9001, fn)).toMatchObject({ postId: 9002, created: true });
     expect(calls.map((c) => c.url.split("/wp-json")[1])).toEqual([
       "/wp/v2/posts/9001",
       "/wp/v2/posts",
@@ -142,7 +137,7 @@ describe("pushPost", () => {
       status: 401,
       body: { code: "incorrect_password", message: "secret detail" },
     });
-    const error = await pushPost(config, post, null, fn).catch((e: unknown) => e);
+    const error = await pushPost(target, post, null, fn).catch((e: unknown) => e);
     expect(error).toBeInstanceOf(WordPressError);
     expect((error as WordPressError).message).toMatch(
       /refused the username or application password/,
@@ -159,7 +154,7 @@ describe("pushPost", () => {
           headers: { server: "cloudflare", "cf-ray": "abc123-BOM", "content-type": "text/html" },
         }),
     ) as unknown as typeof fetch;
-    await expect(pushPost(config, post, null, fn)).rejects.toThrow(
+    await expect(pushPost(target, post, null, fn)).rejects.toThrow(
       /firewall in front of WordPress/,
     );
     const logged = JSON.stringify(log.mock.calls);
@@ -172,7 +167,7 @@ describe("pushPost", () => {
 
   it("names itself to the site", async () => {
     const { fn, calls } = fakeFetch({ status: 201, body: { id: 1, link: "l", status: "draft" } });
-    await pushPost(config, post, null, fn);
+    await pushPost(target, post, null, fn);
     expect((calls[0]!.init.headers as Record<string, string>)["User-Agent"]).toMatch(
       /^LemonnNewsCMS\//,
     );
@@ -182,7 +177,7 @@ describe("pushPost", () => {
     const fn = vi.fn(async () => {
       throw new TypeError("fetch failed");
     }) as unknown as typeof fetch;
-    await expect(pushPost(config, post, null, fn)).rejects.toThrow(/Couldn't reach WordPress/);
+    await expect(pushPost(target, post, null, fn)).rejects.toThrow(/Couldn't reach WordPress/);
   });
 });
 
@@ -195,5 +190,38 @@ describe("describeFailure", () => {
     );
     expect(describeFailure(400, "rest_invalid_param")).toMatch(/WORDPRESS_CATEGORY_IDS/);
     expect(describeFailure(404)).toMatch(/WORDPRESS_URL/);
+  });
+});
+
+describe("sending from the admin's browser", () => {
+  const post = buildPost(article, { story }, config);
+  const asBrowser = async (run: () => Promise<void>) => {
+    vi.stubGlobal("window", {});
+    try {
+      await run();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  };
+
+  it("tells the admin to connect to the VPN when WordPress can't be reached", () =>
+    asBrowser(async () => {
+      const fn = vi.fn(async () => {
+        throw new TypeError("Failed to fetch");
+      }) as unknown as typeof fetch;
+      await expect(pushPost(target, post, null, fn)).rejects.toThrow(/company VPN/);
+    }));
+
+  it("sends no User-Agent and never the browser's cookies", () =>
+    asBrowser(async () => {
+      const { fn, calls } = fakeFetch({ status: 201, body: { id: 1, link: "l", status: "draft" } });
+      await pushPost(target, post, null, fn);
+      expect(calls[0]!.init.headers).not.toHaveProperty("User-Agent");
+      expect(calls[0]!.init.credentials).toBe("omit");
+    }));
+
+  it("asks for the login again on a 401", () => {
+    expect(describeFailure(401, "incorrect_password", true)).toMatch(/enter it again/);
+    expect(describeFailure(403, undefined, true)).toMatch(/company VPN/);
   });
 });

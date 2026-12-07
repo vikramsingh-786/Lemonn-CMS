@@ -112,9 +112,12 @@ const DISCLAIMER =
   "This article is for information only and is not investment advice. Investments in securities markets are subject to market risks; read all related documents carefully before investing.";
 
 /**
- * Sending articles to WordPress (REST API + an Application Password). Unset URL, user or password:
- * the "Send to WordPress" button is off. Categories and post status are settings, so moving from
- * the test category and drafts to live posts needs no code change.
+ * Sending articles to WordPress (REST API + an Application Password). WORDPRESS_SEND_FROM decides
+ * who connects to WordPress: "browser" (the admin's own browser, which must be on a network the
+ * site's firewall allows, e.g. the company VPN; each admin enters their own Application Password
+ * there, never stored on the server) or "server" (Vercel, with WORDPRESS_USERNAME and
+ * WORDPRESS_APP_PASSWORD; needs the site to accept requests from Vercel). Categories and post
+ * status are settings, so moving from the test category and drafts to live posts needs no code change.
  */
 const wordpressSchema = z.object({
   WORDPRESS_URL: optional
@@ -123,6 +126,7 @@ const wordpressSchema = z.object({
       "WORDPRESS_URL must be an https:// address, like https://example.com/wordpress",
     )
     .transform((v) => v?.replace(/\/+$/, "")),
+  WORDPRESS_SEND_FROM: optional.pipe(z.enum(["browser", "server"]).default("browser")),
   WORDPRESS_USERNAME: optional,
   WORDPRESS_APP_PASSWORD: optional,
   /** Comma-separated category ids, e.g. "6396" (Stocks) or "465" (test). Unset: WordPress's default. */
@@ -140,21 +144,30 @@ const wordpressSchema = z.object({
 
 export type WordPressConfig = {
   url: string;
-  username: string;
-  appPassword: string;
+  sendFrom: "browser" | "server";
+  /** Server mode only. */
+  credentials: { username: string; appPassword: string } | null;
   categoryIds: number[];
   status: "draft" | "pending" | "publish";
   disclaimer: string;
 };
 
-/** The WordPress settings, or null when the URL, user or application password is not set. */
+/**
+ * The WordPress settings, or null when sending is off: no WORDPRESS_URL, or server mode without
+ * WORDPRESS_USERNAME and WORDPRESS_APP_PASSWORD.
+ */
 export function wordpressConfig(): WordPressConfig | null {
   const env = wordpressSchema.parse(process.env);
-  if (!env.WORDPRESS_URL || !env.WORDPRESS_USERNAME || !env.WORDPRESS_APP_PASSWORD) return null;
+  if (!env.WORDPRESS_URL) return null;
+  const credentials =
+    env.WORDPRESS_USERNAME && env.WORDPRESS_APP_PASSWORD
+      ? { username: env.WORDPRESS_USERNAME, appPassword: env.WORDPRESS_APP_PASSWORD }
+      : null;
+  if (env.WORDPRESS_SEND_FROM === "server" && !credentials) return null;
   return {
     url: env.WORDPRESS_URL,
-    username: env.WORDPRESS_USERNAME,
-    appPassword: env.WORDPRESS_APP_PASSWORD,
+    sendFrom: env.WORDPRESS_SEND_FROM,
+    credentials: env.WORDPRESS_SEND_FROM === "server" ? credentials : null,
     categoryIds: env.WORDPRESS_CATEGORY_IDS,
     status: env.WORDPRESS_POST_STATUS,
     disclaimer: env.WORDPRESS_DISCLAIMER,

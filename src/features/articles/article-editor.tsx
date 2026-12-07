@@ -29,6 +29,13 @@ import type { ClaimStatus, DraftCheck } from "@/features/research/types";
 import { cn } from "@/lib/utils";
 import { prefixLines, wrapSelection, type Edit } from "./editing";
 import { ArticleBody } from "./markdown";
+import { pushPost, trashPost, WordPressError } from "./wordpress-api";
+import {
+  forgetWordPressLogin,
+  readWordPressLogin,
+  saveWordPressLogin,
+  type WordPressLogin,
+} from "./wordpress-login";
 import {
   BLOCKING_CHECKS,
   STATUS_LABEL,
@@ -38,6 +45,7 @@ import {
   type ArticleFields,
   type ArticleSaveRequest,
   type ArticleStatus,
+  type WordPressPrepared,
 } from "./types";
 
 const CHECK_LABEL: Record<DraftCheck["check"], string> = {
@@ -114,14 +122,19 @@ export function ArticleEditor({
   canEdit?: boolean;
   /** Admins: may send ready articles to WordPress. */
   canPublish?: boolean;
-  /** Whether the WordPress settings are present on the server. */
-  wordpress?: "connected" | "not_configured";
+  /** Who sends to WordPress (WORDPRESS_SEND_FROM), or not_configured. */
+  wordpress?: "browser" | "server" | "not_configured";
 }) {
   const [saved, setSaved] = useState(initial);
   const [fields, setFields] = useState<ArticleFields>(() => fieldsOf(initial));
   const [mode, setMode] = useState<"write" | "preview">(canEdit ? "write" : "preview");
   const [saving, setSaving] = useState(false);
   const [sending, setSending] = useState(false);
+  // Browser sending: the admin's WordPress login, asked for once and kept in this browser.
+  const [askingLogin, setAskingLogin] = useState(false);
+  const [wpUser, setWpUser] = useState("");
+  const [wpPassword, setWpPassword] = useState("");
+  const [rememberLogin, setRememberLogin] = useState(true);
   const [message, setMessage] = useState<{
     kind: "error" | "conflict" | "info";
     text: string;
@@ -195,33 +208,92 @@ export function ArticleEditor({
     [fields, saved.id, saved.version, confirmPartial, confirmWarnings, reason, router],
   );
 
-  const sendToWordPress = useCallback(async () => {
-    setSending(true);
-    setMessage(null);
-    try {
-      const response = await fetch(`/api/articles/${saved.id}/wordpress`, {
+  /** POST to one of our WordPress routes; the article (or prepared post) or a message. */
+  const wpRoute = useCallback(
+    async <T,>(
+      path: string,
+      body: unknown,
+    ): Promise<{ data: T } | { error: string; status: number }> => {
+      const response = await fetch(`/api/articles/${saved.id}/wordpress${path}`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ version: saved.version }),
+        body: JSON.stringify(body),
       });
       const data = (await response.json().catch(() => null)) as
-        (Article & { error?: undefined }) | { error: { message: string } } | null;
-      if (!response.ok || !data || data.error) {
-        const text = data?.error?.message ?? `Sending to WordPress failed (${response.status}).`;
-        setMessage({ kind: response.status === 409 ? "conflict" : "error", text });
-        return;
+        (T & { error?: undefined }) | { error: { message: string } } | null;
+      if (!response.ok || !data || data.error)
+        return {
+          error: data?.error?.message ?? `Sending to WordPress failed (${response.status}).`,
+          status: response.status,
+        };
+      return { data };
+    },
+    [saved.id],
+  );
+
+  const sendToWordPress = useCallback(
+    async (login?: WordPressLogin) => {
+      setMessage(null);
+      let creds: WordPressLogin | null = null;
+      if (wordpress === "browser") {
+        creds = login ?? readWordPressLogin();
+        // No saved login: ask for one first (sent from this browser, kept only here).
+        if (!creds) return setAskingLogin(true);
       }
-      setSaved(data);
-      setMessage({
-        kind: "info",
-        text: `Sent to WordPress as ${data.wordpress?.status === "publish" ? "a published post" : `a ${data.wordpress?.status ?? "draft"} post`}.`,
-      });
-    } catch {
-      setMessage({ kind: "error", text: "Could not reach the server. Nothing was sent." });
-    } finally {
-      setSending(false);
-    }
-  }, [saved.id, saved.version]);
+      setSending(true);
+      try {
+        let outcome: { data: Article } | { error: string; status: number };
+        if (wordpress === "server") {
+          outcome = await wpRoute<Article>("", { version: saved.version });
+        } else {
+          const prepared = await wpRoute<WordPressPrepared>("/prepare", { version: saved.version });
+          if ("error" in prepared) {
+            setMessage({
+              kind: prepared.status === 409 ? "conflict" : "error",
+              text: prepared.error,
+            });
+            return;
+          }
+          const { url, post, existingId } = prepared.data;
+          const target = { url, ...creds! };
+          let result;
+          try {
+            result = await pushPost(target, post, existingId);
+          } catch (e) {
+            if (e instanceof WordPressError && e.httpStatus === 401) forgetWordPressLogin();
+            setMessage({
+              kind: "error",
+              text: e instanceof WordPressError ? e.message : "Sending to WordPress failed.",
+            });
+            return;
+          }
+          outcome = await wpRoute<Article>("/record", {
+            version: saved.version,
+            existingId,
+            result,
+          });
+          // Not recorded (another tab sent or saved first): don't leave a second post behind.
+          if ("error" in outcome && result.created) await trashPost(target, result.postId);
+        }
+        if ("error" in outcome) {
+          setMessage({ kind: outcome.status === 409 ? "conflict" : "error", text: outcome.error });
+          return;
+        }
+        const data = outcome.data;
+        setSaved(data);
+        setAskingLogin(false);
+        setMessage({
+          kind: "info",
+          text: `Sent to WordPress as ${data.wordpress?.status === "publish" ? "a published post" : `a ${data.wordpress?.status ?? "draft"} post`}.`,
+        });
+      } catch {
+        setMessage({ kind: "error", text: "Could not reach the server. Nothing was recorded." });
+      } finally {
+        setSending(false);
+      }
+    },
+    [saved.version, wordpress, wpRoute],
+  );
 
   // Back from signing in again: text that couldn't be saved, kept in this browser (read without
   // an effect; the editor chooses to restore or discard it).
@@ -364,7 +436,7 @@ export function ArticleEditor({
             onClick={() => void sendToWordPress()}
             disabled={
               !canPublish ||
-              wordpress !== "connected" ||
+              wordpress === "not_configured" ||
               saved.status !== "ready" ||
               dirty ||
               saving ||
@@ -373,7 +445,7 @@ export function ArticleEditor({
             title={
               !canPublish
                 ? "Only admins can send articles to WordPress"
-                : wordpress !== "connected"
+                : wordpress === "not_configured"
                   ? "WordPress isn't connected yet (WORDPRESS_* settings)"
                   : saved.status !== "ready"
                     ? "Mark the article ready first"
@@ -422,6 +494,73 @@ export function ArticleEditor({
           >
             Cancel
           </Button>
+        </form>
+      )}
+
+      {canPublish && askingLogin && wordpress === "browser" && (
+        <form
+          className="flex flex-col gap-2 rounded-2xl bg-muted px-4 py-3 text-sm"
+          onSubmit={(e) => {
+            e.preventDefault();
+            const login = { username: wpUser.trim(), appPassword: wpPassword.replace(/\s+/g, "") };
+            if (rememberLogin) saveWordPressLogin(login);
+            setWpPassword("");
+            void sendToWordPress(login);
+          }}
+        >
+          <p className="text-xs text-muted-foreground">
+            This browser sends the post to WordPress, so be on the company VPN. Use your WordPress
+            username and an Application Password (wp-admin → Users → Profile → Application
+            Passwords). It is kept only in this browser, never on the server.
+          </p>
+          <div className="flex flex-wrap items-center gap-2">
+            <label htmlFor="wp-user" className="font-medium">
+              WordPress username
+            </label>
+            <input
+              id="wp-user"
+              autoFocus
+              autoComplete="username"
+              value={wpUser}
+              maxLength={100}
+              onChange={(e) => setWpUser(e.target.value)}
+              className={cn(FIELD, "w-40")}
+            />
+            <label htmlFor="wp-password" className="font-medium">
+              Application password
+            </label>
+            <input
+              id="wp-password"
+              type="password"
+              autoComplete="off"
+              value={wpPassword}
+              maxLength={100}
+              onChange={(e) => setWpPassword(e.target.value)}
+              className={cn(FIELD, "min-w-0 flex-1")}
+            />
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <label className="flex items-center gap-1.5 text-xs text-muted-foreground">
+              <input
+                type="checkbox"
+                checked={rememberLogin}
+                onChange={(e) => setRememberLogin(e.target.checked)}
+              />
+              Remember in this browser
+            </label>
+            <Button
+              type="submit"
+              size="sm"
+              className="ml-auto"
+              disabled={sending || !wpUser.trim() || wpPassword.replace(/\s+/g, "").length < 16}
+            >
+              <Send aria-hidden />
+              Send to WordPress
+            </Button>
+            <Button type="button" variant="ghost" size="sm" onClick={() => setAskingLogin(false)}>
+              Cancel
+            </Button>
+          </div>
         </form>
       )}
 
