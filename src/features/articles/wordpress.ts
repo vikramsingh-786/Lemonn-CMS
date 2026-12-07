@@ -28,6 +28,7 @@ export class WordPressError extends Error {
 }
 
 const TIMEOUT_MS = 20_000;
+const USER_AGENT = "LemonnNewsCMS/1.0 (+https://lemonn-cms.vercel.app)";
 
 const escapeHtml = (s: string) =>
   s
@@ -108,10 +109,13 @@ export function buildPost(
 export function describeFailure(status: number, code?: string): string {
   if (status === 401)
     return "WordPress refused the username or application password (401). Check WORDPRESS_USERNAME and WORDPRESS_APP_PASSWORD.";
-  if (status === 403)
-    return code === "rest_cannot_create" || code === "rest_cannot_edit"
-      ? "This WordPress user isn't allowed to create or edit posts (403). Give it the Editor or Administrator role."
-      : "WordPress or its firewall blocked the request (403). Check that the REST API is open to the internet.";
+  if (status === 403) {
+    if (code === "rest_cannot_create" || code === "rest_cannot_edit")
+      return "This WordPress user isn't allowed to create or edit posts (403). Give it the Editor or Administrator role.";
+    if (code) return `WordPress refused the request (403, ${code}).`;
+    // No WordPress error code: the answer came from a firewall or proxy in front of WordPress.
+    return "A firewall in front of WordPress blocked the request (403, not WordPress itself). It must allow the REST API from the internet; the Vercel logs show which firewall answered.";
+  }
   if (status === 404)
     return "WordPress's REST API was not found (404). Check WORDPRESS_URL (the address before /wp-json).";
   if (status === 400)
@@ -138,6 +142,8 @@ async function call(
       headers: {
         Authorization: `Basic ${auth}`,
         Accept: "application/json",
+        // Some firewalls block requests that don't say what they are.
+        "User-Agent": USER_AGENT,
         ...(init.body !== undefined && { "Content-Type": "application/json" }),
       },
       ...(init.body !== undefined && { body: JSON.stringify(init.body) }),
@@ -156,9 +162,28 @@ async function call(
   }
 }
 
+/**
+ * The error for a failed answer. What answered (WordPress's error code, or a firewall's server and
+ * ray headers and the start of its page) goes to the server log for debugging; never shown to
+ * editors, and the request's credentials are never logged.
+ */
 async function failure(response: Response): Promise<WordPressError> {
-  const body = (await response.json().catch(() => null)) as { code?: unknown } | null;
-  const code = typeof body?.code === "string" ? body.code : undefined;
+  const text = await response.text().catch(() => "");
+  let code: string | undefined;
+  try {
+    const body = JSON.parse(text) as { code?: unknown };
+    if (typeof body?.code === "string") code = body.code;
+  } catch {}
+  const header = (name: string) => response.headers.get(name) ?? undefined;
+  console.error("WordPress request failed", {
+    status: response.status,
+    code,
+    server: header("server"),
+    cfRay: header("cf-ray"),
+    amzCfId: header("x-amz-cf-id"),
+    contentType: header("content-type"),
+    body: text.replace(/\s+/g, " ").slice(0, 300),
+  });
   return new WordPressError(describeFailure(response.status, code), response.status);
 }
 

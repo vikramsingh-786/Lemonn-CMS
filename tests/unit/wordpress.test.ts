@@ -150,6 +150,34 @@ describe("pushPost", () => {
     expect((error as WordPressError).message).not.toContain("secret detail");
   });
 
+  it("logs what answered a 403, without the credentials", async () => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    const fn = vi.fn(
+      async () =>
+        new Response("<html><title>Access denied</title></html>", {
+          status: 403,
+          headers: { server: "cloudflare", "cf-ray": "abc123-BOM", "content-type": "text/html" },
+        }),
+    ) as unknown as typeof fetch;
+    await expect(pushPost(config, post, null, fn)).rejects.toThrow(
+      /firewall in front of WordPress/,
+    );
+    const logged = JSON.stringify(log.mock.calls);
+    expect(logged).toContain("cloudflare");
+    expect(logged).toContain("abc123-BOM");
+    expect(logged).toContain("Access denied");
+    expect(logged).not.toContain("ijkl");
+    log.mockRestore();
+  });
+
+  it("names itself to the site", async () => {
+    const { fn, calls } = fakeFetch({ status: 201, body: { id: 1, link: "l", status: "draft" } });
+    await pushPost(config, post, null, fn);
+    expect((calls[0]!.init.headers as Record<string, string>)["User-Agent"]).toMatch(
+      /^LemonnNewsCMS\//,
+    );
+  });
+
   it("reports an unreachable site", async () => {
     const fn = vi.fn(async () => {
       throw new TypeError("fetch failed");
@@ -161,7 +189,10 @@ describe("pushPost", () => {
 describe("describeFailure", () => {
   it("names the likely fix", () => {
     expect(describeFailure(403, "rest_cannot_create")).toMatch(/Editor or Administrator/);
-    expect(describeFailure(403)).toMatch(/firewall/);
+    expect(describeFailure(403)).toMatch(/firewall in front of WordPress/);
+    expect(describeFailure(403, "rest_cannot_assign_term")).toBe(
+      "WordPress refused the request (403, rest_cannot_assign_term).",
+    );
     expect(describeFailure(400, "rest_invalid_param")).toMatch(/WORDPRESS_CATEGORY_IDS/);
     expect(describeFailure(404)).toMatch(/WORDPRESS_URL/);
   });
