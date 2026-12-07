@@ -211,9 +211,16 @@ const imageSchema = z.object({
       "CLOUDFLARE_IMAGE_MODEL must be a Workers AI model like @cf/black-forest-labs/flux-1-schnell",
     )
     .transform((v) => v ?? "@cf/black-forest-labs/flux-1-schnell"),
+  /** Writes the picture description from the story. */
+  CLOUDFLARE_PROMPT_MODEL: optional
+    .refine(
+      (v) => v === undefined || /^@cf\/[a-z0-9._/-]+$/i.test(v),
+      "CLOUDFLARE_PROMPT_MODEL must be a Workers AI model like @cf/meta/llama-3.1-8b-instruct-fast",
+    )
+    .transform((v) => v ?? "@cf/meta/llama-3.1-8b-instruct-fast"),
 });
 
-export type ImageConfig = { accountId: string; token: string; model: string };
+export type ImageConfig = { accountId: string; token: string; model: string; textModel: string };
 
 /** The image generator's settings, or null when Cloudflare isn't configured. */
 export function imageConfig(): ImageConfig | null {
@@ -223,5 +230,6 @@ export function imageConfig(): ImageConfig | null {
     accountId: env.CLOUDFLARE_ACCOUNT_ID,
     token: env.CLOUDFLARE_AI_TOKEN,
     model: env.CLOUDFLARE_IMAGE_MODEL,
+    textModel: env.CLOUDFLARE_PROMPT_MODEL,
   };
 }

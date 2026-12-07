@@ -56,7 +56,13 @@ export type Article = ArticleFields & {
   /** The WordPress post it was last sent to; null until sent. */
   wordpress: WordPressPost | null;
   /** Its banner image (bytes at /api/articles/[id]/image); null until generated. */
-  image: { mimeType: string; createdAt: string; wpMediaId: number | null } | null;
+  image: {
+    mimeType: string;
+    createdAt: string;
+    wpMediaId: number | null;
+    /** The picture description it was made from. */
+    prompt: string;
+  } | null;
 };
 
 export type WordPressPost = {

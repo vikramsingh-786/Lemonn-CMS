@@ -15,12 +15,12 @@ type Row = ArticleRow & {
     at: Date;
     user: { name: string } | null;
   }[];
-  image: { mimeType: string; createdAt: Date; wpMediaId: number | null } | null;
+  image: { mimeType: string; createdAt: Date; wpMediaId: number | null; prompt: string } | null;
 };
 const WITH_EDITOR = {
   updatedBy: { select: { name: true } },
   // The image's facts only: its bytes are served by /api/articles/[id]/image.
-  image: { select: { mimeType: true, createdAt: true, wpMediaId: true } },
+  image: { select: { mimeType: true, createdAt: true, wpMediaId: true, prompt: true } },
   events: {
     orderBy: { at: "asc" },
     take: 200,
@@ -41,7 +41,7 @@ import {
   type ArticleSummary,
   type WordPressPrepared,
 } from "./types";
-import { generateImage, ImageError, imagePrompt } from "./images";
+import { generateImage, ImageError, scenePrompt } from "./images";
 import { buildFields, buildPost, slugOf } from "./wordpress";
 import {
   pushPost,
@@ -115,6 +115,7 @@ function toArticle(row: Row): Article {
           mimeType: row.image.mimeType,
           createdAt: row.image.createdAt.toISOString(),
           wpMediaId: row.image.wpMediaId,
+          prompt: row.image.prompt,
         }
       : null,
   };
@@ -675,7 +676,7 @@ export async function generateArticleImage(id: string, userId: string): Promise<
   if (!article) return { ok: false, status: 404, message: "Article not found." };
   if (article.status !== "ready")
     return { ok: false, status: 422, message: "Mark the article ready before making its image." };
-  const prompt = imagePrompt(article);
+  const prompt = await scenePrompt(article, config);
   let image;
   try {
     image = await generateImage(prompt, config);
