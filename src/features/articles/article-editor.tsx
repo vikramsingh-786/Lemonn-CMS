@@ -1129,16 +1129,27 @@ function BannerImage({
 }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const generate = async () => {
+  // The picture description, editable: change it to steer the next image.
+  const [description, setDescription] = useState(article.image?.prompt ?? "");
+  const edited = description.trim() !== "" && description.trim() !== article.image?.prompt.trim();
+  /** From the story (a fresh description), or from the editor's own description. */
+  const generate = async (own?: string) => {
     setBusy(true);
     setError(null);
     try {
-      const response = await fetch(`/api/articles/${article.id}/image`, { method: "POST" });
+      const response = await fetch(`/api/articles/${article.id}/image`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(own ? { description: own } : {}),
+      });
       const data = (await response.json().catch(() => null)) as
         (Article & { error?: undefined }) | { error: { message: string } } | null;
       if (!response.ok || !data || data.error)
         setError(data?.error?.message ?? `Generating failed (${response.status}).`);
-      else onGenerated(data);
+      else {
+        onGenerated(data);
+        setDescription(data.image?.prompt ?? "");
+      }
     } catch {
       setError("Could not reach the server.");
     } finally {
@@ -1171,18 +1182,49 @@ function BannerImage({
             <ImageIcon aria-hidden className="size-8" />
           </div>
         )}
-        {image && (
-          <details className="text-xs text-muted-foreground">
+        {(image || canGenerate) && (
+          <details className="text-xs text-muted-foreground" open={!image && canGenerate}>
             <summary className="cursor-pointer">Picture description</summary>
-            <p className="mt-1 whitespace-pre-line">{image.prompt}</p>
+            {canGenerate ? (
+              <>
+                <textarea
+                  rows={5}
+                  value={description}
+                  onChange={(e) => setDescription(e.target.value)}
+                  maxLength={1900}
+                  placeholder="Leave empty to write one from the story, or describe the picture you want: who, where, what is happening."
+                  className={cn(FIELD, "mt-1.5 resize-y text-xs")}
+                />
+                <p className="mt-1">
+                  Edit it and choose Use my description to steer the picture. Pictures can&apos;t
+                  show readable words or numbers.
+                </p>
+              </>
+            ) : (
+              <p className="mt-1 whitespace-pre-line">{image?.prompt}</p>
+            )}
           </details>
         )}
         {error && <p className="text-xs text-destructive">{error}</p>}
         {canGenerate && (
-          <Button variant="outline" size="sm" onClick={() => void generate()} disabled={busy}>
-            <ImageIcon aria-hidden />
-            {busy ? "Generating…" : image ? "Regenerate" : "Generate image"}
-          </Button>
+          <div className="flex flex-wrap gap-2">
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => void generate()}
+              disabled={busy}
+              title="Write a new description from the story and draw it"
+            >
+              <ImageIcon aria-hidden />
+              {busy ? "Generating…" : image ? "Regenerate from story" : "Generate image"}
+            </Button>
+            {edited && (
+              <Button size="sm" onClick={() => void generate(description)} disabled={busy}>
+                <ImageIcon aria-hidden />
+                Use my description
+              </Button>
+            )}
+          </div>
         )}
       </div>
     </Panel>

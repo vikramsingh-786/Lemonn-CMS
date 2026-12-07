@@ -41,7 +41,7 @@ import {
   type ArticleSummary,
   type WordPressPrepared,
 } from "./types";
-import { generateImage, ImageError, scenePrompt } from "./images";
+import { generateImage, ImageError, scenePrompt, withStyle } from "./images";
 import { buildFields, buildPost, slugOf } from "./wordpress";
 import {
   pushPost,
@@ -663,7 +663,12 @@ export type ImageResult =
  * Cloudflare Workers AI, replacing any earlier one (which must then be uploaded to WordPress again).
  * Recorded in the article's history.
  */
-export async function generateArticleImage(id: string, userId: string): Promise<ImageResult> {
+export async function generateArticleImage(
+  id: string,
+  userId: string,
+  /** The editor's own picture description; none: written from the story. */
+  description?: string,
+): Promise<ImageResult> {
   const config = imageConfig();
   if (!config)
     return {
@@ -676,7 +681,10 @@ export async function generateArticleImage(id: string, userId: string): Promise<
   if (!article) return { ok: false, status: 404, message: "Article not found." };
   if (article.status !== "ready")
     return { ok: false, status: 422, message: "Mark the article ready before making its image." };
-  const prompt = await scenePrompt(article, config);
+  const scene = description?.trim()
+    ? { prompt: withStyle(description), fromStory: true }
+    : await scenePrompt(article, config);
+  const prompt = scene.prompt;
   let image;
   try {
     image = await generateImage(prompt, config);
@@ -710,7 +718,14 @@ export async function generateArticleImage(id: string, userId: string): Promise<
       data: {
         articleId: id,
         kind: "image",
-        note: regenerated ? "Regenerated the banner image." : "Generated the banner image.",
+        note: [
+          regenerated ? "Regenerated the banner image" : "Generated the banner image",
+          description?.trim()
+            ? " from an edited description."
+            : scene.fromStory
+              ? "."
+              : " from the headline (the story reader was unavailable).",
+        ].join(""),
         version: article.version,
         userId,
       },
