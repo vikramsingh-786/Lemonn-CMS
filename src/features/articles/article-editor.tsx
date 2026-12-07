@@ -7,6 +7,8 @@ import {
   ArrowLeft,
   Bold,
   ExternalLink,
+  Eye,
+  EyeOff,
   CircleCheck,
   CircleDashed,
   CircleX,
@@ -135,6 +137,7 @@ export function ArticleEditor({
   const [wpUser, setWpUser] = useState("");
   const [wpPassword, setWpPassword] = useState("");
   const [rememberLogin, setRememberLogin] = useState(true);
+  const [showWpPassword, setShowWpPassword] = useState(false);
   const [message, setMessage] = useState<{
     kind: "error" | "conflict" | "info";
     text: string;
@@ -505,6 +508,7 @@ export function ArticleEditor({
             const login = { username: wpUser.trim(), appPassword: wpPassword.replace(/\s+/g, "") };
             if (rememberLogin) saveWordPressLogin(login);
             setWpPassword("");
+            setShowWpPassword(false);
             void sendToWordPress(login);
           }}
         >
@@ -529,15 +533,35 @@ export function ArticleEditor({
             <label htmlFor="wp-password" className="font-medium">
               Application password
             </label>
-            <input
-              id="wp-password"
-              type="password"
-              autoComplete="off"
-              value={wpPassword}
-              maxLength={100}
-              onChange={(e) => setWpPassword(e.target.value)}
-              className={cn(FIELD, "min-w-0 flex-1")}
-            />
+            <div className="relative min-w-0 flex-1">
+              <input
+                id="wp-password"
+                type={showWpPassword ? "text" : "password"}
+                autoComplete="off"
+                autoCapitalize="none"
+                autoCorrect="off"
+                spellCheck={false}
+                value={wpPassword}
+                maxLength={100}
+                onChange={(e) => setWpPassword(e.target.value)}
+                className={cn(FIELD, "w-full pr-10")}
+              />
+              <button
+                type="button"
+                onClick={() => setShowWpPassword((v) => !v)}
+                aria-label={showWpPassword ? "Hide password" : "Show password"}
+                aria-pressed={showWpPassword}
+                aria-controls="wp-password"
+                title={showWpPassword ? "Hide password" : "Show password"}
+                className="absolute inset-y-0 right-0 grid w-10 place-items-center rounded-r-md text-muted-foreground transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+              >
+                {showWpPassword ? (
+                  <EyeOff aria-hidden className="size-4" />
+                ) : (
+                  <Eye aria-hidden className="size-4" />
+                )}
+              </button>
+            </div>
           </div>
           <div className="flex flex-wrap items-center gap-2">
             <label className="flex items-center gap-1.5 text-xs text-muted-foreground">
