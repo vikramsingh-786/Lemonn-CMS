@@ -107,3 +107,56 @@ export type WorkerEnv = z.infer<typeof workerSchema>;
 export function workerEnv(): WorkerEnv {
   return workerSchema.parse(process.env);
 }
+
+const DISCLAIMER =
+  "This article is for information only and is not investment advice. Investments in securities markets are subject to market risks; read all related documents carefully before investing.";
+
+/**
+ * Sending articles to WordPress (REST API + an Application Password). Unset URL, user or password:
+ * the "Send to WordPress" button is off. Categories and post status are settings, so moving from
+ * the test category and drafts to live posts needs no code change.
+ */
+const wordpressSchema = z.object({
+  WORDPRESS_URL: optional
+    .refine(
+      (v) => v === undefined || /^https:\/\/[^\s/]+(\/[^\s]*)?$/.test(v),
+      "WORDPRESS_URL must be an https:// address, like https://example.com/wordpress",
+    )
+    .transform((v) => v?.replace(/\/+$/, "")),
+  WORDPRESS_USERNAME: optional,
+  WORDPRESS_APP_PASSWORD: optional,
+  /** Comma-separated category ids, e.g. "6396" (Stocks) or "465" (test). Unset: WordPress's default. */
+  WORDPRESS_CATEGORY_IDS: optional
+    .refine(
+      (v) => v === undefined || /^\d+(\s*,\s*\d+)*$/.test(v),
+      'WORDPRESS_CATEGORY_IDS must be category ids like "465" or "6396,471"',
+    )
+    .transform((v) => (v ? [...new Set(v.split(",").map((id) => Number(id.trim())))] : [])),
+  /** draft (default): an editor publishes in WordPress · pending: awaits review · publish: live. */
+  WORDPRESS_POST_STATUS: optional.pipe(z.enum(["draft", "pending", "publish"]).default("draft")),
+  /** Added at the end of every post. */
+  WORDPRESS_DISCLAIMER: optional.transform((v) => v ?? DISCLAIMER),
+});
+
+export type WordPressConfig = {
+  url: string;
+  username: string;
+  appPassword: string;
+  categoryIds: number[];
+  status: "draft" | "pending" | "publish";
+  disclaimer: string;
+};
+
+/** The WordPress settings, or null when the URL, user or application password is not set. */
+export function wordpressConfig(): WordPressConfig | null {
+  const env = wordpressSchema.parse(process.env);
+  if (!env.WORDPRESS_URL || !env.WORDPRESS_USERNAME || !env.WORDPRESS_APP_PASSWORD) return null;
+  return {
+    url: env.WORDPRESS_URL,
+    username: env.WORDPRESS_USERNAME,
+    appPassword: env.WORDPRESS_APP_PASSWORD,
+    categoryIds: env.WORDPRESS_CATEGORY_IDS,
+    status: env.WORDPRESS_POST_STATUS,
+    disclaimer: env.WORDPRESS_DISCLAIMER,
+  };
+}

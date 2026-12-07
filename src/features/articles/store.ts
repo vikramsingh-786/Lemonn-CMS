@@ -27,6 +27,7 @@ const WITH_EDITOR = {
 /** A rejection needs at least this much of a reason. */
 const MIN_REASON = 3;
 import { db } from "@/lib/db";
+import { wordpressConfig } from "@/lib/env";
 import {
   BLOCKING_CHECKS,
   type Article,
@@ -36,6 +37,7 @@ import {
   type ArticleStatus,
   type ArticleSummary,
 } from "./types";
+import { buildPost, pushPost, trashPost, WordPressError } from "./wordpress";
 
 const CATEGORIES = TOPICS.map((t) => t.name);
 const ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -86,6 +88,15 @@ function toArticle(row: Row): Article {
       at: e.at.toISOString(),
       userName: e.user?.name ?? null,
     })),
+    wordpress:
+      row.wpPostId !== null && row.wpLink !== null
+        ? {
+            postId: row.wpPostId,
+            link: row.wpLink,
+            status: row.wpStatus ?? "",
+            sentAt: (row.wpSentAt ?? row.updatedAt).toISOString(),
+          }
+        : null,
   };
 }
 
@@ -374,5 +385,85 @@ export async function saveArticle(id: string, input: unknown, userId: string): P
       status: 409,
       message: "This article was saved in another tab or window. Reload to see the latest version.",
     };
+  return { ok: true, article: (await getArticle(id))! };
+}
+
+export type SendResult =
+  | { ok: true; article: Article }
+  | { ok: false; status: 404 | 409 | 422 | 502 | 503; message: string };
+
+/**
+ * Sends a ready article to WordPress (admins only; the route checks): creates its post the first
+ * time and updates the same post after that. The editor's version must be current, so what is
+ * sent is what they see. The post id, link and status are saved with a "sent" history entry.
+ */
+export async function sendToWordPress(
+  id: string,
+  version: number,
+  userId: string,
+): Promise<SendResult> {
+  const config = wordpressConfig();
+  if (!config)
+    return {
+      ok: false,
+      status: 503,
+      message:
+        "WordPress isn't connected: set WORDPRESS_URL, WORDPRESS_USERNAME and WORDPRESS_APP_PASSWORD.",
+    };
+  const article = await getArticle(id);
+  if (!article) return { ok: false, status: 404, message: "Article not found." };
+  if (article.version !== version)
+    return {
+      ok: false,
+      status: 409,
+      message: "This article was saved in another tab or window. Reload to see the latest version.",
+    };
+  if (article.status !== "ready")
+    return { ok: false, status: 422, message: "Mark the article ready before sending it." };
+  const context = await getArticleContext(article);
+  if (!context)
+    return { ok: false, status: 404, message: "The research run for this article is gone." };
+
+  const existing = article.wordpress?.postId ?? null;
+  let post;
+  try {
+    post = await pushPost(config, buildPost(article, context, config), existing);
+  } catch (e) {
+    if (e instanceof WordPressError) return { ok: false, status: 502, message: e.message };
+    throw e;
+  }
+
+  // Conditional on the post id we started from: two sends racing can't both record a post.
+  const saved = await db().$transaction(async (tx) => {
+    const { count } = await tx.article.updateMany({
+      where: { id, version, wpPostId: existing },
+      data: {
+        wpPostId: post.postId,
+        wpLink: post.link,
+        wpStatus: post.status,
+        wpSentAt: new Date(),
+      },
+    });
+    if (count === 0) return false;
+    await tx.articleEvent.create({
+      data: {
+        articleId: id,
+        kind: "sent",
+        note: `${post.created ? "Created" : "Updated"} WordPress post ${post.postId} (${post.status}).`,
+        version,
+        userId,
+      },
+    });
+    return true;
+  });
+  if (!saved) {
+    // Another send or save won: don't leave a second post behind.
+    if (post.created) await trashPost(config, post.postId);
+    return {
+      ok: false,
+      status: 409,
+      message: "This article changed or was sent from another tab. Reload and try again.",
+    };
+  }
   return { ok: true, article: (await getArticle(id))! };
 }

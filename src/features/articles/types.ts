@@ -1,6 +1,6 @@
 import type { CandidateReport, DraftCheck, ResearchDraft } from "@/features/research/types";
 
-/** draft → ready (approved, checks pass) or rejected. Publishing is not connected yet. */
+/** draft → ready (approved, checks pass) or rejected. A ready article can be sent to WordPress. */
 export type ArticleStatus = "draft" | "ready" | "rejected";
 
 /** The fields an editor writes. `body` is the Markdown subset rendered by ArticleBody. */
@@ -15,7 +15,15 @@ export type ArticleFields = {
 };
 
 /** What happened to an article: the approval record. */
-export type ArticleEventKind = "created" | "saved" | "ready" | "rejected" | "restored" | "reopened";
+export type ArticleEventKind =
+  | "created"
+  | "saved"
+  | "ready"
+  | "rejected"
+  | "restored"
+  | "reopened"
+  /** Sent to WordPress (created or updated the post). */
+  | "sent";
 
 export type ArticleEvent = {
   kind: ArticleEventKind;
@@ -42,6 +50,17 @@ export type Article = ArticleFields & {
   updatedByName: string | null;
   /** Oldest first. Empty for articles edited before 4 Dec 2026 (no record was kept). */
   history: ArticleEvent[];
+  /** The WordPress post it was last sent to; null until sent. */
+  wordpress: WordPressPost | null;
+};
+
+export type WordPressPost = {
+  postId: number;
+  /** As WordPress reports it: a ?p= preview link while the post is a draft. */
+  link: string;
+  /** WordPress's status for the post after the last send (draft, pending, publish …). */
+  status: string;
+  sentAt: string;
 };
 
 export type ArticleSummary = Pick<

@@ -15,10 +15,19 @@ export type Permission =
   /** Any run, whoever owns it: continue, stop, resume, retry and delete (admin page). */
   | "runs:manage"
   /** Which news sources are on by default (admin page). */
-  | "sources:manage";
+  | "sources:manage"
+  /** Send ready articles to WordPress. */
+  | "articles:publish";
 
 const GRANTS: Record<Role, readonly Permission[]> = {
-  admin: ["research:run", "articles:edit", "users:manage", "runs:manage", "sources:manage"],
+  admin: [
+    "research:run",
+    "articles:edit",
+    "users:manage",
+    "runs:manage",
+    "sources:manage",
+    "articles:publish",
+  ],
   team: ["research:run", "articles:edit"],
   user: [],
 };

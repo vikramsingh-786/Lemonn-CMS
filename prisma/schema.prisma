@@ -98,13 +98,20 @@ model Article {
   updatedById    String?     @db.Uuid
   updatedBy      User?       @relation(fields: [updatedById], references: [id], onDelete: SetNull)
   events         ArticleEvent[]
+  /// The WordPress post this article was sent to (null until first sent). Sending again updates it.
+  wpPostId       Int?
+  /// The post's link as WordPress reports it (a ?p= preview link while it is a draft).
+  wpLink         String?
+  /// The post's WordPress status after the last send: draft | pending | publish.
+  wpStatus       String?
+  wpSentAt       DateTime?
 
   @@unique([runId, candidateId])
   @@index([status, updatedAt])
 }
 
 /// What happened to an article, by whom and when (the approval record): created | saved | ready |
-/// rejected | restored | reopened. Never edited or deleted while the article exists.
+/// rejected | restored | reopened | sent (to WordPress). Never edited or deleted while the article exists.
 model ArticleEvent {
   id        String   @id @default(uuid()) @db.Uuid
   articleId String   @db.Uuid

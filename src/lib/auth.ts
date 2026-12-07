@@ -102,6 +102,7 @@ const ACTION_LABEL: Record<Permission, string> = {
   "users:manage": "manage accounts",
   "runs:manage": "manage research runs",
   "sources:manage": "change the default news sources",
+  "articles:publish": "send articles to WordPress",
 };
 
 /**
