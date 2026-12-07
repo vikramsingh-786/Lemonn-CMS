@@ -14,7 +14,7 @@ const config = {
   accountId: "0123456789abcdef0123456789abcdef",
   token: "cf-token",
   model: "@cf/black-forest-labs/flux-1-schnell",
-  textModel: "@cf/meta/llama-3.1-8b-instruct-fast",
+  textModel: "@cf/meta/llama-3.3-70b-instruct-fp8-fast",
 };
 const target = {
   url: "https://example.com/wordpress",
@@ -58,13 +58,14 @@ describe("scenePrompt", () => {
       status: 200,
       body: { result: { response: '"A bank counter in Pune, a customer opening a deposit."' } },
     });
-    expect(await scenePrompt(story, config, fn)).toBe(
-      "A bank counter in Pune, a customer opening a deposit.",
-    );
-    expect(calls[0]!.url).toContain("/ai/run/@cf/meta/llama-3.1-8b-instruct-fast");
+    const prompt = await scenePrompt(story, config, fn);
+    expect(prompt).toMatch(/^A bank counter in Pune, a customer opening a deposit\. Editorial/);
+    expect(calls[0]!.url).toContain("/ai/run/@cf/meta/llama-3.3-70b-instruct-fp8-fast");
     const sent = JSON.parse(calls[0]!.init.body as string);
     expect(sent.messages[1].content).toContain("Bank of Maharashtra hikes FD rates");
     expect(sent.messages[1].content).toContain("The bank raised rates.");
+    // Pictures without writing: the image model can't spell.
+    expect(sent.messages[0].content).toMatch(/Never include charts/);
   });
 
   it("falls back to the headline and summary when the text model fails", async () => {

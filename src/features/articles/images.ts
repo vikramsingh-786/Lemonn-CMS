@@ -11,12 +11,26 @@ export function imagePrompt(article: Pick<Article, "headline" | "summary">): str
   return `${article.headline.trim()}\n\n${article.summary.trim()}`.slice(0, MAX_PROMPT);
 }
 
-/** How the text model is asked to turn a story into one picture. */
-const SCENE_INSTRUCTION =
-  "You write prompts for an image generator. Read the news story and describe ONE picture that " +
-  "shows its main point, so a reader understands the story at a glance. Describe the scene " +
-  "concretely: what and who is in it, where, and what is happening. Under 80 words. Reply with " +
-  "the description only.";
+/**
+ * How the text model is asked to turn a story into one picture. The image model can't write, so
+ * anything with words or numbers (charts, screens, signs, documents) comes out as garbled text and
+ * made-up figures: the picture shows the story through real people, places and things instead.
+ */
+const SCENE_INSTRUCTION = [
+  "You write prompts for an image generator that cannot write words or numbers.",
+  "Read the Indian business news story and describe ONE realistic photograph that shows what the",
+  "story means for real people or businesses, so a reader gets the point at a glance.",
+  "Show it through people, places, objects, actions and mood: for example a shopper picking fewer",
+  "items in a kirana store for slowing FMCG sales, or a couple at a bank counter for higher deposit",
+  "rates, or a busy factory floor for a company expanding.",
+  "Never include charts, graphs, arrows, screens, tickers, signboards, documents, logos, newspapers,",
+  "banners or any visible words, letters or numbers.",
+  "Set it in India. Say the lighting and the camera framing (wide shot).",
+  "Under 70 words. Reply with the description only, as one paragraph.",
+].join(" ");
+
+/** Added to every picture description, for one consistent editorial look. */
+const STYLE = "Editorial news photograph, natural light, shallow depth of field, photorealistic.";
 
 /**
  * Turns the story into a picture description with a Cloudflare text model (same token, free
@@ -53,10 +67,7 @@ export async function scenePrompt(
     } | null;
     const scene = body?.result?.response;
     if (response.ok && typeof scene === "string" && scene.trim().length > 0)
-      return scene
-        .trim()
-        .replace(/^["']|["']$/g, "")
-        .slice(0, MAX_PROMPT);
+      return `${scene.trim().replace(/^["']|["']$/g, "")} ${STYLE}`.slice(0, MAX_PROMPT);
     console.error("scene prompt failed", { status: response.status });
   } catch {
     console.error("scene prompt failed: unreachable or timed out");

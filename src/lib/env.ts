@@ -215,9 +215,10 @@ const imageSchema = z.object({
   CLOUDFLARE_PROMPT_MODEL: optional
     .refine(
       (v) => v === undefined || /^@cf\/[a-z0-9._/-]+$/i.test(v),
-      "CLOUDFLARE_PROMPT_MODEL must be a Workers AI model like @cf/meta/llama-3.1-8b-instruct-fast",
+      "CLOUDFLARE_PROMPT_MODEL must be a Workers AI model like @cf/meta/llama-3.3-70b-instruct-fp8-fast",
     )
-    .transform((v) => v ?? "@cf/meta/llama-3.1-8b-instruct-fast"),
+    // The larger model understands the story better; a description costs only a few neurons.
+    .transform((v) => v ?? "@cf/meta/llama-3.3-70b-instruct-fp8-fast"),
 });
 
 export type ImageConfig = { accountId: string; token: string; model: string; textModel: string };
