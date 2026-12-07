@@ -4,6 +4,7 @@ import { useEffect } from "react";
 import Link from "next/link";
 import { ArrowLeft } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
+import { ArticleReview } from "./article-review";
 import { DiscoveredStories } from "./discovered-stories";
 import { OffTopicStories } from "./off-topic-stories";
 import { ResearchFeed } from "./research-panel";
@@ -11,11 +12,13 @@ import { ResearchProgress } from "./research-progress";
 import { can, type SessionUser } from "@/lib/roles";
 import { CancelResearch } from "./cancel-research";
 import { useResearchRun } from "./use-research-run";
+import { useRunArticles } from "./use-run-articles";
 import { VerificationReview } from "./verification-review";
 
 /**
- * Internal view of one run: pipeline counts, source coverage, discovered and ranked stories,
- * verification evidence and the live feed. Drives the run while it is unfinished, like the home.
+ * One run: the drafts it wrote (as on the dashboard, which shows only the latest run), pipeline
+ * counts, source coverage, discovered and ranked stories, verification evidence and the live feed.
+ * Drives the run while it is unfinished, like the home.
  */
 export function ResearchDetails({ runId, user }: { runId: string; user: SessionUser }) {
   const {
@@ -36,6 +39,20 @@ export function ResearchDetails({ runId, user }: { runId: string; user: SessionU
     void load(runId);
   }, [load, runId]);
 
+  // Opened from "Drafts" on /runs (#articles): the section exists only once the run has loaded.
+  const loaded = run !== null;
+  useEffect(() => {
+    if (loaded && window.location.hash === "#articles")
+      document.getElementById("articles")?.scrollIntoView();
+  }, [loaded]);
+
+  const drafts = run?.drafts ?? [];
+  // This run's drafts and their articles, and opening one in the editor.
+  const { articles, opening, editError, editDraft } = useRunArticles(
+    run ? runId : undefined,
+    drafts.length,
+  );
+
   return (
     <>
       <div className="flex flex-col gap-3">
@@ -44,7 +61,7 @@ export function ResearchDetails({ runId, user }: { runId: string; user: SessionU
           className="inline-flex w-fit items-center gap-1.5 rounded text-sm text-muted-foreground hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
         >
           <ArrowLeft aria-hidden className="size-4" />
-          Dashboard and drafts
+          Dashboard
         </Link>
         <div>
           <Badge variant="neutral">Internal</Badge>
@@ -52,7 +69,7 @@ export function ResearchDetails({ runId, user }: { runId: string; user: SessionU
             Research details
           </h1>
           <p className="mt-2 max-w-2xl text-sm text-muted-foreground sm:text-base">
-            How this run found, ranked and verified its stories. Final drafts are on the dashboard.
+            The drafts this run wrote, and how it found, ranked and verified its stories.
           </p>
           <p className="mt-2 font-mono text-xs text-muted-foreground">
             Run {runId}
@@ -72,9 +89,9 @@ export function ResearchDetails({ runId, user }: { runId: string; user: SessionU
         </p>
       )}
 
-      {error && (
+      {(error || editError) && (
         <p role="alert" className="text-sm text-destructive">
-          {error}
+          {editError ?? error}
         </p>
       )}
       {notFound && (
@@ -93,6 +110,21 @@ export function ResearchDetails({ runId, user }: { runId: string; user: SessionU
           </aside>
           <div className="flex min-w-0 flex-col gap-5">
             <ResearchProgress run={run} />
+            <ArticleReview
+              drafts={drafts}
+              hasRun={!running}
+              cancelled={run.stage === "cancelled"}
+              articles={articles}
+              onEdit={(draft) => void editDraft(draft)}
+              canEdit={can(user.role, "articles:edit")}
+              canRun={canRetry}
+              opening={opening}
+              pending={run.draftQueue
+                .filter((q) => !drafts.some((d) => d.candidateId === q.candidateId))
+                .map((q) => ({ headline: q.headline, reason: q.draftError ?? "Not drafted yet." }))}
+              onRetryDrafts={() => void retry("draft")}
+              busy={running}
+            />
             <DiscoveredStories
               run={run}
               busy={running}

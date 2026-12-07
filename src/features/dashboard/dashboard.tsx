@@ -1,12 +1,10 @@
 "use client";
 
-import { useEffect, useState, useTransition } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import { ArrowRight } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
-import type { ArticleSummary } from "@/features/articles/types";
-import type { ConfiguredSource, ResearchDraft } from "@/features/research/types";
+import type { ConfiguredSource } from "@/features/research/types";
 import { can, type SessionUser } from "@/lib/roles";
 import { ArticleReview } from "./article-review";
 import { DashboardSummary } from "./dashboard-summary";
@@ -14,6 +12,7 @@ import { NewsSources } from "./news-sources";
 import { ResearchControls } from "./research-controls";
 import { ResearchPanel } from "./research-panel";
 import { useResearchRun } from "./use-research-run";
+import { useRunArticles } from "./use-run-articles";
 
 /**
  * Home: start research, follow its progress, and review the final drafts. The internal details
@@ -34,16 +33,6 @@ export function Dashboard({
   const canRun = can(user.role, "research:run");
   const canEdit = can(user.role, "articles:edit");
   const [sources, setSources] = useState<ConfiguredSource[]>(defaultSources);
-  const [articles, setArticles] = useState<Record<string, ArticleSummary>>({});
-  /** The draft whose article is being created, then the one whose editor is loading. */
-  const [creating, setCreating] = useState<string | null>(null);
-  const [target, setTarget] = useState<string | null>(null);
-  // Pending only until the editor has loaded; coming back to this page (its state is kept) never
-  // shows a stale "Opening…".
-  const [navigating, startNavigation] = useTransition();
-  const opening = creating ?? (navigating ? target : null);
-  const [editError, setEditError] = useState<string | null>(null);
-  const router = useRouter();
   const {
     run,
     status,
@@ -61,49 +50,8 @@ export function Dashboard({
   const runId = run?.runId;
   const draftCount = run?.drafts.length ?? 0;
 
-  // Which drafts already have an article (and its status), for the cards and filters.
-  useEffect(() => {
-    if (!runId || draftCount === 0) return;
-    let live = true;
-    fetch(`/api/articles?runId=${runId}`)
-      .then((r) => (r.ok ? (r.json() as Promise<{ articles: ArticleSummary[] }>) : null))
-      .then((data) => {
-        if (live && data)
-          setArticles(Object.fromEntries(data.articles.map((a) => [a.candidateId, a])));
-      })
-      .catch(() => {});
-    return () => {
-      live = false;
-    };
-  }, [runId, draftCount]);
-
-  /** Opens the editor; the first time, the server creates the article from the AI draft. */
-  async function editDraft(draft: ResearchDraft) {
-    if (!runId) return;
-    const open = (articleId: string) => {
-      setTarget(draft.id);
-      startNavigation(() => router.push(`/articles/${articleId}`));
-    };
-    const existing = articles[draft.candidateId];
-    if (existing) return open(existing.id);
-    setCreating(draft.id);
-    setEditError(null);
-    const response = await fetch("/api/articles", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ runId, candidateId: draft.candidateId }),
-    }).catch(() => null);
-    if (response?.status === 401) {
-      router.push(
-        `/login?expired=1&next=${encodeURIComponent(window.location.pathname + window.location.search)}`,
-      );
-      return;
-    }
-    const data = response?.ok ? ((await response.json()) as { id: string }) : null;
-    setCreating(null);
-    if (!data) return setEditError("Could not open the editor for this draft. Try again.");
-    open(data.id);
-  }
+  // Which drafts already have an article (and its status), and opening one in the editor.
+  const { articles, opening, editError, editDraft } = useRunArticles(runId, draftCount);
 
   useEffect(() => {
     // Revisit / refresh: reload the run named in the URL; without one (new tab, refresh before
