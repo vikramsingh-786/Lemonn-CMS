@@ -2,11 +2,21 @@
 
 import { useState } from "react";
 import Link from "next/link";
-import { ArrowRight, FileText } from "lucide-react";
+import { useRouter } from "next/navigation";
+import { ArrowRight, FileText, Send, TriangleAlert } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Dialog } from "@/components/ui/dialog";
 import { formatIst } from "@/features/dashboard/format";
 import { cn } from "@/lib/utils";
 import { STATUS_LABEL, type ArticleStatus, type ArticleSummary } from "./types";
+import { sendArticle } from "./wordpress-send";
+
+type Report = {
+  kind: "info" | "error";
+  text: string;
+  failures: { id: string; headline: string; message: string }[];
+};
 
 const FILTERS: { value: ArticleStatus | "all"; label: string }[] = [
   { value: "all", label: "All" },
@@ -16,34 +26,146 @@ const FILTERS: { value: ArticleStatus | "all"; label: string }[] = [
 ];
 
 /** Every edited article across research runs, newest edit first, filterable by status. */
-export function ArticlesList({ articles }: { articles: ArticleSummary[] }) {
+export function ArticlesList({
+  articles,
+  canPublish = false,
+  wordpress = "not_configured",
+}: {
+  articles: ArticleSummary[];
+  /** Admins: may send approved articles to WordPress. */
+  canPublish?: boolean;
+  /** Who sends to WordPress (WORDPRESS_SEND_FROM), or not_configured. */
+  wordpress?: "browser" | "server" | "not_configured";
+}) {
   const [filter, setFilter] = useState<ArticleStatus | "all">("all");
+  const [confirming, setConfirming] = useState(false);
+  const [progress, setProgress] = useState<{ done: number; total: number } | null>(null);
+  const [report, setReport] = useState<Report | null>(null);
+  const router = useRouter();
+  // Approved and never sent, or changed since it was sent.
+  const toSend = articles.filter((a) => a.needsSend);
+
+  /** Sends every approved article that needs it, one at a time, then refreshes the list. */
+  async function sendAll() {
+    if (wordpress === "not_configured") return;
+    setConfirming(false);
+    setReport(null);
+    let sent = 0;
+    let fieldIssues = 0;
+    let dryRun = false;
+    let stopped: string | null = null;
+    const failures: Report["failures"] = [];
+    for (const [i, a] of toSend.entries()) {
+      setProgress({ done: i, total: toSend.length });
+      const outcome = await sendArticle(a.id, a.version, wordpress);
+      if (outcome.kind === "sent") {
+        sent++;
+        if (outcome.fieldsNote) fieldIssues++;
+      } else if (outcome.kind === "dry_run") {
+        dryRun = true;
+      } else if (outcome.kind === "needs_login") {
+        stopped =
+          "No WordPress login is saved in this browser. Open any approved article, click Send to WordPress once to enter it, then try again.";
+        break;
+      } else {
+        failures.push({ id: a.id, headline: a.headline, message: outcome.message });
+        // Unreachable, firewall or refused login: the rest would fail the same way.
+        if (outcome.blocking) {
+          stopped = `Stopped after this error; ${toSend.length - i - 1} not tried.`;
+          break;
+        }
+      }
+    }
+    setProgress(null);
+    setReport({
+      kind: failures.length > 0 || stopped || fieldIssues > 0 ? "error" : "info",
+      text: dryRun
+        ? "Dry run: nothing was sent. The exact requests are in the browser console (F12 → Console)."
+        : [
+            `Sent ${sent} of ${toSend.length} to WordPress.`,
+            fieldIssues > 0 &&
+              `${fieldIssues} saved without their SEO fields (see each article's History).`,
+            stopped,
+          ]
+            .filter(Boolean)
+            .join(" "),
+      failures,
+    });
+    router.refresh();
+  }
   const visible = filter === "all" ? articles : articles.filter((a) => a.status === filter);
   const count = (f: ArticleStatus | "all") =>
     f === "all" ? articles.length : articles.filter((a) => a.status === f).length;
 
   return (
     <section className="surface-raised rounded-lg border border-border bg-card">
-      <div className="border-b border-border px-5 py-4 sm:px-6">
-        <div role="group" aria-label="Filter by status" className="flex flex-wrap gap-2">
-          {FILTERS.map((f) => (
-            <button
-              key={f.value}
-              type="button"
-              aria-pressed={filter === f.value}
-              onClick={() => setFilter(f.value)}
-              className={cn(
-                "pill-raised inline-flex h-9 items-center gap-1.5 rounded-full px-4 text-xs font-medium transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none",
-                filter === f.value
-                  ? "bg-foreground text-background"
-                  : "bg-muted text-muted-foreground hover:text-foreground",
-              )}
+      <div className="flex flex-col gap-3 border-b border-border px-5 py-4 sm:px-6">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div role="group" aria-label="Filter by status" className="flex flex-wrap gap-2">
+            {FILTERS.map((f) => (
+              <button
+                key={f.value}
+                type="button"
+                aria-pressed={filter === f.value}
+                onClick={() => setFilter(f.value)}
+                className={cn(
+                  "pill-raised inline-flex h-9 items-center gap-1.5 rounded-full px-4 text-xs font-medium transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none",
+                  filter === f.value
+                    ? "bg-foreground text-background"
+                    : "bg-muted text-muted-foreground hover:text-foreground",
+                )}
+              >
+                {f.label}
+                <span className="tabular-nums opacity-70">{count(f.value)}</span>
+              </button>
+            ))}
+          </div>
+          {canPublish && (
+            <Button
+              size="sm"
+              onClick={() => setConfirming(true)}
+              disabled={wordpress === "not_configured" || toSend.length === 0 || progress !== null}
+              title={
+                wordpress === "not_configured"
+                  ? "WordPress isn't connected yet (WORDPRESS_* settings)"
+                  : toSend.length === 0
+                    ? "Every approved article is already in WordPress"
+                    : undefined
+              }
             >
-              {f.label}
-              <span className="tabular-nums opacity-70">{count(f.value)}</span>
-            </button>
-          ))}
+              <Send aria-hidden />
+              {progress
+                ? `Sending ${progress.done + 1} of ${progress.total}…`
+                : `Send all approved (${toSend.length})`}
+            </Button>
+          )}
         </div>
+        {report && (
+          <div
+            role={report.kind === "error" ? "alert" : "status"}
+            className="rounded-2xl bg-muted px-4 py-3 text-sm"
+          >
+            <p className={report.kind === "error" ? "text-warning" : undefined}>{report.text}</p>
+            {report.failures.length > 0 && (
+              <ul className="mt-2 space-y-1 text-xs text-muted-foreground">
+                {report.failures.map((f) => (
+                  <li key={f.id} className="flex gap-1.5">
+                    <TriangleAlert aria-hidden className="mt-0.5 size-3 shrink-0 text-warning" />
+                    <span>
+                      <Link
+                        href={`/articles/${f.id}`}
+                        className="font-medium text-foreground hover:underline"
+                      >
+                        {f.headline}
+                      </Link>{" "}
+                      · {f.message}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        )}
       </div>
       {visible.length === 0 ? (
         <div className="flex flex-col items-center px-6 py-14 text-center">
@@ -81,6 +203,12 @@ export function ArticlesList({ articles }: { articles: ArticleSummary[] }) {
                       {STATUS_LABEL[a.status]}
                     </Badge>
                     <Badge variant="outline">{a.category}</Badge>
+                    {a.wordpressStatus !== null && !a.needsSend && (
+                      <Badge variant="neutral">WordPress · {a.wordpressStatus || "sent"}</Badge>
+                    )}
+                    {a.needsSend && a.wordpressStatus !== null && (
+                      <Badge variant="warning">Changed since sent</Badge>
+                    )}
                     <span className="text-muted-foreground">
                       {a.approvedAt
                         ? `Approved ${formatIst(a.approvedAt)} by ${a.approvedByName ?? "a removed account"}`
@@ -98,6 +226,27 @@ export function ArticlesList({ articles }: { articles: ArticleSummary[] }) {
           ))}
         </ul>
       )}
+      <Dialog
+        open={confirming}
+        onClose={() => setConfirming(false)}
+        title={`Send ${toSend.length} approved article${toSend.length === 1 ? "" : "s"} to WordPress?`}
+        actions={
+          <>
+            <Button variant="outline" onClick={() => setConfirming(false)}>
+              Cancel
+            </Button>
+            <Button onClick={() => void sendAll()}>
+              <Send aria-hidden />
+              Send {toSend.length}
+            </Button>
+          </>
+        }
+      >
+        Each approved article that is not in WordPress yet, or changed since it was sent, becomes or
+        updates its WordPress post.
+        {wordpress === "browser" &&
+          " This browser sends them, so stay on the company VPN and keep this page open until it finishes."}
+      </Dialog>
     </section>
   );
 }

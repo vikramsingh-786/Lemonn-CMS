@@ -31,13 +31,8 @@ import type { ClaimStatus, DraftCheck } from "@/features/research/types";
 import { cn } from "@/lib/utils";
 import { prefixLines, wrapSelection, type Edit } from "./editing";
 import { ArticleBody } from "./markdown";
-import { pushPost, trashPost, WordPressError } from "./wordpress-api";
-import {
-  forgetWordPressLogin,
-  readWordPressLogin,
-  saveWordPressLogin,
-  type WordPressLogin,
-} from "./wordpress-login";
+import { saveWordPressLogin, type WordPressLogin } from "./wordpress-login";
+import { sendArticle } from "./wordpress-send";
 import {
   BLOCKING_CHECKS,
   STATUS_LABEL,
@@ -47,7 +42,6 @@ import {
   type ArticleFields,
   type ArticleSaveRequest,
   type ArticleStatus,
-  type WordPressPrepared,
 } from "./types";
 
 const CHECK_LABEL: Record<DraftCheck["check"], string> = {
@@ -211,114 +205,41 @@ export function ArticleEditor({
     [fields, saved.id, saved.version, confirmPartial, confirmWarnings, reason, router],
   );
 
-  /** POST to one of our WordPress routes; the article (or prepared post) or a message. */
-  const wpRoute = useCallback(
-    async <T,>(
-      path: string,
-      body: unknown,
-    ): Promise<{ data: T } | { error: string; status: number }> => {
-      const response = await fetch(`/api/articles/${saved.id}/wordpress${path}`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(body),
-      });
-      const data = (await response.json().catch(() => null)) as
-        (T & { error?: undefined }) | { error: { message: string } } | null;
-      if (!response.ok || !data || data.error)
-        return {
-          error: data?.error?.message ?? `Sending to WordPress failed (${response.status}).`,
-          status: response.status,
-        };
-      return { data };
-    },
-    [saved.id],
-  );
-
   const sendToWordPress = useCallback(
     async (login?: WordPressLogin) => {
+      if (wordpress === "not_configured") return;
       setMessage(null);
       setSending(true);
-      try {
-        let outcome: { data: Article } | { error: string; status: number };
-        if (wordpress === "server") {
-          outcome = await wpRoute<Article>("", { version: saved.version });
-        } else {
-          const prepared = await wpRoute<WordPressPrepared>("/prepare", { version: saved.version });
-          if ("error" in prepared) {
-            setMessage({
-              kind: prepared.status === 409 ? "conflict" : "error",
-              text: prepared.error,
-            });
-            return;
-          }
-          const { url, postType, post, fields, dryRun, existingId, login: shared } = prepared.data;
-          if (dryRun) {
-            // WORDPRESS_DRY_RUN: show exactly what would be sent (never the password).
-            console.info("WordPress dry run (nothing sent)", {
-              request: `POST ${url}/wp-json/wp/v2/${postType}${existingId ? `/${existingId}` : ""}`,
-              body: post,
-              ...(Object.keys(fields).length > 0 && {
-                then: `POST ${url}/wp-json/acf/v3/${postType}/<post id>`,
-                fields,
-              }),
-            });
-            setMessage({
-              kind: "info",
-              text: "Dry run: nothing was sent. The exact request is in the browser console (F12 → Console).",
-            });
-            return;
-          }
-          // The shared login from the server's settings, else this admin's own (asked once).
-          const creds = shared ?? login ?? readWordPressLogin();
-          if (!creds) {
-            setAskingLogin(true);
-            return;
-          }
-          const target = { url, postType, ...creds };
-          let result;
-          try {
-            result = await pushPost(target, post, existingId, fetch, fields);
-          } catch (e) {
-            const refused = e instanceof WordPressError && e.httpStatus === 401;
-            if (refused && !shared) forgetWordPressLogin();
-            setMessage({
-              kind: "error",
-              text:
-                refused && shared
-                  ? "WordPress refused the saved login (401). Check WORDPRESS_USERNAME and WORDPRESS_APP_PASSWORD in Vercel, then redeploy."
-                  : e instanceof WordPressError
-                    ? e.message
-                    : "Sending to WordPress failed.",
-            });
-            return;
-          }
-          outcome = await wpRoute<Article>("/record", {
-            version: saved.version,
-            existingId,
-            result,
-          });
-          // Not recorded (another tab sent or saved first): don't leave a second post behind.
-          if ("error" in outcome && result.created) await trashPost(target, result.postId);
-        }
-        if ("error" in outcome) {
-          setMessage({ kind: outcome.status === 409 ? "conflict" : "error", text: outcome.error });
+      const outcome = await sendArticle(saved.id, saved.version, wordpress, login);
+      setSending(false);
+      switch (outcome.kind) {
+        case "needs_login":
+          setAskingLogin(true);
           return;
+        case "dry_run":
+          setMessage({
+            kind: "info",
+            text: "Dry run: nothing was sent. The exact request is in the browser console (F12 → Console).",
+          });
+          return;
+        case "failed":
+          setMessage({
+            kind: outcome.status === 409 ? "conflict" : "error",
+            text: outcome.message,
+          });
+          return;
+        case "sent": {
+          const data = outcome.article;
+          setSaved(data);
+          setAskingLogin(false);
+          setMessage({
+            kind: outcome.fieldsNote ? "error" : "info",
+            text: `Sent to WordPress as ${data.wordpress?.status === "publish" ? "a published post" : `a ${data.wordpress?.status ?? "draft"} post`}.${outcome.fieldsNote ? ` ${outcome.fieldsNote}` : ""}`,
+          });
         }
-        const data = outcome.data;
-        setSaved(data);
-        setAskingLogin(false);
-        const fieldsNote = data.history.at(-1)?.note.match(/SEO fields not saved: .*/)?.[0];
-        setMessage({
-          kind: fieldsNote ? "error" : "info",
-          text: `Sent to WordPress as ${data.wordpress?.status === "publish" ? "a published post" : `a ${data.wordpress?.status ?? "draft"} post`}.${fieldsNote ? ` ${fieldsNote}` : ""}`,
-        });
-      } catch {
-        setMessage({ kind: "error", text: "Could not reach the server. Nothing was recorded." });
-      } finally {
-        setSending(false);
       }
     },
-    [saved.version, wordpress, wpRoute],
+    [saved.id, saved.version, wordpress],
   );
 
   // Back from signing in again: text that couldn't be saved, kept in this browser (read without
