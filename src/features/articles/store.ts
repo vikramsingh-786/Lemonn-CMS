@@ -39,12 +39,7 @@ import {
   type WordPressPrepared,
 } from "./types";
 import { buildPost } from "./wordpress";
-import {
-  pushPost,
-  trashPost,
-  WordPressError,
-  type WordPressResult,
-} from "./wordpress-api";
+import { pushPost, trashPost, WordPressError, type WordPressResult } from "./wordpress-api";
 
 const CATEGORIES = TOPICS.map((t) => t.name);
 const ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
