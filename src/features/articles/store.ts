@@ -519,7 +519,12 @@ export async function prepareWordPressSend(
     };
   return {
     ok: true,
-    prepared: { url: ready.config.url, post: ready.post, existingId: ready.existingId },
+    prepared: {
+      url: ready.config.url,
+      post: ready.post,
+      existingId: ready.existingId,
+      ...(ready.config.credentials && { login: ready.config.credentials }),
+    },
   };
 }
 
