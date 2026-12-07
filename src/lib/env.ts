@@ -127,9 +127,21 @@ const wordpressSchema = z.object({
     )
     .transform((v) => v?.replace(/\/+$/, "")),
   WORDPRESS_SEND_FROM: optional.pipe(z.enum(["browser", "server"]).default("browser")),
+  /** The post type's REST base: lemonn_news (default, the news post type) or posts. */
+  WORDPRESS_POST_TYPE: optional
+    .refine(
+      (v) => v === undefined || /^[a-z0-9_-]+$/.test(v),
+      "WORDPRESS_POST_TYPE must be a post type's REST base, like lemonn_news or posts",
+    )
+    .transform((v) => v ?? "lemonn_news"),
+  /** "1": "Send to WordPress" shows the exact request and sends nothing. */
+  WORDPRESS_DRY_RUN: optional.transform((v) => v === "1"),
   WORDPRESS_USERNAME: optional,
   WORDPRESS_APP_PASSWORD: optional,
-  /** Comma-separated category ids, e.g. "6396" (Stocks) or "465" (test). Unset: WordPress's default. */
+  /**
+   * Comma-separated category ids, e.g. "6396" (Stocks) or "465" (test), for WORDPRESS_POST_TYPE=posts
+   * only (the lemonn_news post type has no categories). Unset: WordPress's default.
+   */
   WORDPRESS_CATEGORY_IDS: optional
     .refine(
       (v) => v === undefined || /^\d+(\s*,\s*\d+)*$/.test(v),
@@ -144,6 +156,8 @@ const wordpressSchema = z.object({
 
 export type WordPressConfig = {
   url: string;
+  postType: string;
+  dryRun: boolean;
   sendFrom: "browser" | "server";
   /**
    * WORDPRESS_USERNAME and WORDPRESS_APP_PASSWORD. Server mode: the server's login. Browser mode:
@@ -170,6 +184,8 @@ export function wordpressConfig(): WordPressConfig | null {
   if (env.WORDPRESS_SEND_FROM === "server" && !credentials) return null;
   return {
     url: env.WORDPRESS_URL,
+    postType: env.WORDPRESS_POST_TYPE,
+    dryRun: env.WORDPRESS_DRY_RUN,
     sendFrom: env.WORDPRESS_SEND_FROM,
     credentials,
     categoryIds: env.WORDPRESS_CATEGORY_IDS,

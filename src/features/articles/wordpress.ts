@@ -1,7 +1,7 @@
 import "server-only";
 import type { WordPressConfig } from "@/lib/env";
 import { parseBlocks } from "./markdown";
-import type { WordPressPayload } from "./wordpress-api";
+import type { WordPressFields, WordPressPayload } from "./wordpress-api";
 import type { Article, ArticleContext } from "./types";
 
 const escapeHtml = (s: string) =>
@@ -55,11 +55,11 @@ export function slugOf(headline: string): string {
   return slug.length <= 80 ? slug : slug.slice(0, 80).replace(/-[^-]*$/, "");
 }
 
-/** The post for an article: its text, a source credit and the disclaimer, in the configured status and categories. */
+/** The post for an article: its text, a source credit and the disclaimer, in the configured status (and categories, for ordinary posts). */
 export function buildPost(
   article: Pick<Article, "headline" | "summary" | "body">,
   context: Pick<ArticleContext, "story">,
-  config: Pick<WordPressConfig, "status" | "categoryIds" | "disclaimer">,
+  config: Pick<WordPressConfig, "status" | "categoryIds" | "disclaimer" | "postType">,
 ): WordPressPayload {
   const { publisher, url } = context.story;
   const source = /^https?:\/\//i.test(url)
@@ -75,7 +75,28 @@ export function buildPost(
     excerpt: article.summary,
     slug: slugOf(article.headline),
     status: config.status,
-    ...(config.categoryIds.length > 0 && { categories: config.categoryIds }),
+    // Only ordinary posts have categories (the lemonn_news post type has none).
+    ...(config.postType === "posts" &&
+      config.categoryIds.length > 0 && { categories: config.categoryIds }),
+  };
+}
+
+/**
+ * The post's ACF fields (the "Lemonn News" field group's seo group): SEO title, description, and
+ * the tags as keywords. canonical is left to the page itself (pointing it at the source publisher
+ * would hand them the search credit). Ordinary posts get none.
+ */
+export function buildFields(
+  article: Pick<Article, "seoTitle" | "seoDescription" | "tags">,
+  config: Pick<WordPressConfig, "postType">,
+): WordPressFields {
+  if (config.postType === "posts") return {};
+  return {
+    seo: {
+      title: article.seoTitle,
+      description: article.seoDescription,
+      keywords: article.tags.join(", "),
+    },
   };
 }
 

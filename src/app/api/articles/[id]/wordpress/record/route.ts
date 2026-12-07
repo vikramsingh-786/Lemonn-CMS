@@ -13,6 +13,8 @@ const body = z
         link: z.url({ protocol: /^https$/ }).max(2000),
         status: z.string().trim().min(1).max(40),
         created: z.boolean(),
+        fieldsSaved: z.boolean().nullable().optional(),
+        fieldsError: z.string().max(500).optional(),
       })
       .strict(),
   })

@@ -251,17 +251,33 @@ export function ArticleEditor({
             });
             return;
           }
-          const { url, post, existingId, login: shared } = prepared.data;
+          const { url, postType, post, fields, dryRun, existingId, login: shared } = prepared.data;
+          if (dryRun) {
+            // WORDPRESS_DRY_RUN: show exactly what would be sent (never the password).
+            console.info("WordPress dry run (nothing sent)", {
+              request: `POST ${url}/wp-json/wp/v2/${postType}${existingId ? `/${existingId}` : ""}`,
+              body: post,
+              ...(Object.keys(fields).length > 0 && {
+                then: `POST ${url}/wp-json/acf/v3/${postType}/<post id>`,
+                fields,
+              }),
+            });
+            setMessage({
+              kind: "info",
+              text: "Dry run: nothing was sent. The exact request is in the browser console (F12 → Console).",
+            });
+            return;
+          }
           // The shared login from the server's settings, else this admin's own (asked once).
           const creds = shared ?? login ?? readWordPressLogin();
           if (!creds) {
             setAskingLogin(true);
             return;
           }
-          const target = { url, ...creds };
+          const target = { url, postType, ...creds };
           let result;
           try {
-            result = await pushPost(target, post, existingId);
+            result = await pushPost(target, post, existingId, fetch, fields);
           } catch (e) {
             const refused = e instanceof WordPressError && e.httpStatus === 401;
             if (refused && !shared) forgetWordPressLogin();
@@ -291,9 +307,10 @@ export function ArticleEditor({
         const data = outcome.data;
         setSaved(data);
         setAskingLogin(false);
+        const fieldsNote = data.history.at(-1)?.note.match(/SEO fields not saved: .*/)?.[0];
         setMessage({
-          kind: "info",
-          text: `Sent to WordPress as ${data.wordpress?.status === "publish" ? "a published post" : `a ${data.wordpress?.status ?? "draft"} post`}.`,
+          kind: fieldsNote ? "error" : "info",
+          text: `Sent to WordPress as ${data.wordpress?.status === "publish" ? "a published post" : `a ${data.wordpress?.status ?? "draft"} post`}.${fieldsNote ? ` ${fieldsNote}` : ""}`,
         });
       } catch {
         setMessage({ kind: "error", text: "Could not reach the server. Nothing was recorded." });

@@ -38,7 +38,7 @@ import {
   type ArticleSummary,
   type WordPressPrepared,
 } from "./types";
-import { buildPost } from "./wordpress";
+import { buildFields, buildPost } from "./wordpress";
 import { pushPost, trashPost, WordPressError, type WordPressResult } from "./wordpress-api";
 
 const CATEGORIES = TOPICS.map((t) => t.name);
@@ -429,6 +429,7 @@ async function prepare(id: string, version: number) {
     ok: true as const,
     config,
     post: buildPost(article, context, config),
+    fields: buildFields(article, config),
     existingId: article.wordpress?.postId ?? null,
   };
 }
@@ -443,6 +444,7 @@ async function record(
   version: number,
   existingId: number | null,
   result: WordPressResult & { created: boolean },
+  postType: string,
   userId: string,
 ): Promise<boolean> {
   return db().$transaction(async (tx) => {
@@ -460,7 +462,13 @@ async function record(
       data: {
         articleId: id,
         kind: "sent",
-        note: `${result.created ? "Created" : "Updated"} WordPress post ${result.postId} (${result.status}).`,
+        note: [
+          `${result.created ? "Created" : "Updated"} WordPress ${postType === "posts" ? "post" : postType} ${result.postId} (${result.status}).`,
+          result.fieldsSaved === false &&
+            `SEO fields not saved: ${result.fieldsError ?? "unknown error"}`,
+        ]
+          .filter(Boolean)
+          .join(" "),
         version,
         userId,
       },
@@ -482,23 +490,38 @@ export async function sendToWordPress(
 ): Promise<SendResult> {
   const ready = await prepare(id, version);
   if (!ready.ok) return ready;
-  const { config, post, existingId } = ready;
+  const { config, post, fields, existingId } = ready;
   if (config.sendFrom !== "server" || !config.credentials)
     return {
       ok: false,
       status: 422,
       message: "WordPress is set to send from the browser (WORDPRESS_SEND_FROM=browser).",
     };
+  const target = { url: config.url, postType: config.postType, ...config.credentials };
+  if (config.dryRun) {
+    console.info("WordPress dry run (nothing sent)", {
+      target: config.url,
+      postType: config.postType,
+      existingId,
+      post,
+      fields,
+    });
+    return {
+      ok: false,
+      status: 422,
+      message: "Dry run (WORDPRESS_DRY_RUN=1): nothing was sent. The request is in the server log.",
+    };
+  }
   let result;
   try {
-    result = await pushPost({ url: config.url, ...config.credentials }, post, existingId);
+    result = await pushPost(target, post, existingId, fetch, fields);
   } catch (e) {
     if (e instanceof WordPressError) return { ok: false, status: 502, message: e.message };
     throw e;
   }
-  if (!(await record(id, version, existingId, result, userId))) {
+  if (!(await record(id, version, existingId, result, config.postType, userId))) {
     // Another send or save won: don't leave a second post behind.
-    if (result.created) await trashPost({ url: config.url, ...config.credentials }, result.postId);
+    if (result.created) await trashPost(target, result.postId);
     return { ok: false, status: 409, message: RACED };
   }
   return { ok: true, article: (await getArticle(id))! };
@@ -521,7 +544,10 @@ export async function prepareWordPressSend(
     ok: true,
     prepared: {
       url: ready.config.url,
+      postType: ready.config.postType,
       post: ready.post,
+      fields: ready.fields,
+      dryRun: ready.config.dryRun,
       existingId: ready.existingId,
       ...(ready.config.credentials && { login: ready.config.credentials }),
     },
@@ -546,7 +572,7 @@ export async function recordWordPressSend(
   if (!ID.test(id)) return { ok: false, status: 404, message: "Article not found." };
   if (new URL(input.result.link).origin !== new URL(config.url).origin)
     return { ok: false, status: 400, message: "That post link isn't on the WordPress site." };
-  if (!(await record(id, input.version, input.existingId, input.result, userId)))
+  if (!(await record(id, input.version, input.existingId, input.result, config.postType, userId)))
     return { ok: false, status: 409, message: RACED };
   return { ok: true, article: (await getArticle(id))! };
 }
