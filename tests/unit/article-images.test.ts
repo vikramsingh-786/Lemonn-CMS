@@ -1,5 +1,11 @@
 import { describe, expect, it, vi } from "vitest";
-import { generateImage, ImageError, imagePrompt, sniffImageType } from "@/features/articles/images";
+import {
+  generateImage,
+  ImageError,
+  imagePrompt,
+  scenePrompt,
+  sniffImageType,
+} from "@/features/articles/images";
 import { pushPost, uploadMedia, withImage } from "@/features/articles/wordpress-api";
 
 vi.mock("server-only", () => ({}));
@@ -8,6 +14,7 @@ const config = {
   accountId: "0123456789abcdef0123456789abcdef",
   token: "cf-token",
   model: "@cf/black-forest-labs/flux-1-schnell",
+  textModel: "@cf/meta/llama-3.1-8b-instruct-fast",
 };
 const target = {
   url: "https://example.com/wordpress",
@@ -36,6 +43,33 @@ describe("imagePrompt", () => {
 
   it("fits the model's 2048-character limit", () => {
     expect(imagePrompt({ headline: "H", summary: "x".repeat(5000) })).toHaveLength(2048);
+  });
+});
+
+describe("scenePrompt", () => {
+  const story = {
+    headline: "Bank of Maharashtra hikes FD rates",
+    summary: "Up to 125 bps.",
+    body: "The bank raised rates.",
+  };
+
+  it("asks the text model to describe one picture from the story", async () => {
+    const { fn, calls } = fakeFetch({
+      status: 200,
+      body: { result: { response: '"A bank counter in Pune, a customer opening a deposit."' } },
+    });
+    expect(await scenePrompt(story, config, fn)).toBe(
+      "A bank counter in Pune, a customer opening a deposit.",
+    );
+    expect(calls[0]!.url).toContain("/ai/run/@cf/meta/llama-3.1-8b-instruct-fast");
+    const sent = JSON.parse(calls[0]!.init.body as string);
+    expect(sent.messages[1].content).toContain("Bank of Maharashtra hikes FD rates");
+    expect(sent.messages[1].content).toContain("The bank raised rates.");
+  });
+
+  it("falls back to the headline and summary when the text model fails", async () => {
+    const { fn } = fakeFetch({ status: 500, body: {} });
+    expect(await scenePrompt(story, config, fn)).toBe(imagePrompt(story));
   });
 });
 

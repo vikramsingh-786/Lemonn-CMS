@@ -1152,7 +1152,7 @@ function BannerImage({
       note={
         image
           ? `Generated ${formatIst(image.createdAt)}${image.wpMediaId === null ? " · not in WordPress yet" : " · in WordPress"}`
-          : "Made from the headline and summary. Sent as the featured image."
+          : "Made from the story. Sent as the featured image."
       }
     >
       <div className="flex flex-col gap-3">
@@ -1170,6 +1170,12 @@ function BannerImage({
           <div className="flex aspect-square w-full items-center justify-center rounded-lg border border-dashed border-border text-muted-foreground">
             <ImageIcon aria-hidden className="size-8" />
           </div>
+        )}
+        {image && (
+          <details className="text-xs text-muted-foreground">
+            <summary className="cursor-pointer">Picture description</summary>
+            <p className="mt-1 whitespace-pre-line">{image.prompt}</p>
+          </details>
         )}
         {error && <p className="text-xs text-destructive">{error}</p>}
         {canGenerate && (

@@ -11,6 +11,59 @@ export function imagePrompt(article: Pick<Article, "headline" | "summary">): str
   return `${article.headline.trim()}\n\n${article.summary.trim()}`.slice(0, MAX_PROMPT);
 }
 
+/** How the text model is asked to turn a story into one picture. */
+const SCENE_INSTRUCTION =
+  "You write prompts for an image generator. Read the news story and describe ONE picture that " +
+  "shows its main point, so a reader understands the story at a glance. Describe the scene " +
+  "concretely: what and who is in it, where, and what is happening. Under 80 words. Reply with " +
+  "the description only.";
+
+/**
+ * Turns the story into a picture description with a Cloudflare text model (same token, free
+ * allowance), so the image shows the story's point rather than the headline's words. Falls back to
+ * the headline and summary if the text model fails, so an image is still made.
+ */
+export async function scenePrompt(
+  article: Pick<Article, "headline" | "summary" | "body">,
+  config: ImageConfig,
+  fetchFn: typeof fetch = fetch,
+): Promise<string> {
+  const story = `${imagePrompt(article)}\n\n${article.body.trim().slice(0, 1500)}`;
+  try {
+    const response = await fetchFn(
+      `https://api.cloudflare.com/client/v4/accounts/${config.accountId}/ai/run/${config.textModel}`,
+      {
+        method: "POST",
+        headers: { Authorization: `Bearer ${config.token}`, "Content-Type": "application/json" },
+        body: JSON.stringify({
+          messages: [
+            { role: "system", content: SCENE_INSTRUCTION },
+            { role: "user", content: story },
+          ],
+          max_tokens: 200,
+          // Some variety, so Regenerate tries a different picture.
+          temperature: 0.9,
+        }),
+        cache: "no-store",
+        signal: AbortSignal.timeout(20_000),
+      },
+    );
+    const body = (await response.json().catch(() => null)) as {
+      result?: { response?: unknown };
+    } | null;
+    const scene = body?.result?.response;
+    if (response.ok && typeof scene === "string" && scene.trim().length > 0)
+      return scene
+        .trim()
+        .replace(/^["']|["']$/g, "")
+        .slice(0, MAX_PROMPT);
+    console.error("scene prompt failed", { status: response.status });
+  } catch {
+    console.error("scene prompt failed: unreachable or timed out");
+  }
+  return imagePrompt(article);
+}
+
 /** A failed generation, with a message safe to show editors (no response bodies, no token). */
 export class ImageError extends Error {
   constructor(
