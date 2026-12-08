@@ -211,11 +211,16 @@ const imageSchema = z.object({
       "CLOUDFLARE_IMAGE_MODEL must be a Workers AI model like @cf/black-forest-labs/flux-1-schnell",
     )
     .transform((v) => v ?? "@cf/black-forest-labs/flux-1-schnell"),
-  /** template (default): Lemonn-branded banner with real text; photo: an AI picture (FLUX). */
-  BANNER_STYLE: z
-    .enum(["template", "photo"])
-    .optional()
-    .transform((v) => v ?? "template"),
+  /**
+   * illustration (default): a minimalist AI illustration of the story (objects only, no people, no
+   * text) with the Lemonn logo; template: a text card drawn by us; photo: a realistic AI photo.
+   */
+  BANNER_STYLE: optional
+    .refine(
+      (v) => v === undefined || ["illustration", "template", "photo"].includes(v),
+      "BANNER_STYLE must be illustration, template or photo",
+    )
+    .transform((v) => (v ?? "illustration") as "illustration" | "template" | "photo"),
   /** Writes the picture description from the story. */
   CLOUDFLARE_PROMPT_MODEL: optional
     .refine(
@@ -231,7 +236,7 @@ export type ImageConfig = {
   token: string;
   model: string;
   textModel: string;
-  style: "template" | "photo";
+  style: "illustration" | "template" | "photo";
 };
 
 /** The image generator's settings, or null when Cloudflare isn't configured. */

@@ -32,6 +32,7 @@ import type { ClaimStatus, DraftCheck } from "@/features/research/types";
 import { cn } from "@/lib/utils";
 import { prefixLines, wrapSelection, type Edit } from "./editing";
 import { ArticleBody } from "./markdown";
+import { isBannerLines } from "./banner-spec";
 import { saveWordPressLogin, type WordPressLogin } from "./wordpress-login";
 import { sendArticle } from "./wordpress-send";
 import {
@@ -1163,7 +1164,7 @@ function BannerImage({
       note={
         image
           ? `Generated ${formatIst(image.createdAt)}${image.wpMediaId === null ? " · not in WordPress yet" : " · in WordPress"}`
-          : "A Lemonn banner written from the story. Sent as the featured image."
+          : "A minimalist picture made from the story, with the Lemonn logo. Sent as the featured image."
       }
     >
       <div className="flex flex-col gap-3">
@@ -1181,23 +1182,21 @@ function BannerImage({
         )}
         {(image || canGenerate) && (
           <details className="text-xs text-muted-foreground" open={!image && canGenerate}>
-            <summary className="cursor-pointer">Banner text</summary>
+            <summary className="cursor-pointer">Picture description</summary>
             {canGenerate ? (
               <>
                 <textarea
-                  rows={7}
+                  rows={6}
                   value={description}
                   onChange={(e) => setDescription(e.target.value)}
                   maxLength={1900}
-                  placeholder={
-                    "layout: steps\ntitle: Physical Settlement in Stock F&O\nstep: document | Expiring futures | Open on expiry day\nstep: check | Physical settlement | Delivery, not cash\nstep: shares | Shares delivered | Credited or debited\nnote: risk | Be ready to deliver or take delivery at expiry"
-                  }
+                  placeholder="Leave empty to write one from the story, or describe the picture: 2 to 4 simple objects that show the story, e.g. a classical bank building with a tall upward arrow beside it."
                   className={cn(FIELD, "mt-1.5 resize-y text-xs")}
                 />
                 <p className="mt-1">
-                  One line each: layout (steps, stat or point), title, step: icon | label | detail,
-                  stat: icon | value | change | up/down | label, point: icon | text, note: risk or
-                  key | text. Edit and choose Use my text.
+                  {isBannerLines(description)
+                    ? "Text card: one line each (layout, title, step, stat, point, note). Edit and choose Use my text."
+                    : "Objects only, no people or words: the picture is a minimalist illustration with the Lemonn logo. Edit and choose Use my text."}
                 </p>
               </>
             ) : (
@@ -1213,7 +1212,7 @@ function BannerImage({
               size="sm"
               onClick={() => void generate()}
               disabled={busy}
-              title="Write the banner again from the story"
+              title="Write a new picture description from the story and draw it"
             >
               <ImageIcon aria-hidden />
               {busy ? "Generating…" : image ? "Regenerate from story" : "Generate image"}

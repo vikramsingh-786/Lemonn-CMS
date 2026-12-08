@@ -36,8 +36,37 @@ const SCENE_INSTRUCTION = [
   "Under 80 words. Reply with the description only, as one paragraph.",
 ].join(" ");
 
-/** Added to every picture description, for one consistent editorial look. */
-const STYLE = "Editorial news photograph, natural light, shallow depth of field, photorealistic.";
+/**
+ * The default: a minimalist illustration of the story's objects, no people and no writing (the
+ * image model can't spell), so it reads as a clean editorial graphic rather than an AI photo.
+ */
+const ILLUSTRATION_INSTRUCTION = [
+  "You write prompts for an image generator that cannot write words or numbers.",
+  "Read the Indian business news story. First work out, silently: (1) the company or sector and",
+  "what it makes, sells or does; (2) what happened (the event); (3) the one idea a reader should",
+  "take away.",
+  "Then describe ONE minimalist illustration that shows that idea with 2 to 4 simple objects",
+  "from the story's own world, arranged as a clear little scene that tells THIS story.",
+  "Examples: a share buyback by a paint maker: a paint tin with a small stack of coins flowing",
+  "back into it; a repo rate hike: a classical bank building with a tall upward arrow beside it;",
+  "a port operator buying a terminal: a cargo ship and stacked containers next to a new quay;",
+  "slowing FMCG sales: a shopping basket with a few soap and biscuit packs and a gentle downward",
+  "arrow; physical settlement of stock futures: a futures contract card turning into a stack of",
+  "share certificates.",
+  "Objects only: no people, no hands, no faces, no characters or mascots, no text, no numbers,",
+  "no logos, no charts with labels, no screens.",
+  "Centred composition with plenty of empty space around it, on a plain light background.",
+  "Under 70 words. Reply with the description only, as one paragraph.",
+].join(" ");
+
+/** Added to every picture description, for one consistent look. */
+const STYLES = {
+  illustration:
+    "Minimalist flat 3D illustration, clean shapes, soft shadows, plain off-white background, " +
+    "muted navy and grey with lime green accents, lots of empty space, no people, no text.",
+  photo: "Editorial news photograph, natural light, shallow depth of field, photorealistic.",
+} as const;
+type PictureStyle = keyof typeof STYLES;
 
 /**
  * Turns the story into a picture description with a Cloudflare text model (same token, free
@@ -49,9 +78,10 @@ export async function scenePrompt(
   config: ImageConfig,
   fetchFn: typeof fetch = fetch,
 ): Promise<{ prompt: string; fromStory: boolean }> {
+  const style: PictureStyle = config.style === "photo" ? "photo" : "illustration";
   // Some variety, so Regenerate tries a different picture.
   const scene = await askTextModel(
-    SCENE_INSTRUCTION,
+    style === "photo" ? SCENE_INSTRUCTION : ILLUSTRATION_INSTRUCTION,
     storyText(article),
     config,
     220,
@@ -59,8 +89,9 @@ export async function scenePrompt(
     fetchFn,
   );
   if (typeof scene === "string" && scene.trim().length > 0)
-    return { prompt: withStyle(scene.replace(/^["']|["']$/g, "")), fromStory: true };
-  return { prompt: imagePrompt(article), fromStory: false };
+    return { prompt: withStyle(scene.replace(/^["']|["']$/g, ""), style), fromStory: true };
+  // No description: still a minimalist picture of the headline's subject.
+  return { prompt: withStyle(imagePrompt(article), style), fromStory: false };
 }
 
 /** What the text model reads: headline, summary and the start of the body. */
@@ -127,9 +158,10 @@ export async function bannerSpecFor(
 }
 
 /** The description plus the house style (once). */
-export function withStyle(description: string): string {
+export function withStyle(description: string, style: PictureStyle = "illustration"): string {
   const text = description.trim();
-  return (text.includes(STYLE) ? text : `${text} ${STYLE}`).slice(0, MAX_PROMPT);
+  const suffix = STYLES[style];
+  return (text.includes(suffix) ? text : `${text} ${suffix}`).slice(0, MAX_PROMPT);
 }
 
 /** A failed generation, with a message safe to show editors (no response bodies, no token). */

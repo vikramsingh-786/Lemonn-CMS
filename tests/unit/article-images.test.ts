@@ -16,7 +16,7 @@ const config = {
   token: "cf-token",
   model: "@cf/black-forest-labs/flux-1-schnell",
   textModel: "@cf/meta/llama-3.3-70b-instruct-fp8-fast",
-  style: "template" as const,
+  style: "illustration" as const,
 };
 const target = {
   url: "https://example.com/wordpress",
@@ -62,19 +62,19 @@ describe("scenePrompt", () => {
     });
     const { prompt, fromStory } = await scenePrompt(story, config, fn);
     expect(fromStory).toBe(true);
-    expect(prompt).toMatch(/^A bank counter in Pune, a customer opening a deposit\. Editorial/);
+    expect(prompt).toMatch(/^A bank counter in Pune, a customer opening a deposit\. Minimalist/);
     expect(calls[0]!.url).toContain("/ai/run/@cf/meta/llama-3.3-70b-instruct-fp8-fast");
     const sent = JSON.parse(calls[0]!.init.body as string);
     expect(sent.messages[1].content).toContain("Bank of Maharashtra hikes FD rates");
     expect(sent.messages[1].content).toContain("The bank raised rates.");
     // Pictures without writing: the image model can't spell.
-    expect(sent.messages[0].content).toMatch(/Never include charts/);
+    expect(sent.messages[0].content).toMatch(/Objects only: no people/);
   });
 
   it("falls back to the headline and summary when the text model fails", async () => {
     const { fn } = fakeFetch({ status: 500, body: {} });
     expect(await scenePrompt(story, config, fn)).toEqual({
-      prompt: imagePrompt(story),
+      prompt: withStyle(imagePrompt(story)),
       fromStory: false,
     });
   });
@@ -83,7 +83,8 @@ describe("scenePrompt", () => {
 describe("withStyle", () => {
   it("adds the house style once, so an edited description keeps it without doubling", () => {
     const once = withStyle("A kirana store in Pune.");
-    expect(once).toMatch(/^A kirana store in Pune\. Editorial news photograph/);
+    expect(once).toMatch(/^A kirana store in Pune\. Minimalist flat 3D illustration/);
+    expect(withStyle("A street.", "photo")).toMatch(/Editorial news photograph/);
     expect(withStyle(once)).toBe(once);
   });
 });

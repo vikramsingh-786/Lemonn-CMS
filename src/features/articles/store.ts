@@ -41,7 +41,7 @@ import {
   type ArticleSummary,
   type WordPressPrepared,
 } from "./types";
-import { renderBanner } from "./banner";
+import { brandImage, renderBanner } from "./banner";
 import { fromLines, isBannerLines, toLines } from "./banner-spec";
 import { bannerSpecFor, generateImage, ImageError, scenePrompt, withStyle } from "./images";
 import { buildFields, buildPost, slugOf } from "./wordpress";
@@ -698,17 +698,21 @@ export async function generateArticleImage(
     image = { data: await renderBanner(made.spec, article.category), mimeType: "image/png" };
     model = "lemonn-template";
   } else {
+    const style = config.style === "photo" ? "photo" : "illustration";
     const scene = own
-      ? { prompt: withStyle(own), fromStory: true }
+      ? { prompt: withStyle(own, style), fromStory: true }
       : await scenePrompt(article, config);
     prompt = scene.prompt;
     fromStory = scene.fromStory;
+    let picture;
     try {
-      image = await generateImage(prompt, config);
+      picture = await generateImage(prompt, config);
     } catch (e) {
       if (e instanceof ImageError) return { ok: false, status: 502, message: e.message };
       throw e;
     }
+    // Wide 1200×630 with the Lemonn logo on it: the only branding.
+    image = { data: await brandImage(picture), mimeType: "image/png" };
     model = config.model;
   }
   const regenerated = article.image !== null;
