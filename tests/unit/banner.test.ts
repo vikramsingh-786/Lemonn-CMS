@@ -136,9 +136,9 @@ describe("renderBanner", () => {
 });
 
 describe("widenImage", () => {
-  it("puts a square picture on a 1200×630 PNG", async () => {
+  it("puts a square picture, with its caption, on a 1200×630 PNG", async () => {
     const square = await renderBanner(normaliseSpec(null, "Square", "Picture"), "");
-    const png = await widenImage({ data: square, mimeType: "image/png" });
+    const png = await widenImage({ data: square, mimeType: "image/png" }, "Repo rate hiked to 6%");
     const view = new DataView(png.buffer);
     expect([view.getUint32(16), view.getUint32(20)]).toEqual([1200, 630]);
   }, 30_000);

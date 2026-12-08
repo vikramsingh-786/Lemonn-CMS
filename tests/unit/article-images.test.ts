@@ -2,7 +2,9 @@ import { describe, expect, it, vi } from "vitest";
 import {
   generateImage,
   ImageError,
+  imageLabel,
   imagePrompt,
+  LABEL_MAX,
   scenePrompt,
   sniffImageType,
   withStyle,
@@ -62,6 +64,7 @@ describe("scenePrompt", () => {
     prompt:
       "A modern public-sector bank branch facade at dawn, an empty marble counter with deposit folders, soft blue light.",
     negative_prompt: "No humans, no people",
+    label: "Bank of Maharashtra hikes FD rates",
   };
 
   it("follows the editorial brief and uses its prompt", async () => {
@@ -69,7 +72,8 @@ describe("scenePrompt", () => {
       status: 200,
       body: { result: { response: `Here it is:\n${JSON.stringify(brief)}` } },
     });
-    const { prompt, fromStory, concept } = await scenePrompt(story, config, fn);
+    const { prompt, fromStory, concept, label } = await scenePrompt(story, config, fn);
+    expect(label).toBe("Bank of Maharashtra hikes FD rates");
     expect(fromStory).toBe(true);
     expect(prompt).toMatch(/^A modern public-sector bank branch facade.*empty of people/);
     expect(concept).toBe("Company announcements · positive · Rising deposit returns");
@@ -77,7 +81,7 @@ describe("scenePrompt", () => {
     const sent = JSON.parse(calls[0]!.init.body as string);
     expect(sent.messages[0].content).toMatch(/STRICT NO-HUMAN POLICY/);
     expect(sent.messages[0].content).toMatch(/PREMIUM CINEMATIC FINANCIAL NEWS STYLE/);
-    expect(sent.messages[0].content).toMatch(/Text in the image is allowed/);
+    expect(sent.messages[0].content).toMatch(/TEXT ON THE IMAGE/);
     expect(sent.messages[1].content).toContain("Category in the CMS: Company announcements");
     expect(sent.messages[1].content).toContain("The bank raised rates.");
   });
@@ -87,7 +91,35 @@ describe("scenePrompt", () => {
     expect(await scenePrompt(story, config, fn)).toEqual({
       prompt: withStyle(imagePrompt(story)),
       fromStory: false,
+      label: "Bank of Maharashtra hikes FD rates",
     });
+  });
+});
+
+describe("imageLabel", () => {
+  const article = {
+    headline: "Adani Ports Buys Karanja Terminal for Rs 682 Cr, Eyes Expansion: Report",
+    summary: "The deal is worth ₹682 crore.",
+    body: "Adani Ports will pay ₹682 crore.",
+  };
+
+  it("uses the story reader's label when its figures are in the article", () => {
+    expect(imageLabel("Adani Ports buys Karanja for ₹682 Cr.", article)).toBe(
+      "Adani Ports buys Karanja for ₹682 Cr",
+    );
+  });
+
+  it("refuses a label with an invented figure, or one too long, and uses the headline", () => {
+    const fallback = "Adani Ports Buys Karanja Terminal for Rs 682 Cr, Eyes…";
+    expect(imageLabel("Adani Ports buys Karanja for ₹900 Cr", article)).toBe(fallback);
+    expect(imageLabel("x".repeat(80), article)).toBe(fallback);
+    expect(imageLabel(null, article)).toBe(fallback);
+  });
+
+  it("cuts a long headline at a word", () => {
+    const label = imageLabel(null, { ...article, headline: "word ".repeat(30).trim() });
+    expect(label.length).toBeLessThanOrEqual(LABEL_MAX);
+    expect(label.endsWith("word…")).toBe(true);
   });
 });
 
