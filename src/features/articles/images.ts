@@ -1,6 +1,7 @@
 import "server-only";
 import type { ImageConfig } from "@/lib/env";
 import { normaliseSpec, parseSpecReply, SPEC_INSTRUCTION, type BannerSpec } from "./banner-spec";
+import { checkFigure } from "@/features/research/figures";
 import { IMAGE_BRIEF } from "./image-brief";
 import type { Article } from "./types";
 
@@ -107,6 +108,23 @@ export async function scenePrompt(
   };
 }
 
+/**
+ * A figure with its unit, as the draft checks read them: "6%", "50 bps", "682 Cr", "₹1.2 lakh
+ * crore", "2,994". Letters straight before the digits ("FY27", "Q2") are names, not figures.
+ */
+const LABEL_FIGURE =
+  /(?<![\p{L}\d.,]|\p{L}-)\d(?:[\d,]*\d)?(?:\.\d+)?(?:\s*(?:%|per\s?cent(?!age)|bps\b|basis\s+points?|pp\b|percentage\s+points?|(?:lakhs?|lacs?)\s*(?:crores?|cr\b)|thousand\s*crores?|crores?|cr\b|lakhs?|million|billion|trillion|bn\b|mn\b|tn\b))?(?![\p{L}\d])/giu;
+
+/**
+ * Whether every figure in the caption is in the article as the same whole figure with the same
+ * unit (checkFigure, as the draft checks use): "6%" needs "6%" or "6 per cent", not just a 6
+ * somewhere; "₹682 Cr" needs 682 crore (or its exact conversion); "35" needs the number 35.
+ */
+export function labelFiguresInArticle(label: string, article: string): boolean {
+  const figures = [...label.matchAll(LABEL_FIGURE)].map((m) => m[0].trim());
+  return figures.every((f) => checkFigure(f, article).found);
+}
+
 /** At most this many characters are printed on an image (two lines at the caption's size). */
 export const LABEL_MAX = 60;
 
@@ -126,13 +144,7 @@ export function imageLabel(
           .replace(/[.!]+$/, "")
       : "";
   const source = `${article.headline} ${article.summary} ${article.body}`;
-  const figures = text.match(/\d[\d,.]*/g) ?? [];
-  if (
-    text &&
-    text.length <= LABEL_MAX &&
-    figures.every((f) => source.includes(f.replace(/[.,]$/, "")))
-  )
-    return text;
+  if (text && text.length <= LABEL_MAX && labelFiguresInArticle(text, source)) return text;
   // The headline without a trailing ": Report", cut at a word.
   const headline = article.headline.replace(/:\s*report$/i, "").trim();
   if (headline.length <= LABEL_MAX) return headline;

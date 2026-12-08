@@ -4,6 +4,7 @@ import {
   ImageError,
   imageLabel,
   imagePrompt,
+  labelFiguresInArticle,
   LABEL_MAX,
   scenePrompt,
   sniffImageType,
@@ -114,6 +115,32 @@ describe("imageLabel", () => {
     expect(imageLabel("Adani Ports buys Karanja for ₹900 Cr", article)).toBe(fallback);
     expect(imageLabel("x".repeat(80), article)).toBe(fallback);
     expect(imageLabel(null, article)).toBe(fallback);
+  });
+
+  it("checks whole figures with their units, not stray digits", () => {
+    const rbi = {
+      headline: "RBI MPC Decides to Hike Repo Rate by 50 Bps to 6%: Report",
+      summary: "The repo rate rises to 6 per cent; 6 members voted for the hike.",
+      body: "The MPC raised the repo rate by 50 basis points. Glenmark faces more than 35 suits.",
+    };
+    const text = `${rbi.headline} ${rbi.summary} ${rbi.body}`;
+    // In the article with the same unit.
+    expect(labelFiguresInArticle("Repo rate hiked to 6%", text)).toBe(true);
+    expect(labelFiguresInArticle("Repo rate up 50 bps", text)).toBe(true);
+    expect(labelFiguresInArticle("Glenmark faces 35+ suits", text)).toBe(true);
+    // A digit that only appears inside other figures, or with another unit, is not enough.
+    expect(labelFiguresInArticle("Repo rate hiked to 5%", text)).toBe(false);
+    expect(labelFiguresInArticle("Repo rate up 0.5%", text)).toBe(false);
+    expect(labelFiguresInArticle("Repo rate up 50%", text)).toBe(false);
+    expect(labelFiguresInArticle("Repo rate up 6 bps", text)).toBe(false);
+    expect(labelFiguresInArticle("RBI raises rate to 60%", text)).toBe(false);
+    // Amounts: the same figure in another style (Rs/crore vs ₹/Cr) passes, another number doesn't.
+    const adani = "Adani Ports buys Karanja Terminal for Rs 682 crore.";
+    expect(labelFiguresInArticle("Adani Ports buys Karanja for ₹682 Cr", adani)).toBe(true);
+    expect(labelFiguresInArticle("Adani Ports buys Karanja for ₹68 Cr", adani)).toBe(false);
+    expect(labelFiguresInArticle("Adani Ports buys Karanja for ₹682 lakh", adani)).toBe(false);
+    // Names with digits are not figures.
+    expect(labelFiguresInArticle("Q2 FY27 profit up", "Profit rose.")).toBe(true);
   });
 
   it("cuts a long headline at a word", () => {
