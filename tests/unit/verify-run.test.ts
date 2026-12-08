@@ -21,6 +21,7 @@ vi.mock("@/features/research/companies", () => ({
   resolveCompany: vi.fn(async () => ({ company: null, parentName: null })),
   rememberCompanyDomain: vi.fn(async () => {}),
 }));
+vi.mock("@/features/research/background", () => ({ tavilyUsedThisMonth: vi.fn(async () => 0) }));
 vi.mock("@/lib/safe-fetch", async (importActual) => ({
   ...(await importActual<typeof import("@/lib/safe-fetch")>()),
   fetchApproved: vi.fn(),
@@ -226,6 +227,48 @@ describe("verification steps (mocked providers)", () => {
       "verified",
     ]);
     expect(run.draftQueue.map((d) => d.candidateId)).toEqual(["c1", "c3"]);
+  });
+
+  it("stops at Gemini's first 402 (prepaid credits used up) instead of failing every story", async () => {
+    const { FetchError } = await import("@/lib/safe-fetch");
+    vi.mocked(gemini.extractClaims).mockRejectedValue(
+      new FetchError(
+        "payment",
+        "Gemini prepaid credits are used up (402): top up in Google AI Studio → Billing, then press Retry",
+      ),
+    );
+    const run = makeRun();
+    await verifyAll(run);
+    // The stories already in flight see the 402; none after them is tried.
+    expect(gemini.extractClaims).toHaveBeenCalledTimes(3);
+    expect(run.candidates.every((c) => c.status === "not_processed")).toBe(true);
+    expect(run.warnings.join(" ")).toMatch(/stopped early: Gemini prepaid credits are used up/);
+    expect(run.errorCounts["gemini:payment"]).toBe(3);
+  });
+
+  it("stops searching Tavily for the pass once its plan limit is reached, with one warning", async () => {
+    const { FetchError } = await import("@/lib/safe-fetch");
+    vi.mocked(tavily.searchOfficial).mockImplementation(async (_q, access) => {
+      access.spendCall(); // as the real client does before each request: refused once out
+      const e = new FetchError("quota", "Tavily plan limit reached (432)");
+      access.onQuota?.(e);
+      throw e;
+    });
+    const run = makeRun();
+    await verifyAll(run);
+    expect(run.warnings.join(" ")).toMatch(
+      /Tavily searches stopped: Tavily's plan limit is reached/,
+    );
+    // Recorded once; the searches skipped after it are not errors.
+    expect(run.errorCounts["tavily:quota"] ?? 0).toBeLessThanOrEqual(1);
+  });
+
+  it("gives a pass only its share of the monthly Tavily budget", async () => {
+    const background = await import("@/features/research/background");
+    vi.mocked(background.tavilyUsedThisMonth).mockResolvedValue(1000);
+    const run = makeRun();
+    await verifyAll(run, { ...env, TAVILY_MONTHLY_LIMIT: 1000 });
+    expect(run.warnings.join(" ")).toMatch(/this month's Tavily budget \(1000 searches/);
   });
 
   it("skips verification with a warning (stories stay queued) when a key is missing", async () => {

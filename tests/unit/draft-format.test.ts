@@ -1,7 +1,11 @@
 // The draft body's Key takeaways and FAQs: headings aren't fact sentences for the traceability
 // check, bullets and answers still are.
 import { describe, expect, it, vi } from "vitest";
-import { proseForTrace, runDraftChecks } from "@/features/research/draft-checks";
+import {
+  proseForTrace,
+  runDraftChecks,
+  unattributedSentences,
+} from "@/features/research/draft-checks";
 
 vi.mock("server-only", () => ({}));
 
@@ -59,5 +63,55 @@ describe("traceability with Key takeaways and FAQs", () => {
       "- Senior citizens receive additional bonus interest across every tenure.\n- The new rates apply",
     );
     expect(traceable(bullet).passed).toBe(false);
+  });
+});
+
+describe("attribution of partly verified figures", () => {
+  const attribution = {
+    // CPI 6.1% only in news reports; the RBI's 7.5% GDP forecast confirmed by its release.
+    figures: ["6.1%", "7.5%"],
+    confirmedText: "The Reserve Bank of India projected real GDP growth of 7.5% for FY27.",
+  };
+
+  it("flags a news-only figure stated as fact", () => {
+    expect(
+      unattributedSentences(
+        "CPI inflation climbed to 6.1% in October. The RBI projects GDP growth of 7.5%.",
+        attribution,
+      ),
+    ).toEqual(["CPI inflation climbed to 6.1% in October."]);
+  });
+
+  it("accepts it when attributed, and never asks the same of confirmed figures or headings", () => {
+    expect(
+      unattributedSentences(
+        "According to media reports, CPI inflation climbed to 6.1% in October.\n## FAQs\n### Is 6.1% the highest?\nGDP growth is projected at 7.5%.",
+        attribution,
+      ),
+    ).toEqual([]);
+    expect(unattributedSentences("Inflation reportedly rose to 6.1%.", attribution)).toEqual([]);
+  });
+
+  it("is a check on drafts only when partly verified figures exist, and never blocks", () => {
+    const draft = {
+      headline: "CPI rises",
+      summary: "CPI inflation climbed to 6.1% in October.",
+      body: "CPI inflation climbed to 6.1% in October.",
+      seoTitle: "CPI",
+      seoDescription: "CPI",
+      tags: ["CPI", "RBI"],
+      claimIdsUsed: ["P1"],
+    };
+    const ctx = {
+      allowedText: "CPI inflation climbed to 6.1% in October.",
+      givenIds: ["P1"],
+      copySources: [],
+    };
+    expect(runDraftChecks(draft, ctx).some((c) => c.check === "attributed")).toBe(false);
+    const check = runDraftChecks(draft, { ...ctx, attribution }).find(
+      (c) => c.check === "attributed",
+    )!;
+    expect(check.passed).toBe(false);
+    expect(check.note).toMatch(/according to reports/);
   });
 });

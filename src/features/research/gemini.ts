@@ -29,6 +29,11 @@ const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 function statusError(status: number): FetchError {
   if (status === 401 || status === 403)
     return new FetchError("auth", `Gemini rejected the API key (${status})`);
+  if (status === 402)
+    return new FetchError(
+      "payment",
+      "Gemini prepaid credits are used up (402): top up in Google AI Studio → Billing, then press Retry",
+    );
   if (status === 404) return new FetchError("bad_request", "Gemini model not found (404)");
   if (status === 429) return new FetchError("rate_limit", "Gemini rate or quota limit (429)");
   if (status >= 500) return new FetchError("unavailable", `Gemini unavailable (${status})`);

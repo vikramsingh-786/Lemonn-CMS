@@ -1,6 +1,6 @@
 import "server-only";
 import { DEFAULT_SOURCES, sourceDomain } from "@/features/dashboard/data";
-import type { ServerEnv } from "@/lib/env";
+import { workerEnv, type ServerEnv } from "@/lib/env";
 import { pool } from "@/lib/pool";
 import { FetchError, fetchApproved, isWithinDomain } from "@/lib/safe-fetch";
 import { buildDraftQueue, verificationScore } from "./draft-score";
@@ -39,7 +39,9 @@ import {
 } from "./official-index";
 import { rememberCompanyDomain, resolveCompany } from "./companies";
 import { passIdFor, type Ledger } from "./operations";
+import { tavilyUsedThisMonth } from "./background";
 import { saveEvidence, saveRun, stepInterrupted } from "./run-store";
+import { runsLeftThisMonth, tavilyShare } from "./tavily-budget";
 import { searchOfficial, searchWeb, type TavilyAccess } from "./tavily";
 import {
   DRAFT_TARGET,
@@ -210,6 +212,8 @@ const pageCache = ((
 const host = (url: string) => new URL(url).hostname.toLowerCase().replace(/^www\./, "");
 
 function countError(run: ResearchRun, provider: string, e: unknown) {
+  // Searches we skipped ourselves (Tavily out for the pass) are one warning, not an error each.
+  if (e instanceof FetchError && e.message.startsWith("Tavily skipped")) return;
   const key = `${provider}:${e instanceof FetchError ? e.kind : "unavailable"}`;
   run.errorCounts[key] = (run.errorCounts[key] ?? 0) + 1;
 }
@@ -334,6 +338,21 @@ export async function verifyStep(run: ResearchRun, env: ServerEnv): Promise<bool
     beginVerifyPass(run, env);
   }
   const pass = run.verifyPass!;
+  // This pass's share of the month's Tavily budget, fixed when the pass starts (free plan: the
+  // 1,000 searches then last the month instead of running out mid-month).
+  if (env.TAVILY_MONTHLY_LIMIT !== undefined && pass.tavilyCap === undefined) {
+    const used = await tavilyUsedThisMonth().catch(() => 0);
+    let times: readonly string[] = [];
+    try {
+      times = workerEnv().RESEARCH_SCHEDULE;
+    } catch {
+      // A bad schedule is reported by the tick; the share then assumes one run a day.
+    }
+    const share = tavilyShare(env.TAVILY_MONTHLY_LIMIT, used, runsLeftThisMonth(new Date(), times));
+    pass.tavilyCap = run.counts.searchesUsed + share;
+    if (share === 0)
+      pass.tavilyOut = `this month's Tavily budget (${env.TAVILY_MONTHLY_LIMIT} searches, TAVILY_MONTHLY_LIMIT) is used up; it resets on the 1st`;
+  }
   const started = Date.now();
   const limit = env.NEWS_RESEARCH_MAX_VERIFY;
   const order = verifyOrder(run, limit);
@@ -370,6 +389,11 @@ export async function verifyStep(run: ResearchRun, env: ServerEnv): Promise<bool
         markNotProcessed(c, `${pass.stopReason ?? "Stopped."} Not verified; retry to continue.`);
     if (pass.stopReason)
       warnOnce(run, `Verification stopped early: ${pass.stopReason} Use Retry to continue.`);
+    if (pass.tavilyOut)
+      warnOnce(
+        run,
+        `Tavily searches stopped: ${pass.tavilyOut}. Stories were checked only with official feeds and pages already known, so fewer may be verified.`,
+      );
     summarise(run);
     run.timings.push({ stage: "verify", ms: Date.now() - Date.parse(pass.startedAt) });
     delete run.verifyPass;
@@ -388,7 +412,20 @@ export async function verifyStep(run: ResearchRun, env: ServerEnv): Promise<bool
     run,
     tavily: {
       apiKey: env.TAVILY_API_KEY,
-      spendCall: () => void run.counts.searchesUsed++,
+      // Refused before any request once Tavily is out for this pass (plan limit or monthly share).
+      spendCall: () => {
+        if (
+          !pass.tavilyOut &&
+          pass.tavilyCap !== undefined &&
+          run.counts.searchesUsed >= pass.tavilyCap
+        )
+          pass.tavilyOut = `this run's share of the monthly Tavily budget (${pass.tavilyCap - pass.searchesAtStart} searches) is used`;
+        if (pass.tavilyOut) throw new FetchError("quota", `Tavily skipped: ${pass.tavilyOut}`);
+        run.counts.searchesUsed++;
+      },
+      onQuota: (e) => {
+        pass.tavilyOut ??= `Tavily's plan limit is reached (${e.message}); the free plan resets on the 1st`;
+      },
       ledger,
     },
     fast: {
@@ -611,7 +648,10 @@ async function verifyCandidate(c: CandidateReport, ctx: Ctx): Promise<void> {
     gate(c, material, toModel, links, domains, excerpts);
     c.flags = storyFlags(c, excerpts);
   } catch (e) {
-    if (e instanceof FetchError && e.kind === "budget") {
+    // A budget, or Gemini wanting paying first (402): every other story would fail the same way,
+    // so the pass stops here instead of spending the rest of the run on errors.
+    if (e instanceof FetchError && (e.kind === "budget" || e.kind === "payment")) {
+      if (e.kind === "payment") countError(run, "gemini", e);
       ctx.stopReason ??= `${e.message}.`;
       return markNotProcessed(c, `${e.message}. Not verified; retry to continue.`);
     }

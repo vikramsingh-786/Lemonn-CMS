@@ -33,6 +33,20 @@ const schema = z
             .filter(Boolean)
         : undefined,
     ),
+    /**
+     * Tavily searches allowed per calendar month (IST), e.g. 1000 on the free plan: each
+     * verification pass gets an equal share of what is left for the month's remaining scheduled
+     * runs. Unset: no monthly cap (only the per-pass limit).
+     */
+    TAVILY_MONTHLY_LIMIT: optional
+      .transform((v) => (v === undefined ? undefined : Number(v)))
+      .pipe(
+        z
+          .number("TAVILY_MONTHLY_LIMIT must be a whole number of searches, e.g. 1000")
+          .int("TAVILY_MONTHLY_LIMIT must be a whole number of searches, e.g. 1000")
+          .min(0, "TAVILY_MONTHLY_LIMIT must be a whole number of searches, e.g. 1000")
+          .optional(),
+      ),
     NEWS_RESEARCH_MAX_VERIFY: optional
       .transform((v) => (v === undefined ? 12 : Number(v)))
       .pipe(
