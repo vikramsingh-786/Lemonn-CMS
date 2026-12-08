@@ -63,6 +63,13 @@ describe("official feeds (pure)", () => {
     expect(idx.feedDate("")).toBeNull();
   });
 
+  it("keeps entries longer than verification's lookup window (3 days before, 1 after a story)", () => {
+    // Lookups reach at most ~5 days back from today (a day-old story, 3 days before it, plus a
+    // late run): entries must outlive that, but no longer than needed (cached PDF text is large).
+    expect(idx.KEEP_DAYS).toBeGreaterThanOrEqual(7);
+    expect(idx.KEEP_DAYS).toBeLessThanOrEqual(30);
+  });
+
   it("reads the exchange feeds only when switched on", () => {
     expect(idx.enabledFeeds(false).map((f) => f.source)).toEqual(["sebi", "rbi"]);
     expect(

@@ -240,7 +240,7 @@ model SeenStory {
 }
 
 /// An entry from an official feed (SEBI, RBI; BSE and NSE when enabled): a lookup table for
-/// verification, never a news story. Kept 180 days. See official-index.ts.
+/// verification, never a news story. Kept 10 days (KEEP_DAYS). See official-index.ts.
 model OfficialDocument {
   id          String   @id @default(uuid()) @db.Uuid
   /// sebi | rbi | bse | nse

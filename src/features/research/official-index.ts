@@ -57,8 +57,13 @@ export const OFFICIAL_FEEDS: readonly OfficialFeed[] = [
 
 /** A feed is polled at most this often, however often the cron tick runs. */
 export const POLL_MS = 15 * 60_000;
-/** Entries are kept this long: the longest window in which verification accepts a document. */
-export const KEEP_DAYS = 180;
+/**
+ * Entries (and their cached document text) are kept this long. Verification only looks up entries
+ * from 3 days before to 1 day after a story (INDEX_BEFORE_MS / INDEX_AFTER_MS in verify.ts), and
+ * stories are at most a day old, so an entry is never read after about 5 days; 10 leaves room for
+ * late runs and weekends while keeping the cached PDF text (up to 500 KB each) from piling up.
+ */
+export const KEEP_DAYS = 10;
 
 export function enabledFeeds(exchanges: boolean): OfficialFeed[] {
   return OFFICIAL_FEEDS.filter((f) => exchanges || !f.exchange);
