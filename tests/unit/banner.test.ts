@@ -1,3 +1,4 @@
+import sharp from "sharp";
 import { describe, expect, it, vi } from "vitest";
 import { widenImage, renderBanner } from "@/features/articles/banner";
 import {
@@ -136,10 +137,13 @@ describe("renderBanner", () => {
 });
 
 describe("widenImage", () => {
-  it("puts a square picture, with its caption, on a 1200×630 PNG", async () => {
+  it("puts a square picture, with its caption, on a small 1200×630 JPEG", async () => {
     const square = await renderBanner(normaliseSpec(null, "Square", "Picture"), "");
-    const png = await widenImage({ data: square, mimeType: "image/png" }, "Repo rate hiked to 6%");
-    const view = new DataView(png.buffer);
-    expect([view.getUint32(16), view.getUint32(20)]).toEqual([1200, 630]);
+    const out = await widenImage({ data: square, mimeType: "image/png" }, "Repo rate hiked to 6%");
+    expect(out.mimeType).toBe("image/jpeg");
+    expect([...out.data.slice(0, 3)]).toEqual([0xff, 0xd8, 0xff]);
+    const meta = await sharp(out.data).metadata();
+    expect([meta.width, meta.height, meta.format]).toEqual([1200, 630, "jpeg"]);
+    expect(out.data.length).toBeLessThan(300_000);
   }, 30_000);
 });

@@ -2,6 +2,7 @@ import "server-only";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { ImageResponse } from "next/og";
+import sharp from "sharp";
 import { BANNER_ICONS } from "./banner-icons";
 import type { BannerSpec } from "./banner-spec";
 
@@ -307,6 +308,21 @@ function Banner({ spec, category }: { spec: BannerSpec; category: string }) {
   );
 }
 
+/** JPEG quality for banners: no visible loss on photos and gradients, about 100-250 KB. */
+export const JPEG_QUALITY = 82;
+
+/** Re-encodes a PNG as a progressive JPEG (smaller for storage, WordPress and the website). */
+export async function toJpeg(
+  png: Uint8Array,
+): Promise<{ data: Uint8Array<ArrayBuffer>; mimeType: "image/jpeg" }> {
+  const out = await sharp(png)
+    .jpeg({ quality: JPEG_QUALITY, progressive: true, mozjpeg: true })
+    .toBuffer();
+  const data = new Uint8Array(new ArrayBuffer(out.length));
+  data.set(out);
+  return { data, mimeType: "image/jpeg" };
+}
+
 /** The caption's width: inside the centre square, so 16:9 cards and square thumbnails keep it. */
 const CAPTION_WIDTH = 600;
 
@@ -317,7 +333,7 @@ const CAPTION_WIDTH = 600;
 export async function widenImage(
   picture: { data: Uint8Array; mimeType: string },
   caption?: string,
-): Promise<Uint8Array<ArrayBuffer>> {
+): Promise<{ data: Uint8Array<ArrayBuffer>; mimeType: "image/jpeg" }> {
   const { fonts } = await loadAssets();
   const src = `data:${picture.mimeType};base64,${Buffer.from(picture.data).toString("base64")}`;
   const text = caption?.trim() ?? "";
@@ -376,7 +392,8 @@ export async function widenImage(
     </div>,
     { width: BANNER_WIDTH, height: BANNER_HEIGHT, fonts },
   );
-  return new Uint8Array(await response.arrayBuffer());
+  // A photo as PNG is 0.5-1.5 MB; JPEG at this quality looks the same at about a tenth of that.
+  return toJpeg(new Uint8Array(await response.arrayBuffer()));
 }
 
 /** Draws the banner as a 1200×630 PNG (real text, Lemonn colours). */

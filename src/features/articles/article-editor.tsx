@@ -1138,7 +1138,12 @@ function BannerImage({
       const data = (await response.json().catch(() => null)) as
         (Article & { error?: undefined }) | { error: { message: string } } | null;
       if (!response.ok || !data || data.error)
-        setError(data?.error?.message ?? `Generating failed (${response.status}).`);
+        setError(
+          data?.error?.message ??
+            (response.status === 504
+              ? "Generating took too long. Try again in a minute."
+              : `Generating failed (${response.status}).`),
+        );
       else onGenerated(data);
     } catch {
       setError("Could not reach the server.");

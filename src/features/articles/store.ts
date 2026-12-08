@@ -665,6 +665,14 @@ export type ImageResult =
  * Cloudflare Workers AI, replacing any earlier one (which must then be uploaded to WordPress again).
  * Recorded in the article's history.
  */
+/**
+ * The time the story reader and Cloudflare may take together, inside the image route's
+ * maxDuration (120 s): the rest is for the caption, saving and the response.
+ */
+const IMAGE_DEADLINE_MS = 100_000;
+/** Below this, Cloudflare is not asked at all (it rarely answers that fast). */
+const MIN_IMAGE_WAIT_MS = 15_000;
+
 export async function generateArticleImage(id: string, userId: string): Promise<ImageResult> {
   const config = imageConfig();
   if (!config)
@@ -692,13 +700,23 @@ export async function generateArticleImage(id: string, userId: string): Promise<
     model = "lemonn-template";
   } else {
     // The prompt is always written from the story (editorial brief); editors don't write it.
+    const started = Date.now();
     const scene = await scenePrompt(article, config);
     prompt = scene.prompt;
     fromStory = scene.fromStory;
     concept = "concept" in scene ? scene.concept : undefined;
+    // Cloudflare gets what is left of the image route's time, keeping room to finish the banner,
+    // so a slow day ends in a clear message instead of a bare 504.
+    const left = IMAGE_DEADLINE_MS - (Date.now() - started);
+    if (left < MIN_IMAGE_WAIT_MS)
+      return {
+        ok: false,
+        status: 502,
+        message: "Writing the image prompt took too long. Try again in a minute.",
+      };
     let picture;
     try {
-      picture = await generateImage(prompt, config);
+      picture = await generateImage(prompt, config, fetch, Math.min(60_000, left));
     } catch (e) {
       if (e instanceof ImageError) return { ok: false, status: 502, message: e.message };
       throw e;
@@ -706,7 +724,7 @@ export async function generateArticleImage(id: string, userId: string): Promise<
     // Wide 1200×630, as the website and social previews expect; no logo.
     // The caption is typed by us, not drawn by the model, so it is always spelt right.
     const label = "label" in scene ? scene.label : undefined;
-    image = { data: await widenImage(picture, label), mimeType: "image/png" };
+    image = await widenImage(picture, label);
     if (label) prompt = `${prompt}\n\nCaption: ${label}`;
     model = config.model;
   }

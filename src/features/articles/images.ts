@@ -259,6 +259,8 @@ export async function generateImage(
   prompt: string,
   config: ImageConfig,
   fetchFn: typeof fetch = fetch,
+  /** How long to wait for Cloudflare; less when the request's time is nearly used up. */
+  timeoutMs = TIMEOUT_MS,
 ): Promise<{ data: Uint8Array<ArrayBuffer>; mimeType: string }> {
   let response: Response;
   try {
@@ -271,14 +273,14 @@ export async function generateImage(
         // "Regenerate" still gives a different picture.
         body: JSON.stringify({ prompt, steps: 8 }),
         cache: "no-store",
-        signal: AbortSignal.timeout(TIMEOUT_MS),
+        signal: AbortSignal.timeout(timeoutMs),
       },
     );
   } catch (e) {
     const timeout = e instanceof Error && e.name === "TimeoutError";
     throw new ImageError(
       timeout
-        ? `Cloudflare didn't return an image within ${TIMEOUT_MS / 1000} seconds. Try again.`
+        ? `Cloudflare didn't return an image within ${Math.round(timeoutMs / 1000)} seconds. Try again.`
         : "Couldn't reach Cloudflare. Try again.",
       null,
     );

@@ -75,7 +75,13 @@ export function ArticlesList({
       failures.push({
         id: a.id,
         headline: a.headline,
-        message: data?.error?.message ?? "Could not reach the server.",
+        message:
+          data?.error?.message ??
+          (response?.status === 504
+            ? "Generating took too long. Try again."
+            : response
+              ? `Generating failed (${response.status}).`
+              : "Could not reach the server."),
       });
       // Not set up, or the day's free allowance is used up: the rest would fail the same way.
       if (!response || response.status === 503 || /allowance/i.test(data?.error?.message ?? "")) {
