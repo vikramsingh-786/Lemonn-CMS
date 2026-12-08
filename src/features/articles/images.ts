@@ -1,6 +1,7 @@
 import "server-only";
 import type { ImageConfig } from "@/lib/env";
 import { normaliseSpec, parseSpecReply, SPEC_INSTRUCTION, type BannerSpec } from "./banner-spec";
+import { checkFigure } from "@/features/research/figures";
 import { IMAGE_BRIEF } from "./image-brief";
 import type { Article } from "./types";
 
@@ -40,7 +41,7 @@ const SCENE_INSTRUCTION = [
 /** Added to every picture description, for one consistent look. */
 const STYLES = {
   // The brief's own prompt carries the look; this keeps the two rules FLUX most often breaks.
-  illustration:
+  editorial:
     "Cinematic premium financial-news artwork, dramatic directional lighting, layered depth, " +
     "high-detail realistic materials. The scene is completely empty of people. " +
     "No text, letters, numbers or logos anywhere (the caption is added separately).",
@@ -94,17 +95,34 @@ export async function scenePrompt(
       .join(" · ")
       .slice(0, 200);
     return {
-      prompt: withStyle(brief.prompt, "illustration"),
+      prompt: withStyle(brief.prompt, "editorial"),
       fromStory: true,
       concept,
       label: imageLabel(brief.label, article),
     };
   }
   return {
-    prompt: withStyle(imagePrompt(article), "illustration"),
+    prompt: withStyle(imagePrompt(article), "editorial"),
     fromStory: false,
     label: imageLabel(null, article),
   };
+}
+
+/**
+ * A figure with its unit, as the draft checks read them: "6%", "50 bps", "682 Cr", "₹1.2 lakh
+ * crore", "2,994". Letters straight before the digits ("FY27", "Q2") are names, not figures.
+ */
+const LABEL_FIGURE =
+  /(?<![\p{L}\d.,]|\p{L}-)\d(?:[\d,]*\d)?(?:\.\d+)?(?:\s*(?:%|per\s?cent(?!age)|bps\b|basis\s+points?|pp\b|percentage\s+points?|(?:lakhs?|lacs?)\s*(?:crores?|cr\b)|thousand\s*crores?|crores?|cr\b|lakhs?|million|billion|trillion|bn\b|mn\b|tn\b))?(?![\p{L}\d])/giu;
+
+/**
+ * Whether every figure in the caption is in the article as the same whole figure with the same
+ * unit (checkFigure, as the draft checks use): "6%" needs "6%" or "6 per cent", not just a 6
+ * somewhere; "₹682 Cr" needs 682 crore (or its exact conversion); "35" needs the number 35.
+ */
+export function labelFiguresInArticle(label: string, article: string): boolean {
+  const figures = [...label.matchAll(LABEL_FIGURE)].map((m) => m[0].trim());
+  return figures.every((f) => checkFigure(f, article).found);
 }
 
 /** At most this many characters are printed on an image (two lines at the caption's size). */
@@ -126,13 +144,7 @@ export function imageLabel(
           .replace(/[.!]+$/, "")
       : "";
   const source = `${article.headline} ${article.summary} ${article.body}`;
-  const figures = text.match(/\d[\d,.]*/g) ?? [];
-  if (
-    text &&
-    text.length <= LABEL_MAX &&
-    figures.every((f) => source.includes(f.replace(/[.,]$/, "")))
-  )
-    return text;
+  if (text && text.length <= LABEL_MAX && labelFiguresInArticle(text, source)) return text;
   // The headline without a trailing ": Report", cut at a word.
   const headline = article.headline.replace(/:\s*report$/i, "").trim();
   if (headline.length <= LABEL_MAX) return headline;
@@ -203,7 +215,7 @@ export async function bannerSpecFor(
 }
 
 /** The description plus the house style (once). */
-export function withStyle(description: string, style: PictureStyle = "illustration"): string {
+export function withStyle(description: string, style: PictureStyle = "editorial"): string {
   const text = description.trim();
   const suffix = STYLES[style];
   return (text.includes(suffix) ? text : `${text} ${suffix}`).slice(0, MAX_PROMPT);
@@ -259,6 +271,8 @@ export async function generateImage(
   prompt: string,
   config: ImageConfig,
   fetchFn: typeof fetch = fetch,
+  /** How long to wait for Cloudflare; less when the request's time is nearly used up. */
+  timeoutMs = TIMEOUT_MS,
 ): Promise<{ data: Uint8Array<ArrayBuffer>; mimeType: string }> {
   let response: Response;
   try {
@@ -271,14 +285,14 @@ export async function generateImage(
         // "Regenerate" still gives a different picture.
         body: JSON.stringify({ prompt, steps: 8 }),
         cache: "no-store",
-        signal: AbortSignal.timeout(TIMEOUT_MS),
+        signal: AbortSignal.timeout(timeoutMs),
       },
     );
   } catch (e) {
     const timeout = e instanceof Error && e.name === "TimeoutError";
     throw new ImageError(
       timeout
-        ? `Cloudflare didn't return an image within ${TIMEOUT_MS / 1000} seconds. Try again.`
+        ? `Cloudflare didn't return an image within ${Math.round(timeoutMs / 1000)} seconds. Try again.`
         : "Couldn't reach Cloudflare. Try again.",
       null,
     );

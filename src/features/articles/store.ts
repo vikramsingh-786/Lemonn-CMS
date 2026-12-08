@@ -15,12 +15,26 @@ type Row = ArticleRow & {
     at: Date;
     user: { name: string } | null;
   }[];
-  image: { mimeType: string; createdAt: Date; wpMediaId: number | null; prompt: string } | null;
+  image: {
+    mimeType: string;
+    createdAt: Date;
+    wpMediaId: number | null;
+    replacedWpMediaId: number | null;
+    prompt: string;
+  } | null;
 };
 const WITH_EDITOR = {
   updatedBy: { select: { name: true } },
   // The image's facts only: its bytes are served by /api/articles/[id]/image.
-  image: { select: { mimeType: true, createdAt: true, wpMediaId: true, prompt: true } },
+  image: {
+    select: {
+      mimeType: true,
+      createdAt: true,
+      wpMediaId: true,
+      replacedWpMediaId: true,
+      prompt: true,
+    },
+  },
   events: {
     orderBy: { at: "asc" },
     take: 200,
@@ -48,6 +62,7 @@ import { buildFields, buildPost, slugOf } from "./wordpress";
 import {
   pushPost,
   trashPost,
+  deleteMedia,
   uploadMedia,
   withImage,
   WordPressError,
@@ -117,6 +132,7 @@ function toArticle(row: Row): Article {
           mimeType: row.image.mimeType,
           createdAt: row.image.createdAt.toISOString(),
           wpMediaId: row.image.wpMediaId,
+          replacedWpMediaId: row.image.replacedWpMediaId,
           prompt: row.image.prompt,
         }
       : null,
@@ -242,7 +258,7 @@ export async function listArticles(runId?: string): Promise<ArticleSummary[]> {
       version: true,
       wpPostId: true,
       wpStatus: true,
-      image: { select: { wpMediaId: true } },
+      image: { select: { wpMediaId: true, mimeType: true } },
       updatedBy: { select: { name: true } },
       events: {
         where: { kind: { in: ["ready", "sent"] } },
@@ -252,6 +268,9 @@ export async function listArticles(runId?: string): Promise<ArticleSummary[]> {
       },
     },
   });
+  // Generated pictures are saved as JPEG since Dec 2026: a PNG one is an older style (people,
+  // drawn text, a logo). Text-card banners are PNG by design.
+  const pictures = imageConfig()?.style !== "template";
   return rows.map(({ updatedBy, events, wpPostId, wpStatus, image, ...r }) => {
     const approval = r.status === "ready" ? events.find((e) => e.kind === "ready") : undefined;
     // A send records the article's version at that moment: a later version is unsent text.
@@ -265,6 +284,7 @@ export async function listArticles(runId?: string): Promise<ArticleSummary[]> {
       approvedAt: approval?.at.toISOString() ?? null,
       wordpressStatus: wpPostId !== null ? (wpStatus ?? "") : null,
       hasImage: image !== null,
+      oldImage: pictures && image?.mimeType === "image/png",
       needsSend:
         r.status === "ready" &&
         (wpPostId === null ||
@@ -272,6 +292,15 @@ export async function listArticles(runId?: string): Promise<ArticleSummary[]> {
           lastSent.version < r.version ||
           // A new image since the last send.
           (image !== null && image.wpMediaId === null)),
+      // Why a sent article needs sending again: edited text, or only a new image.
+      sendReason:
+        r.status !== "ready" || wpPostId === null
+          ? null
+          : !lastSent || lastSent.version < r.version
+            ? "changed"
+            : image !== null && image.wpMediaId === null
+              ? "image"
+              : null,
     };
   });
 }
@@ -467,6 +496,7 @@ async function prepare(id: string, version: number) {
     filename: `${slugOf(article.headline) || "lemonn-news"}.${article.image.mimeType.split("/")[1] === "jpeg" ? "jpg" : article.image.mimeType.split("/")[1]}`,
     alt: article.headline,
     mediaId: article.image.wpMediaId,
+    replacedMediaId: article.image.replacedWpMediaId,
   };
   return {
     ok: true as const,
@@ -494,8 +524,12 @@ async function record(
   mediaId: number | null = null,
 ): Promise<boolean> {
   return db().$transaction(async (tx) => {
+    // The new image is in WordPress; the one it replaced is deleted there next (best effort).
     if (mediaId !== null)
-      await tx.articleImage.updateMany({ where: { articleId: id }, data: { wpMediaId: mediaId } });
+      await tx.articleImage.updateMany({
+        where: { articleId: id },
+        data: { wpMediaId: mediaId, replacedWpMediaId: null },
+      });
     const { count } = await tx.article.updateMany({
       where: { id, version, wpPostId: existingId },
       data: {
@@ -591,6 +625,9 @@ export async function sendToWordPress(
     if (result.created) await trashPost(target, result.postId);
     return { ok: false, status: 409, message: RACED };
   }
+  // The post now shows the new image: the replaced one leaves the Media Library.
+  if (uploaded !== null && ready.image?.replacedMediaId)
+    await deleteMedia(target, ready.image.replacedMediaId);
   return { ok: true, article: (await getArticle(id))! };
 }
 
@@ -665,6 +702,14 @@ export type ImageResult =
  * Cloudflare Workers AI, replacing any earlier one (which must then be uploaded to WordPress again).
  * Recorded in the article's history.
  */
+/**
+ * The time the story reader and Cloudflare may take together, inside the image route's
+ * maxDuration (120 s): the rest is for the caption, saving and the response.
+ */
+const IMAGE_DEADLINE_MS = 100_000;
+/** Below this, Cloudflare is not asked at all (it rarely answers that fast). */
+const MIN_IMAGE_WAIT_MS = 15_000;
+
 export async function generateArticleImage(id: string, userId: string): Promise<ImageResult> {
   const config = imageConfig();
   if (!config)
@@ -692,13 +737,23 @@ export async function generateArticleImage(id: string, userId: string): Promise<
     model = "lemonn-template";
   } else {
     // The prompt is always written from the story (editorial brief); editors don't write it.
+    const started = Date.now();
     const scene = await scenePrompt(article, config);
     prompt = scene.prompt;
     fromStory = scene.fromStory;
     concept = "concept" in scene ? scene.concept : undefined;
+    // Cloudflare gets what is left of the image route's time, keeping room to finish the banner,
+    // so a slow day ends in a clear message instead of a bare 504.
+    const left = IMAGE_DEADLINE_MS - (Date.now() - started);
+    if (left < MIN_IMAGE_WAIT_MS)
+      return {
+        ok: false,
+        status: 502,
+        message: "Writing the image prompt took too long. Try again in a minute.",
+      };
     let picture;
     try {
-      picture = await generateImage(prompt, config);
+      picture = await generateImage(prompt, config, fetch, Math.min(60_000, left));
     } catch (e) {
       if (e instanceof ImageError) return { ok: false, status: 502, message: e.message };
       throw e;
@@ -706,7 +761,7 @@ export async function generateArticleImage(id: string, userId: string): Promise<
     // Wide 1200×630, as the website and social previews expect; no logo.
     // The caption is typed by us, not drawn by the model, so it is always spelt right.
     const label = "label" in scene ? scene.label : undefined;
-    image = { data: await widenImage(picture, label), mimeType: "image/png" };
+    image = await widenImage(picture, label);
     if (label) prompt = `${prompt}\n\nCaption: ${label}`;
     model = config.model;
   }
@@ -730,6 +785,8 @@ export async function generateArticleImage(id: string, userId: string): Promise<
         createdById: userId,
         createdAt: new Date(),
         wpMediaId: null,
+        // The image this replaces, if it was sent: deleted from WordPress with the next send.
+        replacedWpMediaId: article.image?.wpMediaId ?? article.image?.replacedWpMediaId ?? null,
       },
     }),
     db().articleEvent.create({

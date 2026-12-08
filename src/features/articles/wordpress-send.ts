@@ -1,7 +1,14 @@
 "use client";
 
 import type { Article, WordPressPrepared } from "./types";
-import { pushPost, trashPost, uploadMedia, withImage, WordPressError } from "./wordpress-api";
+import {
+  deleteMedia,
+  pushPost,
+  trashPost,
+  uploadMedia,
+  withImage,
+  WordPressError,
+} from "./wordpress-api";
 import { forgetWordPressLogin, readWordPressLogin, type WordPressLogin } from "./wordpress-login";
 
 /** How one send ended, for the editor and for "Send all approved". */
@@ -77,6 +84,9 @@ export async function sendArticle(
           ...(image &&
             image.mediaId === null && {
               first: `POST ${url}/wp-json/wp/v2/media (${image.filename}, ${image.mimeType})`,
+              ...(image.replacedMediaId && {
+                last: `DELETE ${url}/wp-json/wp/v2/media/${image.replacedMediaId}?force=true`,
+              }),
             }),
           body: prepared.data.post,
           ...(Object.keys(prepared.data.fields).length > 0 && {
@@ -133,6 +143,9 @@ export async function sendArticle(
       });
       // Not recorded (another tab sent or saved first): don't leave a second post behind.
       if ("error" in outcome && result.created) await trashPost(target, result.postId);
+      // The post now shows the new image: the one it replaced leaves the Media Library.
+      if (!("error" in outcome) && uploaded !== null && image?.replacedMediaId)
+        await deleteMedia(target, image.replacedMediaId);
     }
     if ("error" in outcome) return failed(outcome.error, outcome.status);
     const fieldsNote = outcome.data.history.at(-1)?.note.match(/SEO fields not saved: .*/)?.[0];

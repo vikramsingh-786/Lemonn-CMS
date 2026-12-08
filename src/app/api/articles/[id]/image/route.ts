@@ -1,8 +1,11 @@
 import { generateArticleImage, getArticleImage } from "@/features/articles/store";
 import { requireApi } from "@/lib/auth";
 
-/** Cloudflare usually answers in a few seconds; generateImage gives up at 60. */
-export const maxDuration = 90;
+/**
+ * The story reader (up to 25 s) and Cloudflare (up to 60 s) plus the caption and saving; the store
+ * keeps the first two within 100 s (IMAGE_DEADLINE_MS), so this limit is never the one that hits.
+ */
+export const maxDuration = 120;
 
 const NO_STORE = { "Cache-Control": "no-store" };
 const CODE = {

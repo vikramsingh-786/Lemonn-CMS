@@ -1,15 +1,16 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   generateImage,
   ImageError,
   imageLabel,
   imagePrompt,
+  labelFiguresInArticle,
   LABEL_MAX,
   scenePrompt,
   sniffImageType,
   withStyle,
 } from "@/features/articles/images";
-import { pushPost, uploadMedia, withImage } from "@/features/articles/wordpress-api";
+import { deleteMedia, pushPost, uploadMedia, withImage } from "@/features/articles/wordpress-api";
 
 vi.mock("server-only", () => ({}));
 
@@ -18,7 +19,7 @@ const config = {
   token: "cf-token",
   model: "@cf/black-forest-labs/flux-1-schnell",
   textModel: "@cf/meta/llama-3.3-70b-instruct-fp8-fast",
-  style: "illustration" as const,
+  style: "editorial" as const,
 };
 const target = {
   url: "https://example.com/wordpress",
@@ -114,6 +115,32 @@ describe("imageLabel", () => {
     expect(imageLabel("Adani Ports buys Karanja for ₹900 Cr", article)).toBe(fallback);
     expect(imageLabel("x".repeat(80), article)).toBe(fallback);
     expect(imageLabel(null, article)).toBe(fallback);
+  });
+
+  it("checks whole figures with their units, not stray digits", () => {
+    const rbi = {
+      headline: "RBI MPC Decides to Hike Repo Rate by 50 Bps to 6%: Report",
+      summary: "The repo rate rises to 6 per cent; 6 members voted for the hike.",
+      body: "The MPC raised the repo rate by 50 basis points. Glenmark faces more than 35 suits.",
+    };
+    const text = `${rbi.headline} ${rbi.summary} ${rbi.body}`;
+    // In the article with the same unit.
+    expect(labelFiguresInArticle("Repo rate hiked to 6%", text)).toBe(true);
+    expect(labelFiguresInArticle("Repo rate up 50 bps", text)).toBe(true);
+    expect(labelFiguresInArticle("Glenmark faces 35+ suits", text)).toBe(true);
+    // A digit that only appears inside other figures, or with another unit, is not enough.
+    expect(labelFiguresInArticle("Repo rate hiked to 5%", text)).toBe(false);
+    expect(labelFiguresInArticle("Repo rate up 0.5%", text)).toBe(false);
+    expect(labelFiguresInArticle("Repo rate up 50%", text)).toBe(false);
+    expect(labelFiguresInArticle("Repo rate up 6 bps", text)).toBe(false);
+    expect(labelFiguresInArticle("RBI raises rate to 60%", text)).toBe(false);
+    // Amounts: the same figure in another style (Rs/crore vs ₹/Cr) passes, another number doesn't.
+    const adani = "Adani Ports buys Karanja Terminal for Rs 682 crore.";
+    expect(labelFiguresInArticle("Adani Ports buys Karanja for ₹682 Cr", adani)).toBe(true);
+    expect(labelFiguresInArticle("Adani Ports buys Karanja for ₹68 Cr", adani)).toBe(false);
+    expect(labelFiguresInArticle("Adani Ports buys Karanja for ₹682 lakh", adani)).toBe(false);
+    // Names with digits are not figures.
+    expect(labelFiguresInArticle("Q2 FY27 profit up", "Profit rose.")).toBe(true);
   });
 
   it("cuts a long headline at a word", () => {
@@ -245,5 +272,43 @@ describe("withImage", () => {
     expect(JSON.parse(calls[1]!.init.body as string)).toEqual({
       fields: { blog_banner_image: 812 },
     });
+  });
+});
+
+describe("deleteMedia", () => {
+  it("deletes the replaced media item for good (media has no trash)", async () => {
+    const { fn, calls } = fakeFetch({ status: 200, body: { deleted: true } });
+    expect(await deleteMedia(target, 812, fn)).toBe(true);
+    expect(calls[0]!.url).toBe("https://example.com/wordpress/wp-json/wp/v2/media/812?force=true");
+    expect(calls[0]!.init.method).toBe("DELETE");
+  });
+
+  it("counts an already-deleted item as done, and never throws", async () => {
+    expect(await deleteMedia(target, 812, fakeFetch({ status: 404, body: {} }).fn)).toBe(true);
+    expect(await deleteMedia(target, 812, fakeFetch({ status: 403, body: {} }).fn)).toBe(false);
+    const down = vi.fn(async () => {
+      throw new TypeError("network");
+    }) as unknown as typeof fetch;
+    expect(await deleteMedia(target, 812, down)).toBe(false);
+  });
+});
+
+describe("BANNER_STYLE", () => {
+  afterEach(() => vi.unstubAllEnvs());
+  const base = () => {
+    vi.stubEnv("CLOUDFLARE_ACCOUNT_ID", "0123456789abcdef0123456789abcdef");
+    vi.stubEnv("CLOUDFLARE_AI_TOKEN", "t");
+  };
+
+  it("is editorial by default, and the old name illustration still means editorial", async () => {
+    const { imageConfig } = await import("@/lib/env");
+    base();
+    expect(imageConfig()?.style).toBe("editorial");
+    vi.stubEnv("BANNER_STYLE", "illustration");
+    expect(imageConfig()?.style).toBe("editorial");
+    vi.stubEnv("BANNER_STYLE", "template");
+    expect(imageConfig()?.style).toBe("template");
+    vi.stubEnv("BANNER_STYLE", "cartoon");
+    expect(() => imageConfig()).toThrow(/BANNER_STYLE/);
   });
 });

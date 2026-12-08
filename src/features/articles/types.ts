@@ -60,6 +60,8 @@ export type Article = ArticleFields & {
     mimeType: string;
     createdAt: string;
     wpMediaId: number | null;
+    /** The sent image this one replaced, deleted from WordPress with the next send. */
+    replacedWpMediaId: number | null;
     /** The picture description it was made from. */
     prompt: string;
   } | null;
@@ -93,7 +95,11 @@ export type ArticleSummary = Pick<
   wordpressStatus: string | null;
   /** Ready, and never sent or changed since it was last sent: "Send all approved" sends it. */
   needsSend: boolean;
+  /** Why a sent article needs sending again: its text changed, or only its image is new. */
+  sendReason: "changed" | "image" | null;
   hasImage: boolean;
+  /** Its image is in an older style (generated before the current one): regenerate it. */
+  oldImage: boolean;
 };
 
 /** What the editor shows beside the text: the AI draft it came from and the story's evidence. */
@@ -157,6 +163,8 @@ export type WordPressPrepared = {
     filename: string;
     alt: string;
     mediaId: number | null;
+    /** The media item of the image this one replaced: deleted after the new one is sent. */
+    replacedMediaId: number | null;
   } | null;
   /** The post to update, or null to create one. */
   existingId: number | null;
