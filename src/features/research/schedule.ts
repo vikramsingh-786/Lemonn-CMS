@@ -1,7 +1,7 @@
 import "server-only";
 /**
  * Scheduled research runs (worker mode): the cron tick starts a run at each RESEARCH_SCHEDULE time
- * (IST) by itself, with the admins' default sources, at most once per slot and at most
+ * (IST), Monday to Friday, by itself, with the admins' default sources, at most once per slot and at most
  * RESEARCH_SCHEDULE_MAX_PER_DAY a day. A scheduled run that stalled because ticks arrived late (the
  * free GitHub Actions trigger can lag) is resumed by the next tick, a few times at most.
  */
@@ -25,6 +25,20 @@ export const SCHEDULE_NAME = "Schedule";
 /** How getRun describes a run stopped for lack of progress. */
 const STALLED = "Stopped: no progress";
 
+/**
+ * Scheduled runs happen on weekdays only (IST): markets are shut on Saturday and Sunday. Runs can
+ * still be started by hand on any day.
+ */
+export const WEEKDAYS: readonly number[] = [1, 2, 3, 4, 5];
+const DAY_NAMES = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+
+/** The weekday (0 Sunday … 6 Saturday) of an IST calendar day "YYYY-MM-DD". */
+const weekday = (day: string) => new Date(`${day}T00:00:00Z`).getUTCDay();
+
+/** Whether scheduled runs happen on this IST calendar day. */
+export const isRunDay = (day: string, days: readonly number[] = WEEKDAYS) =>
+  days.includes(weekday(day));
+
 /** The IST calendar day of `now`, "YYYY-MM-DD". */
 export function istDay(now: Date): string {
   return new Date(now.getTime() + IST_MS).toISOString().slice(0, 10);
@@ -34,11 +48,15 @@ export function istDay(now: Date): string {
  * The slot due at `now`: the latest schedule time (IST "HH:MM") that has passed within GRACE_MS,
  * as "YYYY-MM-DD HH:MM" (IST day), or null. Yesterday's late slots count just after midnight.
  */
-export function dueSlot(now: Date, times: readonly string[]): string | null {
+export function dueSlot(
+  now: Date,
+  times: readonly string[],
+  days: readonly number[] = WEEKDAYS,
+): string | null {
   const today = istDay(now);
   const yesterday = istDay(new Date(now.getTime() - 24 * 3_600_000));
   let best: { slot: string; at: number } | null = null;
-  for (const day of [yesterday, today])
+  for (const day of [yesterday, today].filter((d) => isRunDay(d, days)))
     for (const t of times) {
       const at = Date.parse(`${day}T${t}:00+05:30`);
       if (at <= now.getTime() && now.getTime() - at < GRACE_MS && (!best || at > best.at))
@@ -48,17 +66,27 @@ export function dueSlot(now: Date, times: readonly string[]): string | null {
 }
 
 /**
- * The next schedule time after `now`, as "HH:MM" IST plus whether it is today or tomorrow; null
- * without a schedule.
+ * The next schedule time after `now` on a run day, as "HH:MM" IST plus the day ("today",
+ * "tomorrow" or a weekday name, e.g. "Monday" on a Friday evening); null without a schedule.
  */
 export function nextSlot(
   now: Date,
   times: readonly string[],
-): { time: string; day: "today" | "tomorrow" } | null {
+  days: readonly number[] = WEEKDAYS,
+): { time: string; day: string } | null {
   if (times.length === 0) return null;
-  const today = istDay(now);
-  const later = [...times].sort().find((t) => Date.parse(`${today}T${t}:00+05:30`) > now.getTime());
-  return later ? { time: later, day: "today" } : { time: [...times].sort()[0]!, day: "tomorrow" };
+  const sorted = [...times].sort();
+  for (let ahead = 0; ahead <= 7; ahead++) {
+    const day = istDay(new Date(now.getTime() + ahead * 24 * 3_600_000));
+    if (!isRunDay(day, days)) continue;
+    const time = sorted.find((t) => Date.parse(`${day}T${t}:00+05:30`) > now.getTime());
+    if (time)
+      return {
+        time,
+        day: ahead === 0 ? "today" : ahead === 1 ? "tomorrow" : DAY_NAMES[weekday(day)]!,
+      };
+  }
+  return null;
 }
 
 export type ScheduledAction = { action: "started" | "resumed"; runId: string };
@@ -68,7 +96,10 @@ export type ScheduledAction = { action: "started" | "resumed"; runId: string };
  * slot that is due. Null when there is nothing to do.
  */
 export async function scheduledTick(
-  worker: Pick<WorkerEnv, "RESEARCH_SCHEDULE" | "RESEARCH_SCHEDULE_MAX_PER_DAY">,
+  worker: Pick<WorkerEnv, "RESEARCH_SCHEDULE" | "RESEARCH_SCHEDULE_MAX_PER_DAY"> & {
+    /** Weekdays (0 Sunday … 6 Saturday) scheduled runs happen on; default Monday to Friday. */
+    days?: readonly number[];
+  },
   env: ServerEnv,
   now = new Date(),
 ): Promise<ScheduledAction | null> {
@@ -104,11 +135,14 @@ async function resumeStalled(env: ServerEnv, now: Date): Promise<ScheduledAction
 
 /** Starts the slot that is due, once, within the daily cap. */
 async function startDue(
-  worker: Pick<WorkerEnv, "RESEARCH_SCHEDULE" | "RESEARCH_SCHEDULE_MAX_PER_DAY">,
+  worker: Pick<WorkerEnv, "RESEARCH_SCHEDULE" | "RESEARCH_SCHEDULE_MAX_PER_DAY"> & {
+    /** Weekdays (0 Sunday … 6 Saturday) scheduled runs happen on; default Monday to Friday. */
+    days?: readonly number[];
+  },
   env: ServerEnv,
   now: Date,
 ): Promise<ScheduledAction | null> {
-  const slot = dueSlot(now, worker.RESEARCH_SCHEDULE);
+  const slot = dueSlot(now, worker.RESEARCH_SCHEDULE, worker.days);
   if (!slot) return null;
   if (await db().scheduledRun.findUnique({ where: { slot } })) return null;
   const today = await db().scheduledRun.count({
