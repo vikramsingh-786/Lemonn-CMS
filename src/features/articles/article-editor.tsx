@@ -1153,7 +1153,7 @@ function BannerImage({
       note={
         image
           ? `Generated ${formatIst(image.createdAt)}${image.wpMediaId === null ? " · not in WordPress yet" : " · in WordPress"}`
-          : "An editorial image made from the story, with the Lemonn logo. Sent as the featured image."
+          : "An editorial image made from the story. Sent as the featured image."
       }
     >
       <div className="flex flex-col gap-3">

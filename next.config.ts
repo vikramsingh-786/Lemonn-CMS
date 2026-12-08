@@ -18,7 +18,7 @@ const SECURITY_HEADERS = [
 
 const nextConfig: NextConfig = {
   cacheComponents: true,
-  // The banner template's fonts and logo, read from disk when an image is generated.
+  // The banner template's fonts, read from disk when an image is generated.
   outputFileTracingIncludes: {
     "/api/articles/[id]/image": ["./src/features/articles/banner-assets/**"],
   },

@@ -5,7 +5,7 @@ import { ImageResponse } from "next/og";
 import { BANNER_ICONS } from "./banner-icons";
 import type { BannerSpec } from "./banner-spec";
 
-/** Lemonn brand: the logo's navy and green. */
+/** Lemonn's navy and green. */
 const NAVY = "#1a1e2e";
 const GREEN = "#a1e600";
 const GREEN_DARK = "#7fb800";
@@ -17,14 +17,11 @@ const RED = "#e5484d";
 
 export const BANNER_WIDTH = 1200;
 export const BANNER_HEIGHT = 630;
-/** The white tab behind the logo on generated pictures. */
-const LOGO_TAB_WIDTH = 166;
 
-/** Fonts and logo ship with the app (next.config traces this folder into the image route). */
+/** Fonts ship with the app (next.config traces this folder into the image route). */
 const ASSETS = path.join(process.cwd(), "src/features/articles/banner-assets");
 let assets: Promise<{
   fonts: { name: string; data: ArrayBuffer; weight: 400 | 600 | 800; style: "normal" }[];
-  logo: string;
 }> | null = null;
 function loadAssets() {
   assets ??= (async () => {
@@ -44,8 +41,7 @@ function loadAssets() {
         font(`inter-latin-ext-${w}-normal.woff`, w, "Inter Ext"),
       ]),
     );
-    const logo = `data:image/png;base64,${(await readFile(path.join(ASSETS, "lemonn-logo.png"))).toString("base64")}`;
-    return { fonts, logo };
+    return { fonts };
   })();
   return assets;
 }
@@ -221,7 +217,7 @@ function Point({ point }: { point: NonNullable<BannerSpec["point"]> }) {
   );
 }
 
-function Banner({ spec, category, logo }: { spec: BannerSpec; category: string; logo: string }) {
+function Banner({ spec, category }: { spec: BannerSpec; category: string }) {
   return (
     <div
       style={{
@@ -234,9 +230,9 @@ function Banner({ spec, category, logo }: { spec: BannerSpec; category: string; 
         fontFamily: "Inter, Inter Ext",
       }}
     >
-      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
-        {/* eslint-disable-next-line @next/next/no-img-element -- rendered by next/og, not the browser */}
-        <img src={logo} width={168} height={48} alt="" />
+      <div
+        style={{ display: "flex", alignItems: "center", justifyContent: "flex-end", minHeight: 48 }}
+      >
         {category && (
           <div
             style={{
@@ -311,18 +307,15 @@ function Banner({ spec, category, logo }: { spec: BannerSpec; category: string; 
   );
 }
 
-/**
- * Puts a generated picture on a 1200×630 banner (filled and centred) with the Lemonn logo in the
- * bottom centre on a small white tab: the only branding.
- */
-export async function brandImage(picture: {
+/** Puts a generated picture on a 1200×630 banner (filled and centred). No logo or branding. */
+export async function widenImage(picture: {
   data: Uint8Array;
   mimeType: string;
 }): Promise<Uint8Array<ArrayBuffer>> {
-  const { fonts, logo } = await loadAssets();
+  const { fonts } = await loadAssets();
   const src = `data:${picture.mimeType};base64,${Buffer.from(picture.data).toString("base64")}`;
   const response = new ImageResponse(
-    <div style={{ display: "flex", position: "relative", width: "100%", height: "100%" }}>
+    <div style={{ display: "flex", width: "100%", height: "100%" }}>
       {/* eslint-disable-next-line @next/next/no-img-element -- rendered by next/og, not the browser */}
       <img
         src={src}
@@ -331,39 +324,19 @@ export async function brandImage(picture: {
         alt=""
         style={{ width: "100%", height: "100%", objectFit: "cover", objectPosition: "center" }}
       />
-      {/*
-        Bottom centre: websites crop banners from the sides (16:9 cards, near-square thumbnails),
-        so a corner logo gets cut; the centre survives every centred crop.
-      */}
-      <div
-        style={{
-          display: "flex",
-          position: "absolute",
-          bottom: 28,
-          left: (BANNER_WIDTH - LOGO_TAB_WIDTH) / 2,
-          width: LOGO_TAB_WIDTH,
-          justifyContent: "center",
-          padding: "10px 0",
-          borderRadius: 14,
-          backgroundColor: "rgba(255,255,255,0.92)",
-        }}
-      >
-        {/* eslint-disable-next-line @next/next/no-img-element -- rendered by next/og */}
-        <img src={logo} width={126} height={36} alt="" />
-      </div>
     </div>,
     { width: BANNER_WIDTH, height: BANNER_HEIGHT, fonts },
   );
   return new Uint8Array(await response.arrayBuffer());
 }
 
-/** Draws the banner as a 1200×630 PNG (real text, Lemonn logo and colours). */
+/** Draws the banner as a 1200×630 PNG (real text, Lemonn colours). */
 export async function renderBanner(
   spec: BannerSpec,
   category: string,
 ): Promise<Uint8Array<ArrayBuffer>> {
-  const { fonts, logo } = await loadAssets();
-  const response = new ImageResponse(<Banner spec={spec} category={category} logo={logo} />, {
+  const { fonts } = await loadAssets();
+  const response = new ImageResponse(<Banner spec={spec} category={category} />, {
     width: BANNER_WIDTH,
     height: BANNER_HEIGHT,
     fonts,
