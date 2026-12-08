@@ -23,13 +23,28 @@ describe("scheduled slots", () => {
   it("picks the latest slot when two are within the hour", () => {
     expect(dueSlot(at("2026-12-04T12:40:00"), ["12:00", "12:30"])).toBe("2026-12-04 12:30");
   });
+
+  it("runs Monday to Friday only (IST days)", () => {
+    // 5 and 6 Dec 2026 are a Saturday and a Sunday; 7 Dec is a Monday.
+    expect(dueSlot(at("2026-12-05T08:30:00"), TIMES)).toBeNull();
+    expect(dueSlot(at("2026-12-06T16:10:00"), TIMES)).toBeNull();
+    expect(dueSlot(at("2026-12-07T08:40:00"), TIMES)).toBe("2026-12-07 08:30");
+    // Friday's late slot still counts just after midnight on Saturday.
+    expect(dueSlot(at("2026-12-05T00:10:00"), ["23:45"])).toBe("2026-12-04 23:45");
+    // Sunday's late slot does not count on Monday morning.
+    expect(dueSlot(at("2026-12-07T00:10:00"), ["23:45"])).toBeNull();
+  });
 });
 
 describe("the next scheduled run", () => {
-  it("is the next time today, else the first one tomorrow; none without a schedule", () => {
+  it("is the next time on a weekday; none without a schedule", () => {
     expect(nextSlot(at("2026-12-04T08:00:00"), TIMES)).toEqual({ time: "08:30", day: "today" });
     expect(nextSlot(at("2026-12-04T08:30:00"), TIMES)).toEqual({ time: "12:30", day: "today" });
-    expect(nextSlot(at("2026-12-04T17:00:00"), TIMES)).toEqual({ time: "08:30", day: "tomorrow" });
+    expect(nextSlot(at("2026-12-03T17:00:00"), TIMES)).toEqual({ time: "08:30", day: "tomorrow" });
+    // Friday evening and the weekend: Monday.
+    expect(nextSlot(at("2026-12-04T17:00:00"), TIMES)).toEqual({ time: "08:30", day: "Monday" });
+    expect(nextSlot(at("2026-12-05T10:00:00"), TIMES)).toEqual({ time: "08:30", day: "Monday" });
+    expect(nextSlot(at("2026-12-06T10:00:00"), TIMES)).toEqual({ time: "08:30", day: "tomorrow" });
     expect(nextSlot(at("2026-12-04T17:00:00"), [])).toBeNull();
   });
 });

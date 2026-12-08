@@ -24,7 +24,12 @@ const runIds: string[] = [];
 /** A schedule whose only time passed two minutes ago (IST), so its slot is due now. */
 function dueNow(max = 4) {
   const ist = new Date(Date.now() - 2 * 60_000 + 5.5 * 3_600_000).toISOString();
-  return { RESEARCH_SCHEDULE: [ist.slice(11, 16)], RESEARCH_SCHEDULE_MAX_PER_DAY: max };
+  // Every day: these tests run on weekends too (the weekday rule has its own test).
+  return {
+    RESEARCH_SCHEDULE: [ist.slice(11, 16)],
+    RESEARCH_SCHEDULE_MAX_PER_DAY: max,
+    days: [0, 1, 2, 3, 4, 5, 6],
+  };
 }
 const slotFor = (w: ReturnType<typeof dueNow>) =>
   `${new Date(Date.now() - 2 * 60_000 + 5.5 * 3_600_000).toISOString().slice(0, 10)} ${w.RESEARCH_SCHEDULE[0]}`;

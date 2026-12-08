@@ -25,7 +25,7 @@ export type BackgroundStatus = {
   worker: boolean;
   schedule: string[];
   maxPerDay: number;
-  next: { time: string; day: "today" | "tomorrow" } | null;
+  next: { time: string; day: string } | null;
   lastTickAt: string | null;
   /** Worker mode is on but the trigger hasn't called for TICK_STALE_MS (or ever). */
   tickStale: boolean;
