@@ -3,6 +3,7 @@ import { connection } from "next/server";
 import { recordTick } from "@/features/research/background";
 import { driveRun } from "@/features/research/pipeline";
 import { pollOfficialFeeds } from "@/features/research/official-index";
+import { pruneOldData } from "@/features/research/retention";
 import { activeRunId } from "@/features/research/run-store";
 import { scheduledTick, type ScheduledAction } from "@/features/research/schedule";
 import { serverEnv, workerEnv } from "@/lib/env";
@@ -52,6 +53,9 @@ export async function GET(request: Request) {
       return null;
     });
     runId = scheduled?.runId ?? null;
+    // Housekeeping a few times a weekday, when the schedule starts a run (not on every tick).
+    if (scheduled?.action === "started")
+      await pruneOldData().catch((e: unknown) => console.error("pruning old data failed", e));
   }
   if (!runId) return Response.json({ status: "idle" }, { headers: NO_STORE });
   const result = await driveRun(runId, serverEnv(), Date.now() + START_STEPS_FOR_MS);

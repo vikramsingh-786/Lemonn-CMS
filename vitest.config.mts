@@ -12,6 +12,7 @@ const DB_TESTS = [
   "tests/unit/companies.test.ts",
   "tests/unit/official-index.test.ts",
   "tests/unit/operations.test.ts",
+  "tests/unit/retention.test.ts",
   "tests/unit/run-store.test.ts",
   "tests/unit/schedule.test.ts",
   "tests/unit/seen-stories.test.ts",

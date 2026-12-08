@@ -280,6 +280,38 @@ export async function loadOffTopic(runId: string): Promise<OffTopicItem[]> {
   return (row?.offTopic ?? []) as unknown as OffTopicItem[];
 }
 
+/**
+ * What a poll needs to tell whether a run changed: its stage, when it was last saved, and its step
+ * lock (to tell a live run from an abandoned one). Three small columns, never the run's data.
+ */
+export async function getRunVersion(runId: string) {
+  if (!isRunId(runId)) return undefined;
+  return (
+    (await db().researchRun.findUnique({
+      where: { id: runId },
+      select: { stage: true, updatedAt: true, stepLockUntil: true },
+    })) ?? undefined
+  );
+}
+
+/** A run's version as a poll sends it back: when it was last saved, and its stage column (which a
+ * hand-made cancellation in the database changes alone). */
+export function runVersionTag(row: { stage: string; updatedAt: Date }): string {
+  return `${row.updatedAt.toISOString()}.${row.stage}`;
+}
+
+/**
+ * True when a poll that already has the snapshot saved at `since` can skip downloading it again:
+ * nothing was saved since, and the run is finished or still live (an abandoned run must be fetched
+ * in full, because reading it is what shows it as stopped).
+ */
+export function unchangedSince(
+  row: { stage: string; updatedAt: Date; stepLockUntil: Date | null },
+  since: string,
+): boolean {
+  return runVersionTag(row) === since && (FINISHED_STAGES.includes(row.stage) || isActive(row));
+}
+
 /** Evidence passages of a run; empty when it has none. */
 export async function loadEvidence(runId: string): Promise<Record<string, EvidencePassage>> {
   if (!isRunId(runId)) return {};

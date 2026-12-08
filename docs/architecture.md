@@ -15,8 +15,9 @@ through `stepOnce` (`pipeline.ts`): take the run's lock, do one bounded piece of
 release: discover → rank → verify 3 stories per step → draft 2 per step → completed. Who calls it
 depends on `RESEARCH_DRIVER`: `browser` (default) — the owner's dashboard calls
 `POST /api/research/[runId]/step` in a loop; `worker` — a GitHub Actions workflow
-(`.github/workflows/research-tick.yml`, free) calls `GET /api/research/tick` every 5 minutes
-(`CRON_SECRET`; a Vercel Pro cron could call it every minute instead), which runs steps of the
+(`.github/workflows/research-tick.yml`, free, a backup) and cron-job.org (the main trigger) call
+`GET /api/research/tick` every 5 minutes, Monday to Friday 08:00–20:55 IST only, so the database
+sleeps the rest of the time (Neon Free: 100 CU-hours a month) (`CRON_SECRET`; a Vercel Pro cron could call it every minute instead), which runs steps of the
 active run for up to 2 minutes (`driveRun`); an open page keeps driving too (the run's lock lets one step run at a time). With no run going, the
 tick starts the scheduled run that is due (`schedule.ts`: `RESEARCH_SCHEDULE` times in IST, the
 admins' default sources, up to an hour late, once per slot via the `ScheduledRun` table, at most
@@ -96,6 +97,14 @@ ends all of the account's sessions. Someone left: an admin deactivates the accou
 
 Not built yet: the cron schedule itself (`vercel.json`, needs the Vercel Pro plan; until then runs
 advance only while the dashboard is open), adding or removing sources (only their defaults can be changed), publishing and the audit log.
+
+**Database limits (Neon Free: 1 GB storage, 100 CU-hours compute, 5 GB transfer a month).** The
+tick runs only in working hours (above). A page watching a run polls `GET /api/research/[runId]`
+every 5 s with `?since=<X-Run-Version>`; when nothing was saved since, the answer is 204 from three
+small columns instead of the whole run (`unchangedSince` in `run-store.ts`). When the schedule
+starts a run, `pruneOldData` (`retention.ts`) deletes provider-call records older than 40 days and
+empties off-topic lists of runs older than 30 days; runs, drafts, articles, images and evidence
+passages are kept (editing an old article re-checks it against its passages).
 
 ## System boundaries
 

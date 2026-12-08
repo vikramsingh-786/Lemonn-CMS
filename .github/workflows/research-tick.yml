@@ -1,4 +1,4 @@
-# The background worker's free trigger: calls /api/research/tick every 5 minutes, which advances the
+# The background worker's backup trigger: calls /api/research/tick every 5 minutes on weekdays, which advances the
 # research run in progress and starts the scheduled runs (RESEARCH_SCHEDULE on Vercel).
 # Needs two repository secrets (Settings → Secrets and variables → Actions):
 #   TICK_URL     https://<production domain>/api/research/tick
@@ -9,7 +9,10 @@ name: Research tick
 
 on:
   schedule:
-    - cron: "*/5 * * * *"
+    # Monday to Friday, 02:00–14:59 UTC = 07:30–20:29 IST: the hours scheduled runs happen in. Outside
+    # them no tick wakes the database, so Neon's free compute (100 CU-hours a month) isn't spent idling.
+    # Keep in step with the cron-job.org job (*/5 8-20 * * 1-5, Asia/Kolkata).
+    - cron: "*/5 2-14 * * 1-5"
   workflow_dispatch:
 
 permissions: {}

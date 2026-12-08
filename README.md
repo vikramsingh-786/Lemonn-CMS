@@ -82,7 +82,9 @@ See [.env.example](.env.example). All variables are server-only; never prefix se
   `DATABASE_URL="<production URL>" pnpm db:deploy`.
 - **Background runs:** set `RESEARCH_DRIVER=worker`, `CRON_SECRET` and `RESEARCH_SCHEDULE` on Vercel,
   and the repository secrets `TICK_URL` (`https://<domain>/api/research/tick`) and `CRON_SECRET` on
-  GitHub. `.github/workflows/research-tick.yml` calls the tick every 5 minutes; the Runs page shows
+  GitHub. cron-job.org (`*/5 8-20 * * 1-5`, Asia/Kolkata) and, as a backup,
+  `.github/workflows/research-tick.yml` call the tick every 5 minutes on weekdays during working
+  hours only, so Neon's free compute can sleep at night and at weekends; the Runs page shows
   whether it is calling.
 
 ## Adding shadcn/ui components
