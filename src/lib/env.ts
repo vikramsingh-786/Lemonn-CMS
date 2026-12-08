@@ -211,6 +211,11 @@ const imageSchema = z.object({
       "CLOUDFLARE_IMAGE_MODEL must be a Workers AI model like @cf/black-forest-labs/flux-1-schnell",
     )
     .transform((v) => v ?? "@cf/black-forest-labs/flux-1-schnell"),
+  /** template (default): Lemonn-branded banner with real text; photo: an AI picture (FLUX). */
+  BANNER_STYLE: z
+    .enum(["template", "photo"])
+    .optional()
+    .transform((v) => v ?? "template"),
   /** Writes the picture description from the story. */
   CLOUDFLARE_PROMPT_MODEL: optional
     .refine(
@@ -221,7 +226,13 @@ const imageSchema = z.object({
     .transform((v) => v ?? "@cf/meta/llama-3.3-70b-instruct-fp8-fast"),
 });
 
-export type ImageConfig = { accountId: string; token: string; model: string; textModel: string };
+export type ImageConfig = {
+  accountId: string;
+  token: string;
+  model: string;
+  textModel: string;
+  style: "template" | "photo";
+};
 
 /** The image generator's settings, or null when Cloudflare isn't configured. */
 export function imageConfig(): ImageConfig | null {
@@ -232,5 +243,6 @@ export function imageConfig(): ImageConfig | null {
     token: env.CLOUDFLARE_AI_TOKEN,
     model: env.CLOUDFLARE_IMAGE_MODEL,
     textModel: env.CLOUDFLARE_PROMPT_MODEL,
+    style: env.BANNER_STYLE,
   };
 }

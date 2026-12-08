@@ -1,5 +1,6 @@
 import "server-only";
 import type { ImageConfig } from "@/lib/env";
+import { normaliseSpec, parseSpecReply, SPEC_INSTRUCTION, type BannerSpec } from "./banner-spec";
 import type { Article } from "./types";
 
 /** Workers AI limits a prompt to 2048 characters. */
@@ -48,7 +49,36 @@ export async function scenePrompt(
   config: ImageConfig,
   fetchFn: typeof fetch = fetch,
 ): Promise<{ prompt: string; fromStory: boolean }> {
-  const story = `${imagePrompt(article)}\n\n${article.body.trim().slice(0, 2500)}`;
+  // Some variety, so Regenerate tries a different picture.
+  const scene = await askTextModel(
+    SCENE_INSTRUCTION,
+    storyText(article),
+    config,
+    220,
+    0.8,
+    fetchFn,
+  );
+  if (typeof scene === "string" && scene.trim().length > 0)
+    return { prompt: withStyle(scene.replace(/^["']|["']$/g, "")), fromStory: true };
+  return { prompt: imagePrompt(article), fromStory: false };
+}
+
+/** What the text model reads: headline, summary and the start of the body. */
+const storyText = (article: Pick<Article, "headline" | "summary" | "body">) =>
+  `${imagePrompt(article)}\n\n${article.body.trim().slice(0, 2500)}`;
+
+/**
+ * Asks the Cloudflare text model (same token, free allowance). Returns its reply (a string, or
+ * already-parsed JSON for some models), or null when it fails, so callers can fall back.
+ */
+export async function askTextModel(
+  system: string,
+  user: string,
+  config: ImageConfig,
+  maxTokens: number,
+  temperature: number,
+  fetchFn: typeof fetch = fetch,
+): Promise<unknown> {
   try {
     const response = await fetchFn(
       `https://api.cloudflare.com/client/v4/accounts/${config.accountId}/ai/run/${config.textModel}`,
@@ -57,28 +87,43 @@ export async function scenePrompt(
         headers: { Authorization: `Bearer ${config.token}`, "Content-Type": "application/json" },
         body: JSON.stringify({
           messages: [
-            { role: "system", content: SCENE_INSTRUCTION },
-            { role: "user", content: story },
+            { role: "system", content: system },
+            { role: "user", content: user },
           ],
-          max_tokens: 220,
-          // Some variety, so Regenerate tries a different picture.
-          temperature: 0.8,
+          max_tokens: maxTokens,
+          temperature,
         }),
         cache: "no-store",
-        signal: AbortSignal.timeout(20_000),
+        signal: AbortSignal.timeout(25_000),
       },
     );
     const body = (await response.json().catch(() => null)) as {
       result?: { response?: unknown };
     } | null;
-    const scene = body?.result?.response;
-    if (response.ok && typeof scene === "string" && scene.trim().length > 0)
-      return { prompt: withStyle(scene.replace(/^["']|["']$/g, "")), fromStory: true };
-    console.error("scene prompt failed", { status: response.status });
+    const reply = body?.result?.response;
+    if (response.ok && reply !== undefined && reply !== null && reply !== "") return reply;
+    console.error("text model failed", { status: response.status });
   } catch {
-    console.error("scene prompt failed: unreachable or timed out");
+    console.error("text model failed: unreachable or timed out");
   }
-  return { prompt: imagePrompt(article), fromStory: false };
+  return null;
+}
+
+/**
+ * The template banner's content, written from the story by the text model (layout, title, steps or
+ * number, note). Falls back to the headline and summary as a key point, so a banner is always made.
+ */
+export async function bannerSpecFor(
+  article: Pick<Article, "headline" | "summary" | "body">,
+  config: ImageConfig,
+  fetchFn: typeof fetch = fetch,
+): Promise<{ spec: BannerSpec; fromStory: boolean }> {
+  const reply = await askTextModel(SPEC_INSTRUCTION, storyText(article), config, 600, 0.4, fetchFn);
+  const raw = typeof reply === "string" ? parseSpecReply(reply) : reply;
+  return {
+    spec: normaliseSpec(raw, article.headline, article.summary),
+    fromStory: raw !== null && typeof raw === "object",
+  };
 }
 
 /** The description plus the house style (once). */
