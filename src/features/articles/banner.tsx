@@ -17,6 +17,8 @@ const RED = "#e5484d";
 
 export const BANNER_WIDTH = 1200;
 export const BANNER_HEIGHT = 630;
+/** The white tab behind the logo on generated pictures. */
+const LOGO_TAB_WIDTH = 166;
 
 /** Fonts and logo ship with the app (next.config traces this folder into the image route). */
 const ASSETS = path.join(process.cwd(), "src/features/articles/banner-assets");
@@ -311,7 +313,7 @@ function Banner({ spec, category, logo }: { spec: BannerSpec; category: string; 
 
 /**
  * Puts a generated picture on a 1200×630 banner (filled and centred) with the Lemonn logo in the
- * top-left corner on a small white tab: the only branding.
+ * bottom centre on a small white tab: the only branding.
  */
 export async function brandImage(picture: {
   data: Uint8Array;
@@ -329,19 +331,25 @@ export async function brandImage(picture: {
         alt=""
         style={{ width: "100%", height: "100%", objectFit: "cover", objectPosition: "center" }}
       />
+      {/*
+        Bottom centre: websites crop banners from the sides (16:9 cards, near-square thumbnails),
+        so a corner logo gets cut; the centre survives every centred crop.
+      */}
       <div
         style={{
           display: "flex",
           position: "absolute",
-          top: 32,
-          left: 36,
-          padding: "12px 20px",
-          borderRadius: 16,
+          bottom: 28,
+          left: (BANNER_WIDTH - LOGO_TAB_WIDTH) / 2,
+          width: LOGO_TAB_WIDTH,
+          justifyContent: "center",
+          padding: "10px 0",
+          borderRadius: 14,
           backgroundColor: "rgba(255,255,255,0.92)",
         }}
       >
         {/* eslint-disable-next-line @next/next/no-img-element -- rendered by next/og */}
-        <img src={logo} width={140} height={40} alt="" />
+        <img src={logo} width={126} height={36} alt="" />
       </div>
     </div>,
     { width: BANNER_WIDTH, height: BANNER_HEIGHT, fonts },
