@@ -15,7 +15,7 @@ export async function configuredSources(): Promise<ConfiguredSource[]> {
     domain: sourceDomain(s),
     enabled: chosen.get(s.id) ?? s.enabled,
     ...(s.note && { note: s.note }),
-    paidSearch: needsTavily(s),
+    paidSearch: needsTavily(s) || s.sitemapBlocked === true,
   }));
 }
 

@@ -6,7 +6,8 @@ import { hasDb } from "./qa-db";
 const store = await import("@/features/research/run-store");
 const { newRun } = await import("@/features/research/discovery");
 const { DEFAULT_SOURCES } = await import("@/features/dashboard/data");
-const { recordTick, backgroundStatus, apiUsage } = await import("@/features/research/background");
+const { recordTick, backgroundStatus, apiUsage, inTriggerHours } =
+  await import("@/features/research/background");
 const { db } = await import("@/lib/db");
 
 const MIN = 60_000;
@@ -40,12 +41,32 @@ describe.skipIf(!hasDb)("background status and API usage (PostgreSQL)", () => {
     await recordTick(new Date(now.getTime() - 5 * MIN));
     expect((await backgroundStatus(now)).tickStale).toBe(false);
     await recordTick(new Date(now.getTime() - 20 * MIN));
-    expect((await backgroundStatus(now)).tickStale).toBe(true);
+    expect(await backgroundStatus(now)).toMatchObject({ tickStale: true, offHours: false });
+    // Night, weekend, and the first minutes of the day: no call expected, so no warning.
+    for (const t of ["2026-12-04T01:00:00", "2026-12-05T10:00:00", "2026-12-04T08:10:00"])
+      expect(await backgroundStatus(new Date(`${t}+05:30`))).toMatchObject({
+        tickStale: false,
+        offHours: !t.endsWith("08:10:00"),
+      });
+  });
+
+  it("knows the trigger's hours: weekdays 08:00 to 20:55 IST", () => {
+    const at = (t: string) => new Date(`${t}+05:30`).getTime();
+    expect(inTriggerHours(at("2026-12-09T08:00:00"))).toBe(true); // Wednesday
+    expect(inTriggerHours(at("2026-12-09T20:59:00"))).toBe(true);
+    expect(inTriggerHours(at("2026-12-09T21:00:00"))).toBe(false);
+    expect(inTriggerHours(at("2026-12-09T07:59:00"))).toBe(false);
+    expect(inTriggerHours(at("2026-12-12T12:00:00"))).toBe(false); // Saturday
   });
 
   it("never warns about the trigger in browser mode", async () => {
     vi.stubEnv("RESEARCH_DRIVER", "browser");
-    expect(await backgroundStatus()).toMatchObject({ worker: false, tickStale: false, next: null });
+    expect(await backgroundStatus()).toMatchObject({
+      worker: false,
+      tickStale: false,
+      offHours: false,
+      next: null,
+    });
   });
 
   it("counts paid calls (attempts) by provider for today, 7 and 30 days, and by step", async () => {

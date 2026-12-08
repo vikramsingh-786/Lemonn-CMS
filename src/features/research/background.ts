@@ -12,6 +12,26 @@ export const TICK_STALE_MS = 15 * 60_000;
 const DAY_MS = 24 * 3_600_000;
 const IST_MS = 5.5 * 3_600_000;
 
+/**
+ * When the triggers call: Monday to Friday, 08:00 to 20:55 IST (cron-job.org `*\/5 8-20 * * 1-5`,
+ * Asia/Kolkata; the GitHub backup the same in UTC), so Neon's free compute sleeps the rest of the
+ * time. Outside these hours no call is expected, so the panel shows "Off hours", not a warning.
+ */
+export const TRIGGER_DAYS = [1, 2, 3, 4, 5] as const;
+export const TRIGGER_FROM_MIN = 8 * 60;
+export const TRIGGER_TO_MIN = 21 * 60;
+
+/** True when the triggers are meant to be calling at `ms`. */
+export function inTriggerHours(ms: number): boolean {
+  const ist = new Date(ms + IST_MS);
+  const minute = ist.getUTCHours() * 60 + ist.getUTCMinutes();
+  return (
+    (TRIGGER_DAYS as readonly number[]).includes(ist.getUTCDay()) &&
+    minute >= TRIGGER_FROM_MIN &&
+    minute < TRIGGER_TO_MIN
+  );
+}
+
 /** Records a tick (called by the tick route once its secret is checked). */
 export async function recordTick(now = new Date()): Promise<void> {
   await db().workerTick.upsert({
@@ -27,8 +47,13 @@ export type BackgroundStatus = {
   maxPerDay: number;
   next: { time: string; day: string } | null;
   lastTickAt: string | null;
-  /** Worker mode is on but the trigger hasn't called for TICK_STALE_MS (or ever). */
+  /**
+   * Worker mode is on, it is (and was TICK_STALE_MS ago) within the trigger's hours, and the trigger
+   * hasn't called for TICK_STALE_MS (or ever).
+   */
   tickStale: boolean;
+  /** Worker mode is on and it is outside the trigger's hours: no calls expected. */
+  offHours: boolean;
   lastScheduled: { slot: string; runId: string | null; stage: string | null } | null;
 };
 
@@ -48,7 +73,12 @@ export async function backgroundStatus(now = new Date()): Promise<BackgroundStat
     maxPerDay: env.RESEARCH_SCHEDULE_MAX_PER_DAY,
     next: worker ? nextSlot(now, env.RESEARCH_SCHEDULE) : null,
     lastTickAt: tick?.at.toISOString() ?? null,
-    tickStale: worker && (!tick || now.getTime() - tick.at.getTime() > TICK_STALE_MS),
+    tickStale:
+      worker &&
+      inTriggerHours(now.getTime()) &&
+      inTriggerHours(now.getTime() - TICK_STALE_MS) &&
+      (!tick || now.getTime() - tick.at.getTime() > TICK_STALE_MS),
+    offHours: worker && !inTriggerHours(now.getTime()),
     lastScheduled: last ? { slot: last.slot, runId: last.runId, stage: run?.stage ?? null } : null,
   };
 }

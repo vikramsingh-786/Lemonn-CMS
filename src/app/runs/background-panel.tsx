@@ -107,8 +107,10 @@ export function BackgroundPanel({ status, usage }: { status: BackgroundStatus; u
               <Row label="Trigger last called">
                 <span className="flex flex-wrap items-center gap-2">
                   {status.lastTickAt ? formatIst(status.lastTickAt) : "Never"}
-                  <Badge variant={status.tickStale ? "warning" : "success"}>
-                    {status.tickStale ? "Not calling" : "Working"}
+                  <Badge
+                    variant={status.tickStale ? "warning" : status.offHours ? "neutral" : "success"}
+                  >
+                    {status.tickStale ? "Not calling" : status.offHours ? "Off hours" : "Working"}
                   </Badge>
                 </span>
               </Row>
@@ -121,9 +123,15 @@ export function BackgroundPanel({ status, usage }: { status: BackgroundStatus; u
             className="mt-3 rounded-2xl bg-warning-soft px-4 py-3 text-sm text-warning"
           >
             The background trigger hasn&apos;t called in over 15 minutes, so runs only move while
-            their page is open and scheduled runs won&apos;t start. On GitHub, open Actions →
-            Research tick: re-enable it if it was paused, and check the TICK_URL and CRON_SECRET
-            secrets.
+            their page is open and scheduled runs won&apos;t start. On cron-job.org, check the job
+            is enabled and its history (401 means the CRON_SECRET header doesn&apos;t match); on
+            GitHub, Actions → Research tick is the backup.
+          </p>
+        )}
+        {status.offHours && (
+          <p className="mt-3 rounded-2xl bg-muted px-4 py-3 text-sm text-muted-foreground">
+            The trigger calls only Monday to Friday, 08:00–20:55 IST, so the free database can sleep
+            the rest of the time. Runs started now move only while their page is open.
           </p>
         )}
       </Card>
