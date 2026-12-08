@@ -18,15 +18,19 @@ describe.skipIf(!hasDb)("source defaults (PostgreSQL)", () => {
     await db().sourceSetting.deleteMany();
     const initial = new Map((await configuredSources()).map((s) => [s.id, s]));
     expect(initial.get("mint-markets")?.enabled).toBe(true);
-    expect(initial.get("bloomberg-markets")?.enabled).toBe(false);
-    expect(initial.get("reuters-markets")).toMatchObject({ enabled: false, paidSearch: true });
-    expect(initial.get("moneycontrol")?.paidSearch).toBe(false);
+    // Every source starts on; paid search = no sitemap (Reuters) or a sitemap that refuses us.
+    expect([...initial.values()].every((s) => s.enabled)).toBe(true);
+    expect(initial.get("reuters-markets")?.paidSearch).toBe(true);
+    expect(initial.get("moneycontrol")?.paidSearch).toBe(true);
+    expect(initial.get("bs-markets")?.paidSearch).toBe(true);
+    expect(initial.get("et-markets")?.paidSearch).toBe(false);
+    expect(initial.get("bloomberg-markets")?.paidSearch).toBe(false);
 
     expect(await setSourceDefault("mint-markets", false)).toBe(true);
-    expect(await setSourceDefault("bloomberg-markets", true)).toBe(true);
+    expect(await setSourceDefault("bloomberg-markets", false)).toBe(true);
     expect(await setSourceDefault("not-a-source", true)).toBe(false);
     const chosen = new Map((await configuredSources()).map((s) => [s.id, s.enabled]));
     expect(chosen.get("mint-markets")).toBe(false);
-    expect(chosen.get("bloomberg-markets")).toBe(true);
+    expect(chosen.get("bloomberg-markets")).toBe(false);
   });
 });

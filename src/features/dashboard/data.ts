@@ -7,6 +7,11 @@ export type NewsSource = {
   enabled: boolean;
   /** Why an editor might leave it off, shown beside the switch. */
   note?: string;
+  /**
+   * It has a news sitemap, but the publisher refuses our server (403 from Vercel's data-centre
+   * IPs), so discovery falls back to a paid Tavily search every run. Shown as "Paid search".
+   */
+  sitemapBlocked?: true;
 };
 
 /** Domain used for Tavily's include_domains filter, e.g. "economictimes.indiatimes.com". */
@@ -14,13 +19,16 @@ export function sourceDomain(source: Pick<NewsSource, "url">): string {
   return new URL(source.url).hostname.replace(/^www\./, "");
 }
 
-// Indian publishers with a news sitemap are on by default (discovery is free); see each note.
+// All sources are on by default; admins switch any off on /admin/sources. "Paid search" marks the
+// ones discovery reaches through Tavily (no sitemap, or a sitemap that refuses our server).
 export const DEFAULT_SOURCES: readonly NewsSource[] = [
   {
     id: "moneycontrol",
     name: "Moneycontrol",
     url: "https://www.moneycontrol.com/",
     enabled: true,
+    sitemapBlocked: true,
+    note: "Its news sitemap refuses our server (403), so every run spends a paid Tavily search on it.",
   },
   {
     id: "et-markets",
@@ -33,6 +41,8 @@ export const DEFAULT_SOURCES: readonly NewsSource[] = [
     name: "Business Standard Markets",
     url: "https://www.business-standard.com/markets",
     enabled: true,
+    sitemapBlocked: true,
+    note: "Its news sitemap refuses our server (403), so every run spends a paid Tavily search on it.",
   },
   { id: "cnbctv18", name: "CNBC TV18", url: "https://www.cnbctv18.com/market/", enabled: true },
   {
@@ -45,14 +55,14 @@ export const DEFAULT_SOURCES: readonly NewsSource[] = [
     id: "reuters-markets",
     name: "Reuters Markets",
     url: "https://www.reuters.com/markets/",
-    enabled: false,
+    enabled: true,
     note: "No news sitemap: every run spends a paid Tavily search on it, and undated results are dropped.",
   },
   {
     id: "bloomberg-markets",
     name: "Bloomberg Markets",
     url: "https://www.bloomberg.com/markets",
-    enabled: false,
+    enabled: true,
     note: "Global news, so few stories are about Indian markets (2 of 52 on 1 Nov 2026), and it is paywalled, so verification can't read its articles.",
   },
   {
