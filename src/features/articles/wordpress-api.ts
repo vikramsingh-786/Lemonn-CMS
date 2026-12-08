@@ -179,8 +179,10 @@ const postsPath = (target: WordPressTarget, id?: number) =>
   `/wp/v2/${target.postType}${id === undefined ? "" : `/${id}`}`;
 
 /**
- * Creates the post, or updates `existingId`. A post deleted in WordPress since (404 on update) is
- * created again, so "send" always ends with a post. Then writes `fields` (ACF) through the "ACF to
+ * Creates the post, or updates `existingId`. An update leaves the post's status and slug as they
+ * are in WordPress: a post someone published stays published (sending a new image or an edit must
+ * not take it off the website), and its address never changes. A post deleted in WordPress since
+ * (404 on update) is created again, in full, so "send" always ends with a post. Then writes `fields` (ACF) through the "ACF to
  * REST-API" plugin; a failure there doesn't undo the post, it is reported in fieldsSaved and
  * fieldsError.
  */
@@ -193,7 +195,12 @@ export async function pushPost(
 ): Promise<WordPressResult & { created: boolean }> {
   let response =
     existingId !== null
-      ? await call(target, postsPath(target, existingId), { method: "POST", body: post }, fetchFn)
+      ? await call(
+          target,
+          postsPath(target, existingId),
+          { method: "POST", body: forUpdate(post) },
+          fetchFn,
+        )
       : null;
   if (response?.status === 404) response = null; // gone in WordPress: make a new one
   const created = response === null;
@@ -299,6 +306,14 @@ export async function deleteMedia(
   } catch {
     return false;
   }
+}
+
+/** What an update sends: everything but the status and slug, which stay as WordPress has them. */
+export function forUpdate(post: WordPressPayload): Omit<WordPressPayload, "status" | "slug"> {
+  const rest: Partial<WordPressPayload> = { ...post };
+  delete rest.status;
+  delete rest.slug;
+  return rest as Omit<WordPressPayload, "status" | "slug">;
 }
 
 /** The post and fields with the uploaded image as featured image and (custom post types) banner. */

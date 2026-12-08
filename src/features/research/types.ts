@@ -282,7 +282,15 @@ export type ResearchDraft = {
 };
 
 export type DraftCheck = {
-  check: "figures" | "claim_ids" | "no_copying" | "no_advice" | "no_hype" | "traceable" | "lengths";
+  check:
+    | "figures"
+    | "claim_ids"
+    | "no_copying"
+    | "no_advice"
+    | "no_hype"
+    | "traceable"
+    | "attributed"
+    | "lengths";
   passed: boolean;
   note: string;
 };
@@ -368,6 +376,13 @@ export type ResearchRun = {
     /** Extra stories verified because fewer than DRAFT_MIN met the evidence bar. */
     extra: number;
     stopReason: string | null;
+    /**
+     * The searches counter this pass may reach (run.counts.searchesUsed), from its share of the
+     * monthly Tavily budget (TAVILY_MONTHLY_LIMIT); unset: no monthly cap.
+     */
+    tavilyCap?: number;
+    /** Why Tavily searches stopped for this pass (the plan's limit, or the monthly budget). */
+    tavilyOut?: string;
   };
   /**
    * Identity of each stage's current pass for the operation journal (OperationResult): saved before

@@ -47,6 +47,19 @@ describe("Tavily", () => {
     expect((err as FetchError).message).not.toContain(KEY);
   });
 
+  it("tells the caller when the plan's limit is reached (432), without retrying", async () => {
+    const fetch = vi.fn().mockResolvedValue(new Response("", { status: 432 }));
+    vi.stubGlobal("fetch", fetch);
+    const onQuota = vi.fn();
+    const err = await searchOfficial(
+      { query: "q", domains: ["x.com"] },
+      { ...access(), onQuota },
+    ).catch((e: FetchError) => e);
+    expect((err as FetchError).kind).toBe("quota");
+    expect(onQuota).toHaveBeenCalledWith(err);
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
+
   it("rejects a malformed response", async () => {
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue(json({ nope: true })));
     await expect(
@@ -82,6 +95,15 @@ describe("Gemini", () => {
   const story = { headline: "h", publisher: "p", text: "t" };
   const answer = (text: string, finishReason = "STOP") =>
     json({ candidates: [{ content: { parts: [{ text }] }, finishReason }] });
+
+  it("says to top up when the prepaid credits are used up (402), without retrying", async () => {
+    const fetch = vi.fn().mockResolvedValue(json({ error: { code: 402 } }, { status: 402 }));
+    vi.stubGlobal("fetch", fetch);
+    const err = await extractClaims(story, access()).catch((e: FetchError) => e);
+    expect((err as FetchError).kind).toBe("payment");
+    expect((err as FetchError).message).toMatch(/AI Studio → Billing/);
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
 
   it("parses valid structured output", async () => {
     vi.stubGlobal(

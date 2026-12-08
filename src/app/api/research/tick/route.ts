@@ -3,6 +3,7 @@ import { connection } from "next/server";
 import { recordTick } from "@/features/research/background";
 import { driveRun } from "@/features/research/pipeline";
 import { pollOfficialFeeds } from "@/features/research/official-index";
+import { cleanupOldRuns } from "@/features/research/retention";
 import { activeRunId } from "@/features/research/run-store";
 import { scheduledTick, type ScheduledAction } from "@/features/research/schedule";
 import { serverEnv, workerEnv } from "@/lib/env";
@@ -41,6 +42,8 @@ export async function GET(request: Request) {
   await recordTick().catch((e: unknown) => console.error("recording the tick failed", e));
   // Official feeds for verification, each at most every 15 minutes; never blocks the run.
   await pollOfficialFeeds().catch((e: unknown) => console.error("official feed poll failed", e));
+  // Every 3 days, on the first tick of the day: delete runs older than the previous run day.
+  await cleanupOldRuns().catch((e: unknown) => console.error("cleaning up old runs failed", e));
   if (RESEARCH_DRIVER !== "worker")
     return Response.json({ status: "browser_driver" }, { headers: NO_STORE });
   let runId = await activeRunId();

@@ -23,6 +23,7 @@ const ERROR_LABEL: Record<string, string> = {
   timeout: "timeouts",
   rate_limit: "rate limits",
   quota: "quota exhausted",
+  payment: "unpaid (credits used up)",
   auth: "auth failures",
   unavailable: "service errors",
   bad_response: "invalid responses",

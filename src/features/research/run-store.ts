@@ -5,12 +5,12 @@ import { Prisma } from "@/generated/prisma/client";
 import type { OffTopicItem, ResearchRun } from "./types";
 
 const RUN_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
-const FINISHED_STAGES = ["completed", "failed", "cancelled"];
+export const FINISHED_STAGES = ["completed", "failed", "cancelled"];
 /**
  * A run with no step for this long is abandoned: it no longer blocks a new run, and the next read
  * stops it for good (its page was closed; resuming hours later would research a stale window).
  */
-const ACTIVE_MS = 30 * 60_000;
+export const ACTIVE_MS = 30 * 60_000;
 
 /** The official-text passage an evidence item was matched on. Server-only; never sent to a browser. */
 export type EvidencePassage = { text: string; organisation: string; url: string };
@@ -278,6 +278,38 @@ export async function loadOffTopic(runId: string): Promise<OffTopicItem[]> {
     select: { offTopic: true },
   });
   return (row?.offTopic ?? []) as unknown as OffTopicItem[];
+}
+
+/**
+ * What a poll needs to tell whether a run changed: its stage, when it was last saved, and its step
+ * lock (to tell a live run from an abandoned one). Three small columns, never the run's data.
+ */
+export async function getRunVersion(runId: string) {
+  if (!isRunId(runId)) return undefined;
+  return (
+    (await db().researchRun.findUnique({
+      where: { id: runId },
+      select: { stage: true, updatedAt: true, stepLockUntil: true },
+    })) ?? undefined
+  );
+}
+
+/** A run's version as a poll sends it back: when it was last saved, and its stage column (which a
+ * hand-made cancellation in the database changes alone). */
+export function runVersionTag(row: { stage: string; updatedAt: Date }): string {
+  return `${row.updatedAt.toISOString()}.${row.stage}`;
+}
+
+/**
+ * True when a poll that already has the snapshot saved at `since` can skip downloading it again:
+ * nothing was saved since, and the run is finished or still live (an abandoned run must be fetched
+ * in full, because reading it is what shows it as stopped).
+ */
+export function unchangedSince(
+  row: { stage: string; updatedAt: Date; stepLockUntil: Date | null },
+  since: string,
+): boolean {
+  return runVersionTag(row) === since && (FINISHED_STAGES.includes(row.stage) || isActive(row));
 }
 
 /** Evidence passages of a run; empty when it has none. */

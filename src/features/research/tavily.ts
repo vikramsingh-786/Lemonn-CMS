@@ -26,7 +26,13 @@ const responseSchema = z.object({
  * Key, a callback run before every HTTP attempt (counts the call for the dashboard; may throw to
  * refuse it) and the run's operation journal (see GeminiAccess).
  */
-export type TavilyAccess = { apiKey: string | undefined; spendCall: () => void; ledger?: Ledger };
+export type TavilyAccess = {
+  apiKey: string | undefined;
+  spendCall: () => void;
+  ledger?: Ledger;
+  /** Told when Tavily refuses for the plan's limit (432/433): the caller stops searching. */
+  onQuota?: (e: FetchError) => void;
+};
 
 /** A search result as journaled; a stored result is reused only if it still validates. */
 const itemsSchema = z.array(
@@ -102,7 +108,11 @@ async function tavilySearch(
 
       await res.body?.cancel();
       const retryable = res.status === 429 || res.status >= 500;
-      if (!retryable || attempt >= MAX_RETRIES) throw statusError(res.status);
+      if (!retryable || attempt >= MAX_RETRIES) {
+        const error = statusError(res.status);
+        if (error.kind === "quota") access.onQuota?.(error);
+        throw error;
+      }
       const retryAfter = Number(res.headers.get("retry-after")) * 1000;
       await sleep(Math.min(retryAfter > 0 ? retryAfter : 1000 * 2 ** attempt, MAX_RETRY_WAIT_MS));
     }

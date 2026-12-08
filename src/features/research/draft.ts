@@ -106,7 +106,10 @@ export async function draftStep(run: ResearchRun, env: ServerEnv): Promise<boole
         await saveRun(run).catch((e: unknown) => console.error("saveRun failed", run.runId, e));
       }
     } catch (e) {
-      if (e instanceof FetchError && e.kind === "budget") {
+      // A budget, or Gemini wanting paying first (402): the other drafts would fail the same way.
+      if (e instanceof FetchError && (e.kind === "budget" || e.kind === "payment")) {
+        if (e.kind === "payment")
+          run.errorCounts["gemini:payment"] = (run.errorCounts["gemini:payment"] ?? 0) + 1;
         pass.stopReason = e.message;
         q.draftError = `Not drafted: ${e.message}.`;
       } else {
@@ -266,11 +269,22 @@ async function draftOne(
 
   const out = await draftArticle(input, access);
   const passagesText = all.flatMap((k) => k.texts.map((t) => t.passage));
+  const partialFigures = partialClaims.flatMap((k) => k.assessment.figures);
   const checks = runDraftChecks(out, {
     // Claim text minus figures the official source did not confirm (a reporter's wrong percentage).
     allowedText: [...all.map((k) => claimFacts(k.assessment)), ...passagesText].join("\n"),
     givenIds: all.map((k) => k.kId),
     copySources: [...passagesText, c.headline, ...c.otherReports.map((r) => r.title)],
+    // Only when there's a partly verified figure to attribute: no clutter on an all-verified story.
+    ...(partialFigures.length > 0 && {
+      attribution: {
+        figures: partialFigures,
+        confirmedText: [
+          ...claims.map((k) => claimFacts(k.assessment)),
+          ...claims.flatMap((k) => k.texts.map((t) => t.passage)),
+        ].join("\n"),
+      },
+    }),
   });
   const used = all.filter((k) => out.claimIdsUsed.includes(k.kId));
   const usedPartial = used.filter((k) => k.kId.startsWith("P"));

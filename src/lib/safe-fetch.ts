@@ -13,6 +13,8 @@ export type FetchErrorKind =
   | "timeout"
   | "rate_limit"
   | "quota"
+  /** The provider wants paying first (Gemini 402: prepaid credits used up); nothing works until then. */
+  | "payment"
   | "auth"
   | "unavailable"
   | "bad_response"

@@ -53,7 +53,42 @@ export type CheckContext = {
   givenIds: readonly string[];
   /** Evidence passages and the original report title(s): text the draft must not copy. */
   copySources: readonly string[];
+  /**
+   * Figures of partially verified claims (supported by news reports, a snippet or an older
+   * document, not confirmed by the official source) and the confirmed text (verified claims and
+   * their official passages). A sentence stating such a figure, when the confirmed text doesn't
+   * have it, must attribute it ("according to reports"): it isn't an official fact.
+   */
+  attribution?: { figures: readonly string[]; confirmedText: string };
 };
+
+/** Words that attribute a statement to someone instead of stating it as fact. */
+const ATTRIBUTION =
+  /\b(?:according to|reportedly|reported|reports?|as per|cited|citing|sources?|said|says|stated|told|claims?|estimates?|estimated|expects?|expected|media)\b/i;
+
+/**
+ * Sentences that state a partially verified figure as fact: the figure isn't in the confirmed text
+ * and the sentence has no attribution ("according to reports", "reportedly", "X said").
+ */
+export function unattributedSentences(
+  text: string,
+  attribution: NonNullable<CheckContext["attribution"]>,
+): string[] {
+  const figures = attribution.figures.filter(
+    (f) => !checkFigure(f, attribution.confirmedText).found,
+  );
+  if (figures.length === 0) return [];
+  return text
+    .split(/(?<=[.!?])\s+|\n+/)
+    .map((s) => s.trim())
+    .filter(
+      (s) =>
+        s.length > 0 &&
+        !/^#{1,6}\s/.test(s) &&
+        figures.some((f) => checkFigure(f, s).found) &&
+        !ATTRIBUTION.test(s),
+    );
+}
 
 const words = (s: string) => s.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
 
@@ -165,6 +200,11 @@ export function runDraftChecks(draft: DraftText, ctx: CheckContext): DraftCheck[
     ctx.allowedText,
   );
 
+  // 5b. Partially verified figures are attributed, never stated as official fact.
+  const unattributed = ctx.attribution
+    ? unattributedSentences([draft.summary, draft.body].join("\n"), ctx.attribution)
+    : [];
+
   // 6. Lengths.
   const L = DRAFT_LIMITS;
   const bodyWords = words(draft.body).length;
@@ -217,6 +257,17 @@ export function runDraftChecks(draft: DraftText, ctx: CheckContext): DraftCheck[
         ? `Not found in the claims or evidence: ${untraceable.map((x) => `"${x.slice(0, 120)}"`).join(" ")}`
         : "",
     },
+    ...(ctx.attribution
+      ? [
+          {
+            check: "attributed" as const,
+            passed: unattributed.length === 0,
+            note: unattributed.length
+              ? `Stated as fact but only partly verified (add "according to reports" or the source): ${unattributed.map((x) => `"${x.slice(0, 120)}"`).join(" ")}`
+              : "",
+          },
+        ]
+      : []),
     { check: "lengths", passed: length.length === 0, note: length.join("; ") },
   ];
 }

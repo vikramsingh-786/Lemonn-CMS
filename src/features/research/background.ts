@@ -103,3 +103,13 @@ export async function apiUsage(now = new Date()): Promise<ApiUsage> {
     byStage: [...stages.values()].sort((a, b) => ORDER.indexOf(a.stage) - ORDER.indexOf(b.stage)),
   };
 }
+
+/** Tavily searches (HTTP attempts) since the start of the calendar month, IST. */
+export async function tavilyUsedThisMonth(now = new Date()): Promise<number> {
+  const month = new Date(now.getTime() + IST_MS).toISOString().slice(0, 7);
+  const rows = await db().operationResult.aggregate({
+    where: { provider: "tavily", createdAt: { gte: new Date(`${month}-01T00:00:00+05:30`) } },
+    _sum: { attempts: true },
+  });
+  return rows._sum.attempts ?? 0;
+}

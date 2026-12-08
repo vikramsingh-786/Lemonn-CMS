@@ -41,9 +41,11 @@ model ResearchRun {
 /// docs/phase-1/ARCHITECTURE.md, "Operations and budgets".
 model OperationResult {
   /// sha256(runId, passId, stage, provider, request): the operation's identity.
-  key       String      @id
-  runId     String      @db.Uuid
-  run       ResearchRun @relation(fields: [runId], references: [id], onDelete: Cascade)
+  key       String       @id
+  /// Null once the run was deleted (cleanup): the record stays so the usage card and the Tavily
+  /// monthly budget still count the call.
+  runId     String?      @db.Uuid
+  run       ResearchRun? @relation(fields: [runId], references: [id], onDelete: SetNull)
   passId    String
   /// discover | rank | verify | draft
   stage     String
@@ -54,19 +56,19 @@ model OperationResult {
   /// pending (an attempt was reserved, outcome not recorded yet) | completed | failed
   status    String
   /// HTTP attempts reserved; each counts against the budget, whatever its outcome.
-  attempts  Int         @default(0)
+  attempts  Int          @default(0)
   /// Attempts whose holder stopped before recording an outcome (it may or may not have been billed).
-  uncertain Int         @default(0)
+  uncertain Int          @default(0)
   /// Step lock token of the latest attempt.
-  holder    String?     @db.Uuid
+  holder    String?      @db.Uuid
   /// The validated provider output (no raw response, no keys).
   result    Json?
   /// Provider-reported usage of the completed attempt (Gemini token counts), for reconciliation.
   usage     Json?
   /// Safe error message of the last failed attempt.
   error     String?
-  createdAt DateTime    @default(now())
-  updatedAt DateTime    @default(now()) @updatedAt
+  createdAt DateTime     @default(now())
+  updatedAt DateTime     @default(now()) @updatedAt
 
   @@index([runId, stage, provider, passId])
 }
@@ -74,13 +76,13 @@ model OperationResult {
 /// An editor's working copy of one AI draft (the run's draft stays untouched). Created on first
 /// edit; `version` rises on every save so two tabs can't silently overwrite each other.
 model Article {
-  id             String      @id @default(uuid()) @db.Uuid
-  runId          String      @db.Uuid
-  run            ResearchRun @relation(fields: [runId], references: [id], onDelete: Cascade)
+  id             String         @id @default(uuid()) @db.Uuid
+  runId          String         @db.Uuid
+  run            ResearchRun    @relation(fields: [runId], references: [id], onDelete: Cascade)
   /// The story within the run (ResearchDraft.candidateId).
   candidateId    String
   /// draft | ready | rejected
-  status         String      @default("draft")
+  status         String         @default("draft")
   headline       String
   summary        String
   /// Markdown subset: paragraphs, ## / ### headings, lists, quotes, **bold**, *italic*.
@@ -91,12 +93,12 @@ model Article {
   tags           String[]
   /// Deterministic checks from the last save.
   checks         Json
-  version        Int         @default(1)
-  createdAt      DateTime    @default(now())
-  updatedAt      DateTime    @updatedAt
+  version        Int            @default(1)
+  createdAt      DateTime       @default(now())
+  updatedAt      DateTime       @updatedAt
   /// Who saved it last (null for edits from before accounts existed).
-  updatedById    String?     @db.Uuid
-  updatedBy      User?       @relation(fields: [updatedById], references: [id], onDelete: SetNull)
+  updatedById    String?        @db.Uuid
+  updatedBy      User?          @relation(fields: [updatedById], references: [id], onDelete: SetNull)
   events         ArticleEvent[]
   /// The WordPress post this article was sent to (null until first sent). Sending again updates it.
   wpPostId       Int?
@@ -115,17 +117,17 @@ model Article {
 /// headline and summary (Cloudflare Workers AI) and reviewed by an editor; sent to WordPress with
 /// the post as its featured image and banner.
 model ArticleImage {
-  articleId   String   @id @db.Uuid
-  article     Article  @relation(fields: [articleId], references: [id], onDelete: Cascade)
-  data        Bytes
-  mimeType    String
-  prompt      String
-  model       String
+  articleId         String   @id @db.Uuid
+  article           Article  @relation(fields: [articleId], references: [id], onDelete: Cascade)
+  data              Bytes
+  mimeType          String
+  prompt            String
+  model             String
   /// Who generated it (no foreign key: the image outlives a removed account).
-  createdById String?  @db.Uuid
-  createdAt   DateTime @default(now())
+  createdById       String?  @db.Uuid
+  createdAt         DateTime @default(now())
   /// The WordPress media item it was uploaded as; null until sent, reset when regenerated.
-  wpMediaId   Int?
+  wpMediaId         Int?
   /// The media item of the image this one replaced: deleted from WordPress once the new one is sent.
   replacedWpMediaId Int?
 }
@@ -168,21 +170,21 @@ model WorkerTick {
 
 /// A CMS account. Grant access by changing `role` here: admin | team | user.
 model User {
-  id           String        @id @default(uuid()) @db.Uuid
+  id            String         @id @default(uuid()) @db.Uuid
   /// Lower-cased; one account per address.
-  email        String        @unique
-  name         String
+  email         String         @unique
+  name          String
   /// scrypt hash with its parameters and salt (never the password).
-  passwordHash String
+  passwordHash  String
   /// admin: everything, incl. the user list · team: research and article editing · user: read-only
-  role         String        @default("user")
+  role          String         @default("user")
   /// Set by an admin when someone leaves: no sign-in, no sessions. Their history stays.
   deactivatedAt DateTime?
-  createdAt    DateTime      @default(now())
-  updatedAt    DateTime      @updatedAt
-  sessions     Session[]
-  runs         ResearchRun[]
-  articles     Article[]
+  createdAt     DateTime       @default(now())
+  updatedAt     DateTime       @updatedAt
+  sessions      Session[]
+  runs          ResearchRun[]
+  articles      Article[]
   articleEvents ArticleEvent[]
 }
 
@@ -238,7 +240,7 @@ model SeenStory {
 }
 
 /// An entry from an official feed (SEBI, RBI; BSE and NSE when enabled): a lookup table for
-/// verification, never a news story. Kept 180 days. See official-index.ts.
+/// verification, never a news story. Kept 10 days (KEEP_DAYS). See official-index.ts.
 model OfficialDocument {
   id          String   @id @default(uuid()) @db.Uuid
   /// sebi | rbi | bse | nse

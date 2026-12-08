@@ -30,6 +30,7 @@ const CHECK_LABEL: Record<DraftCheck["check"], string> = {
   no_advice: "No investment advice",
   no_hype: "No superlatives the evidence doesn't use",
   traceable: "Every sentence traces to the evidence",
+  attributed: "Partly verified figures are attributed",
   lengths: "Field lengths",
 };
 

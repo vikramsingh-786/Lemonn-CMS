@@ -11,8 +11,8 @@ import type {
 import { mayManageRun, type SessionUser } from "@/lib/roles";
 import type { ResearchStatus } from "./data";
 
-/** Wait before asking again when another tab is running this run's step. */
-const BUSY_WAIT_MS = 3_000;
+/** Wait before asking again when another tab (or the background worker) is running this run's step. */
+const BUSY_WAIT_MS = 10_000;
 /** A page stops driving a run after this long (verification stops new work at 12 min). */
 const MAX_RUN_MS = 30 * 60_000;
 const MAX_STEP_FAILURES = 3;
@@ -26,7 +26,7 @@ async function readError(response: Response, fallback: string): Promise<string> 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 /** How often a read-only viewer refreshes a run it is watching. */
-const WATCH_MS = 3_000;
+const WATCH_MS = 10_000;
 
 /** Sign-in URL that comes back to this page (after a 401: the session ended). */
 function loginUrl() {
@@ -60,6 +60,20 @@ export function useResearchRun(user: SessionUser) {
    * page's initial "show the latest run" after the editor already started a new run) is discarded.
    */
   const generation = useRef(0);
+  /**
+   * The version (X-Run-Version) of the last full snapshot fetched by GET, sent back as ?since= so
+   * an unchanged run answers 204 instead of being downloaded again. Cleared after a step, whose
+   * answer carries no version.
+   */
+  const version = useRef<{ runId: string; tag: string } | null>(null);
+  const snapshotUrl = useCallback((runId: string) => {
+    const known = version.current?.runId === runId ? version.current.tag : null;
+    return `/api/research/${runId}${known ? `?since=${encodeURIComponent(known)}` : ""}`;
+  }, []);
+  const remember = useCallback((runId: string, response: Response) => {
+    const tag = response.headers.get("X-Run-Version");
+    version.current = tag ? { runId, tag } : null;
+  }, []);
   const router = useRouter();
   const toLogin = useCallback(() => router.push(loginUrl()), [router]);
 
@@ -88,15 +102,18 @@ export function useResearchRun(user: SessionUser) {
         }
         const response = drive
           ? await fetch(`/api/research/${runId}/step`, { method: "POST" }).catch(() => null)
-          : await sleep(WATCH_MS).then(() => fetch(`/api/research/${runId}`).catch(() => null));
+          : await sleep(WATCH_MS).then(() => fetch(snapshotUrl(runId)).catch(() => null));
         if (response?.status === 401) return toLogin();
         if (response?.status === 403)
           throw new Error(await readError(response, "You can't continue this research run."));
         if (response?.status === 409) {
           // Another tab or request is working on this run: show its progress and wait.
           await sleep(BUSY_WAIT_MS);
-          const snapshot = await fetch(`/api/research/${runId}`).catch(() => null);
-          if (snapshot?.ok && mounted.current) setRun((await snapshot.json()) as ResearchRun);
+          const snapshot = await fetch(snapshotUrl(runId)).catch(() => null);
+          if (snapshot?.status === 200 && mounted.current) {
+            remember(runId, snapshot);
+            setRun((await snapshot.json()) as ResearchRun);
+          }
           continue;
         }
         if (!response?.ok) {
@@ -111,6 +128,9 @@ export function useResearchRun(user: SessionUser) {
           continue;
         }
         failures = 0;
+        if (response.status === 204) continue; // watching: nothing changed since the last snapshot
+        if (drive) version.current = null;
+        else remember(runId, response);
         const snapshot = (await response.json()) as ResearchRun;
         // Cancelled while this step ran: keep the cancelled snapshot that cancel() showed.
         if (!mounted.current || stopped.current) return;
@@ -127,7 +147,7 @@ export function useResearchRun(user: SessionUser) {
         }
       }
     },
-    [toLogin],
+    [toLogin, snapshotUrl, remember],
   );
 
   /**
@@ -156,6 +176,7 @@ export function useResearchRun(user: SessionUser) {
         setNotFound(true);
         return false;
       }
+      remember(runId, response);
       const snapshot = (await response.json()) as ResearchRun;
       if (gen !== generation.current) return true; // a newer load, start or retry took over
       setRun(snapshot);
@@ -176,7 +197,7 @@ export function useResearchRun(user: SessionUser) {
       }
       return true;
     },
-    [follow, fail, toLogin, user],
+    [follow, fail, toLogin, user, remember],
   );
 
   /** Cancels `runId` on the server; if it finished meanwhile, shows it as it finished. */
