@@ -41,7 +41,7 @@ const SCENE_INSTRUCTION = [
 /** Added to every picture description, for one consistent look. */
 const STYLES = {
   // The brief's own prompt carries the look; this keeps the two rules FLUX most often breaks.
-  illustration:
+  editorial:
     "Cinematic premium financial-news artwork, dramatic directional lighting, layered depth, " +
     "high-detail realistic materials. The scene is completely empty of people. " +
     "No text, letters, numbers or logos anywhere (the caption is added separately).",
@@ -95,14 +95,14 @@ export async function scenePrompt(
       .join(" · ")
       .slice(0, 200);
     return {
-      prompt: withStyle(brief.prompt, "illustration"),
+      prompt: withStyle(brief.prompt, "editorial"),
       fromStory: true,
       concept,
       label: imageLabel(brief.label, article),
     };
   }
   return {
-    prompt: withStyle(imagePrompt(article), "illustration"),
+    prompt: withStyle(imagePrompt(article), "editorial"),
     fromStory: false,
     label: imageLabel(null, article),
   };
@@ -215,7 +215,7 @@ export async function bannerSpecFor(
 }
 
 /** The description plus the house style (once). */
-export function withStyle(description: string, style: PictureStyle = "illustration"): string {
+export function withStyle(description: string, style: PictureStyle = "editorial"): string {
   const text = description.trim();
   const suffix = STYLES[style];
   return (text.includes(suffix) ? text : `${text} ${suffix}`).slice(0, MAX_PROMPT);

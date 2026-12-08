@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ArrowRight, FileText, ImageIcon, Send, TriangleAlert } from "lucide-react";
@@ -50,12 +50,23 @@ export function ArticlesList({
   const router = useRouter();
   // Approved and never sent, or changed since it was sent.
   const toSend = articles.filter((a) => a.needsSend);
-  // Approved and without a banner image yet.
-  const toImage = articles.filter((a) => a.status === "ready" && !a.hasImage);
+  // Approved and without a banner image yet, or with one in an older style.
+  const toImage = articles.filter((a) => a.status === "ready" && (!a.hasImage || a.oldImage));
+  const oldImages = toImage.filter((a) => a.hasImage).length;
   const [imaging, setImaging] = useState<{ done: number; total: number } | null>(null);
+  const [confirmingImages, setConfirmingImages] = useState(false);
+  // Leaving the page stops a bulk job (it runs in this browser): the browser asks first.
+  const busy = imaging !== null || progress !== null;
+  useEffect(() => {
+    if (!busy) return;
+    const stay = (e: BeforeUnloadEvent) => e.preventDefault();
+    window.addEventListener("beforeunload", stay);
+    return () => window.removeEventListener("beforeunload", stay);
+  }, [busy]);
 
   /** Generates a banner image for each approved article without one, one at a time. */
   async function generateAll() {
+    setConfirmingImages(false);
     setReport(null);
     let made = 0;
     let stopped: string | null = null;
@@ -183,10 +194,12 @@ export function ArticlesList({
               <Button
                 size="sm"
                 variant="outline"
-                onClick={() => void generateAll()}
+                onClick={() => setConfirmingImages(true)}
                 disabled={toImage.length === 0 || imaging !== null || progress !== null}
                 title={
-                  toImage.length === 0 ? "Every approved article has a banner image" : undefined
+                  toImage.length === 0
+                    ? "Every approved article has a current banner image"
+                    : undefined
                 }
               >
                 <ImageIcon aria-hidden />
@@ -288,10 +301,15 @@ export function ArticlesList({
                       <Badge variant="neutral">WordPress · {a.wordpressStatus || "sent"}</Badge>
                     )}
                     {a.needsSend && a.wordpressStatus !== null && (
-                      <Badge variant="warning">Changed since sent</Badge>
+                      <Badge variant="warning">
+                        {a.sendReason === "image" ? "New image, not sent" : "Changed since sent"}
+                      </Badge>
                     )}
                     {images && a.status === "ready" && !a.hasImage && (
                       <Badge variant="outline">No image</Badge>
+                    )}
+                    {images && a.status === "ready" && a.oldImage && (
+                      <Badge variant="outline">Old image style</Badge>
                     )}
                     <span className="text-muted-foreground">
                       {a.approvedAt
@@ -310,6 +328,31 @@ export function ArticlesList({
           ))}
         </ul>
       )}
+      <Dialog
+        open={confirmingImages}
+        onClose={() => setConfirmingImages(false)}
+        title={`Generate ${toImage.length} banner image${toImage.length === 1 ? "" : "s"}?`}
+        actions={
+          <>
+            <Button variant="outline" onClick={() => setConfirmingImages(false)}>
+              Cancel
+            </Button>
+            <Button onClick={() => void generateAll()}>
+              <ImageIcon aria-hidden />
+              Generate {toImage.length}
+            </Button>
+          </>
+        }
+      >
+        {toImage.length - oldImages > 0 &&
+          `${toImage.length - oldImages} approved article${toImage.length - oldImages === 1 ? " has" : "s have"} no image yet. `}
+        {oldImages > 0 &&
+          `${oldImages} ${oldImages === 1 ? "has an image" : "have images"} in the old style (people, drawn text or the logo) and will be regenerated. `}
+        Each image takes 30 to 60 seconds, so this takes about{" "}
+        {Math.max(1, Math.round(toImage.length * 0.75))} minute
+        {Math.round(toImage.length * 0.75) > 1 ? "s" : ""}. Keep this page open until it finishes;
+        then send the articles again to update WordPress.
+      </Dialog>
       <Dialog
         open={confirming}
         onClose={() => setConfirming(false)}

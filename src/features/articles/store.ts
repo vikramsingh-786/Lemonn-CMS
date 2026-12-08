@@ -258,7 +258,7 @@ export async function listArticles(runId?: string): Promise<ArticleSummary[]> {
       version: true,
       wpPostId: true,
       wpStatus: true,
-      image: { select: { wpMediaId: true } },
+      image: { select: { wpMediaId: true, mimeType: true } },
       updatedBy: { select: { name: true } },
       events: {
         where: { kind: { in: ["ready", "sent"] } },
@@ -268,6 +268,9 @@ export async function listArticles(runId?: string): Promise<ArticleSummary[]> {
       },
     },
   });
+  // Generated pictures are saved as JPEG since Dec 2026: a PNG one is an older style (people,
+  // drawn text, a logo). Text-card banners are PNG by design.
+  const pictures = imageConfig()?.style !== "template";
   return rows.map(({ updatedBy, events, wpPostId, wpStatus, image, ...r }) => {
     const approval = r.status === "ready" ? events.find((e) => e.kind === "ready") : undefined;
     // A send records the article's version at that moment: a later version is unsent text.
@@ -281,6 +284,7 @@ export async function listArticles(runId?: string): Promise<ArticleSummary[]> {
       approvedAt: approval?.at.toISOString() ?? null,
       wordpressStatus: wpPostId !== null ? (wpStatus ?? "") : null,
       hasImage: image !== null,
+      oldImage: pictures && image?.mimeType === "image/png",
       needsSend:
         r.status === "ready" &&
         (wpPostId === null ||
@@ -288,6 +292,15 @@ export async function listArticles(runId?: string): Promise<ArticleSummary[]> {
           lastSent.version < r.version ||
           // A new image since the last send.
           (image !== null && image.wpMediaId === null)),
+      // Why a sent article needs sending again: edited text, or only a new image.
+      sendReason:
+        r.status !== "ready" || wpPostId === null
+          ? null
+          : !lastSent || lastSent.version < r.version
+            ? "changed"
+            : image !== null && image.wpMediaId === null
+              ? "image"
+              : null,
     };
   });
 }

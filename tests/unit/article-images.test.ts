@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   generateImage,
   ImageError,
@@ -19,7 +19,7 @@ const config = {
   token: "cf-token",
   model: "@cf/black-forest-labs/flux-1-schnell",
   textModel: "@cf/meta/llama-3.3-70b-instruct-fp8-fast",
-  style: "illustration" as const,
+  style: "editorial" as const,
 };
 const target = {
   url: "https://example.com/wordpress",
@@ -290,5 +290,25 @@ describe("deleteMedia", () => {
       throw new TypeError("network");
     }) as unknown as typeof fetch;
     expect(await deleteMedia(target, 812, down)).toBe(false);
+  });
+});
+
+describe("BANNER_STYLE", () => {
+  afterEach(() => vi.unstubAllEnvs());
+  const base = () => {
+    vi.stubEnv("CLOUDFLARE_ACCOUNT_ID", "0123456789abcdef0123456789abcdef");
+    vi.stubEnv("CLOUDFLARE_AI_TOKEN", "t");
+  };
+
+  it("is editorial by default, and the old name illustration still means editorial", async () => {
+    const { imageConfig } = await import("@/lib/env");
+    base();
+    expect(imageConfig()?.style).toBe("editorial");
+    vi.stubEnv("BANNER_STYLE", "illustration");
+    expect(imageConfig()?.style).toBe("editorial");
+    vi.stubEnv("BANNER_STYLE", "template");
+    expect(imageConfig()?.style).toBe("template");
+    vi.stubEnv("BANNER_STYLE", "cartoon");
+    expect(() => imageConfig()).toThrow(/BANNER_STYLE/);
   });
 });

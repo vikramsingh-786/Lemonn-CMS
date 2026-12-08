@@ -95,7 +95,11 @@ export type ArticleSummary = Pick<
   wordpressStatus: string | null;
   /** Ready, and never sent or changed since it was last sent: "Send all approved" sends it. */
   needsSend: boolean;
+  /** Why a sent article needs sending again: its text changed, or only its image is new. */
+  sendReason: "changed" | "image" | null;
   hasImage: boolean;
+  /** Its image is in an older style (generated before the current one): regenerate it. */
+  oldImage: boolean;
 };
 
 /** What the editor shows beside the text: the AI draft it came from and the story's evidence. */

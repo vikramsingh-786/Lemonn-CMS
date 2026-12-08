@@ -212,15 +212,18 @@ const imageSchema = z.object({
     )
     .transform((v) => v ?? "@cf/black-forest-labs/flux-1-schnell"),
   /**
-   * illustration (default): an editorial image conceived by the brief in image-brief.ts (no
-   * people); template: a text card drawn by us; photo: a realistic AI photo.
+   * editorial (default): an editorial image conceived by the brief in image-brief.ts (no people),
+   * with a typed caption; template: a text card drawn by us; photo: a realistic AI photo.
+   * "illustration" is the old name for editorial and still works.
    */
   BANNER_STYLE: optional
     .refine(
-      (v) => v === undefined || ["illustration", "template", "photo"].includes(v),
-      "BANNER_STYLE must be illustration, template or photo",
+      (v) => v === undefined || ["editorial", "illustration", "template", "photo"].includes(v),
+      "BANNER_STYLE must be editorial, template or photo",
     )
-    .transform((v) => (v ?? "illustration") as "illustration" | "template" | "photo"),
+    .transform((v): "editorial" | "template" | "photo" =>
+      v === "template" || v === "photo" ? v : "editorial",
+    ),
   /** Writes the picture description from the story. */
   CLOUDFLARE_PROMPT_MODEL: optional
     .refine(
@@ -236,7 +239,7 @@ export type ImageConfig = {
   token: string;
   model: string;
   textModel: string;
-  style: "illustration" | "template" | "photo";
+  style: "editorial" | "template" | "photo";
 };
 
 /** The image generator's settings, or null when Cloudflare isn't configured. */
