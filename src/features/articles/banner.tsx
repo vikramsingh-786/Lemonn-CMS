@@ -309,6 +309,46 @@ function Banner({ spec, category, logo }: { spec: BannerSpec; category: string; 
   );
 }
 
+/**
+ * Puts a generated picture on a 1200×630 banner (filled and centred) with the Lemonn logo in the
+ * top-left corner on a small white tab: the only branding.
+ */
+export async function brandImage(picture: {
+  data: Uint8Array;
+  mimeType: string;
+}): Promise<Uint8Array<ArrayBuffer>> {
+  const { fonts, logo } = await loadAssets();
+  const src = `data:${picture.mimeType};base64,${Buffer.from(picture.data).toString("base64")}`;
+  const response = new ImageResponse(
+    <div style={{ display: "flex", position: "relative", width: "100%", height: "100%" }}>
+      {/* eslint-disable-next-line @next/next/no-img-element -- rendered by next/og, not the browser */}
+      <img
+        src={src}
+        width={BANNER_WIDTH}
+        height={BANNER_HEIGHT}
+        alt=""
+        style={{ width: "100%", height: "100%", objectFit: "cover", objectPosition: "center" }}
+      />
+      <div
+        style={{
+          display: "flex",
+          position: "absolute",
+          top: 32,
+          left: 36,
+          padding: "12px 20px",
+          borderRadius: 16,
+          backgroundColor: "rgba(255,255,255,0.92)",
+        }}
+      >
+        {/* eslint-disable-next-line @next/next/no-img-element -- rendered by next/og */}
+        <img src={logo} width={140} height={40} alt="" />
+      </div>
+    </div>,
+    { width: BANNER_WIDTH, height: BANNER_HEIGHT, fonts },
+  );
+  return new Uint8Array(await response.arrayBuffer());
+}
+
 /** Draws the banner as a 1200×630 PNG (real text, Lemonn logo and colours). */
 export async function renderBanner(
   spec: BannerSpec,
