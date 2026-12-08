@@ -116,7 +116,7 @@ beforeEach(() => {
     summary:
       "The chief executive of Equitas Small Finance Bank has resigned, according to media reports.",
     body: "According to media reports, Equitas Small Finance Bank chief executive P N Vasudevan resigned on October 29. ".repeat(
-      8,
+      24,
     ),
     seoTitle: "Equitas SFB CEO resigns: report",
     seoDescription: "Equitas Small Finance Bank's CEO has resigned, according to media reports.",
@@ -231,7 +231,8 @@ describe("drafting with verification's warnings, claim basis and dates", () => {
   });
   const body =
     "NHAI has issued a letter of intent to Larsen & Toubro for a Rs 2,500 crore project, the company told the exchanges in a filing. ".repeat(
-      7,
+      // Inside the body's word range (DRAFT_LIMITS).
+      18,
     );
 
   beforeEach(async () => {

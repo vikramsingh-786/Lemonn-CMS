@@ -3,8 +3,9 @@ export const DRAFT_LIMITS = {
   headline: 110,
   seoTitle: 60,
   seoDescription: 155,
-  bodyWordsMin: 150,
-  bodyWordsMax: 300,
+  // The story, Key takeaways and FAQs together.
+  bodyWordsMin: 400,
+  bodyWordsMax: 850,
   summarySentencesMax: 2,
   tagsMin: 2,
   tagsMax: 5,
