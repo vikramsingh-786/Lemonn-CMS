@@ -123,7 +123,9 @@ export function ResearchPanel({
         <span className="border-l-2 border-primary pl-3">{enabledSources}</span>
         <span className="text-xl text-muted-foreground">/ {totalSources}</span>
       </p>
-      <p className="mt-2 text-xs text-muted-foreground">Window: rolling last 24 hours (UTC)</p>
+      <p className="mt-2 text-xs text-muted-foreground">
+        Window: the 24 hours before each run starts (times shown in IST)
+      </p>
 
       <ol className="mt-4 flex flex-col gap-1.5">
         {STEPS.map(({ key, label, detail, icon: Icon }, i) => {
