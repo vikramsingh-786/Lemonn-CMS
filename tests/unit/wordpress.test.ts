@@ -1,6 +1,14 @@
 import { describe, expect, it, vi } from "vitest";
-import { bodyHtml, buildFields, buildPost, slugOf } from "@/features/articles/wordpress";
+import {
+  bodyHtml,
+  buildFields,
+  buildPost,
+  slugOf,
+  sourceLine,
+} from "@/features/articles/wordpress";
 import { describeFailure, pushPost, WordPressError } from "@/features/articles/wordpress-api";
+
+import type { EvidenceRecord } from "@/features/research/types";
 
 vi.mock("server-only", () => ({}));
 
@@ -25,6 +33,9 @@ const story = {
   claims: [],
   evidence: [],
 };
+
+/** What verification used for the draft: none here (the source line names only the publisher). */
+const draft = { officialEvidenceUrls: [] as string[], secondaryEvidenceUrls: [] as string[] };
 
 const article = {
   headline: "IREDA board approves QIP of up to ₹2,994 crore",
@@ -63,7 +74,7 @@ describe("bodyHtml", () => {
 
 describe("buildPost", () => {
   it("adds the source credit and disclaimer, in the configured status and categories", () => {
-    const post = buildPost(article, { story }, config);
+    const post = buildPost(article, { story, draft }, config);
     expect(post).toMatchObject({
       title: article.headline,
       excerpt: article.summary,
@@ -78,7 +89,7 @@ describe("buildPost", () => {
   });
 
   it("leaves categories to WordPress when none are set", () => {
-    expect(buildPost(article, { story }, { ...config, categoryIds: [] })).not.toHaveProperty(
+    expect(buildPost(article, { story, draft }, { ...config, categoryIds: [] })).not.toHaveProperty(
       "categories",
     );
   });
@@ -91,8 +102,58 @@ describe("buildPost", () => {
   });
 });
 
+describe("sourceLine", () => {
+  const evidence = [
+    {
+      id: "c1-e1",
+      kind: "primary",
+      organisation: "Reserve Bank of India",
+      url: "https://rbi.org.in/press/1",
+    },
+    { id: "c1-e2", kind: "primary", organisation: "SEBI", url: "https://sebi.gov.in/c/2" },
+    { id: "c1-e3", kind: "secondary", organisation: "Mint", url: "https://livemint.com/a" },
+  ] as unknown as EvidenceRecord[];
+  const withEvidence = { ...story, evidence };
+  const credit =
+    '<a href="https://www.cnbctv18.com/market/ireda-qip.htm" rel="nofollow noopener">CNBC TV18</a>';
+
+  it("names the official organisations whose own documents confirmed the facts", () => {
+    expect(
+      sourceLine({
+        story: withEvidence,
+        draft: {
+          officialEvidenceUrls: ["https://rbi.org.in/press/1", "https://sebi.gov.in/c/2"],
+          secondaryEvidenceUrls: ["https://livemint.com/a"],
+        },
+      }),
+    ).toBe(
+      `<p><em>Source: ${credit}, and official documents from Reserve Bank of India and SEBI.</em></p>`,
+    );
+  });
+
+  it("says news reports, never official filings, when only news supported the story", () => {
+    const line = sourceLine({
+      story: withEvidence,
+      draft: { officialEvidenceUrls: [], secondaryEvidenceUrls: ["https://livemint.com/a"] },
+    });
+    expect(line).toBe(`<p><em>Source: ${credit}, and other news reports.</em></p>`);
+    expect(line).not.toMatch(/official/);
+  });
+
+  it("names only the publisher when nothing else was used, and escapes names", () => {
+    expect(sourceLine({ story, draft })).toBe(`<p><em>Source: ${credit}.</em></p>`);
+    const odd = [{ ...evidence[0]!, organisation: "A&B <Ltd>" }];
+    expect(
+      sourceLine({
+        story: { ...story, evidence: odd },
+        draft: { officialEvidenceUrls: ["https://rbi.org.in/press/1"], secondaryEvidenceUrls: [] },
+      }),
+    ).toContain("official documents from A&amp;B &lt;Ltd&gt;.");
+  });
+});
+
 describe("pushPost", () => {
-  const post = buildPost(article, { story }, config);
+  const post = buildPost(article, { story, draft }, config);
 
   it("creates a post with Basic auth on the REST API", async () => {
     const { fn, calls } = fakeFetch({
@@ -121,6 +182,11 @@ describe("pushPost", () => {
     });
     expect((await pushPost(target, post, 9001, fn)).created).toBe(false);
     expect(calls[0]!.url).toBe("https://example.com/wordpress/wp-json/wp/v2/posts/9001");
+    // A post someone published stays published, and its address stays: no status, no slug.
+    const sent = JSON.parse(calls[0]!.init.body as string);
+    expect(sent).not.toHaveProperty("status");
+    expect(sent).not.toHaveProperty("slug");
+    expect(sent).toMatchObject({ title: post.title, content: post.content, excerpt: post.excerpt });
   });
 
   it("creates a new post when the old one was deleted in WordPress", async () => {
@@ -133,6 +199,11 @@ describe("pushPost", () => {
       "/wp/v2/posts/9001",
       "/wp/v2/posts",
     ]);
+    // Made again in full: as a draft, with its slug.
+    expect(JSON.parse(calls[1]!.init.body as string)).toMatchObject({
+      status: "draft",
+      slug: post.slug,
+    });
   });
 
   it("explains failures in plain words, without the response body", async () => {
@@ -197,7 +268,7 @@ describe("describeFailure", () => {
 });
 
 describe("sending from the admin's browser", () => {
-  const post = buildPost(article, { story }, config);
+  const post = buildPost(article, { story, draft }, config);
   const asBrowser = async (run: () => Promise<void>) => {
     vi.stubGlobal("window", {});
     try {
@@ -240,7 +311,7 @@ describe("the lemonn_news post type", () => {
   };
 
   it("sends no categories (the post type has none) and fills the SEO fields", () => {
-    expect(buildPost(article, { story }, news)).not.toHaveProperty("categories");
+    expect(buildPost(article, { story, draft }, news)).not.toHaveProperty("categories");
     expect(buildFields(seoArticle, news)).toEqual({
       seo: {
         title: "IREDA QIP of ₹2,994 crore approved",
@@ -266,7 +337,7 @@ describe("the lemonn_news post type", () => {
     const fields = buildFields(seoArticle, news);
     const result = await pushPost(
       newsTarget,
-      buildPost(article, { story }, news),
+      buildPost(article, { story, draft }, news),
       null,
       fn,
       fields,
@@ -287,7 +358,7 @@ describe("the lemonn_news post type", () => {
     vi.spyOn(console, "error").mockImplementation(() => {});
     const result = await pushPost(
       newsTarget,
-      buildPost(article, { story }, news),
+      buildPost(article, { story, draft }, news),
       null,
       fn,
       buildFields(seoArticle, news),

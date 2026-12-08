@@ -55,16 +55,49 @@ export function slugOf(headline: string): string {
   return slug.length <= 80 ? slug : slug.slice(0, 80).replace(/-[^-]*$/, "");
 }
 
-/** The post for an article: its text, a source credit and the disclaimer, in the configured status (and categories, for ordinary posts). */
+/** What the source credit is built from: the story and the evidence its draft used. */
+type SourceContext = {
+  story: Pick<ArticleContext["story"], "publisher" | "url" | "evidence">;
+  draft: Pick<ArticleContext["draft"], "officialEvidenceUrls" | "secondaryEvidenceUrls">;
+};
+
+/**
+ * The source credit under the article, from what verification actually used (never the model):
+ * the reporting publisher, then the official organisations whose own pages confirmed the facts,
+ * or "other news reports" when only news supported them. A story checked only against news must
+ * not claim official filings (SEBI-registered platform: attribution has to be true).
+ */
+export function sourceLine(context: SourceContext): string {
+  const { publisher, url, evidence } = context.story;
+  const credit = /^https?:\/\//i.test(url)
+    ? `<a href="${escapeHtml(url)}" rel="nofollow noopener">${escapeHtml(publisher)}</a>`
+    : escapeHtml(publisher);
+  const official = new Set(context.draft.officialEvidenceUrls);
+  const organisations = [
+    ...new Set(
+      evidence
+        .filter((e) => e.kind === "primary" && official.has(e.url))
+        .map((e) => e.organisation.trim())
+        .filter(Boolean),
+    ),
+  ];
+  const names = organisations.length > 3 ? [...organisations.slice(0, 3), "others"] : organisations;
+  const rest =
+    names.length > 0
+      ? `, and official documents from ${names.length === 1 ? names[0] : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`}`
+      : context.draft.secondaryEvidenceUrls.length > 0
+        ? ", and other news reports"
+        : "";
+  return `<p><em>Source: ${credit}${rest.replace(/[&<>"]/g, (ch) => escapeHtml(ch))}.</em></p>`;
+}
+
+/** The post for an article: its text, the source credit and the disclaimer, in the configured status (and categories, for ordinary posts). */
 export function buildPost(
   article: Pick<Article, "headline" | "summary" | "body">,
-  context: Pick<ArticleContext, "story">,
+  context: SourceContext,
   config: Pick<WordPressConfig, "status" | "categoryIds" | "disclaimer" | "postType">,
 ): WordPressPayload {
-  const { publisher, url } = context.story;
-  const source = /^https?:\/\//i.test(url)
-    ? `<p><em>Source: <a href="${escapeHtml(url)}" rel="nofollow noopener">${escapeHtml(publisher)}</a>, and official filings and releases.</em></p>`
-    : `<p><em>Source: ${escapeHtml(publisher)}, and official filings and releases.</em></p>`;
+  const source = sourceLine(context);
   return {
     title: article.headline,
     content: [
