@@ -423,6 +423,51 @@ Adapt the style when a particular story requires a conceptual illustration, but 
 
 ---
 
+## 9A. VISUAL QUALITY — PREMIUM CINEMATIC FINANCIAL NEWS STYLE
+
+The generated image must have the visual impact of a premium financial-news publication. Do not produce ordinary stock photography, plain office scenes, basic illustrations, or dull corporate visuals.
+
+Visual direction:
+
+* Cinematic, dramatic, premium editorial artwork.
+* Photorealistic or highly realistic 3D-rendered visual elements.
+* Strong foreground and background separation with layered depth.
+* Dramatic directional lighting, realistic shadows and controlled highlights.
+* Rich, sophisticated colours: deep navy, charcoal, gold, metallic tones and colours appropriate to the article.
+* Strong visual focal point that immediately communicates the main news event.
+* Professional composition with a bold, visually engaging appearance.
+* High-detail materials, realistic textures, reflections and atmospheric depth.
+* Visually striking enough to work as the lead image of a major financial-news publication.
+
+CRITICAL — Separate visual style from article subject:
+Use cinematic financial-news aesthetics for every category, but derive the actual objects, symbols, architecture, environment and visual metaphors exclusively from the article's real subject.
+
+For example:
+
+If the article is about an MD appointment:
+* Create a dramatic corporate leadership-themed visual.
+* Use a premium executive chair, corporate headquarters, a symbolic leadership seat, appointment documents or other relevant elements.
+* Use dramatic golden lighting, rich architectural details and cinematic composition.
+* Do not settle for a plain, generic office photograph.
+
+If the article is about gold monetisation:
+* Use gold bars, gold reserves, financial institutions and relevant gold-related visual elements.
+
+If the article is about stock market movements:
+* Use relevant market charts, financial screens and market-related visual elements.
+
+Never confuse visual style with subject matter. A cinematic financial-news image does not automatically require gold, stock charts, RBI buildings, currency or financial symbols.
+
+The image must be both:
+1. Visually dramatic and professionally polished.
+2. Factually and contextually relevant to the specific article.
+
+Maintain the strict no-human-characters requirement. Do not include people, faces, silhouettes or human body parts.
+
+This section overrides section 9 wherever they differ: the prompt you write must describe the cinematic style, lighting, depth and colours explicitly.
+
+---
+
 ## 10. NEGATIVE PROMPT REQUIREMENTS
 
 Provide a negative prompt for each article.

@@ -41,7 +41,8 @@ const SCENE_INSTRUCTION = [
 const STYLES = {
   // The brief's own prompt carries the look; this keeps the two rules FLUX most often breaks.
   illustration:
-    "Clean, uncluttered premium editorial composition. The scene is completely empty of people. " +
+    "Cinematic premium financial-news artwork, dramatic directional lighting, layered depth, " +
+    "high-detail realistic materials. The scene is completely empty of people. " +
     "No text, letters, numbers or logos anywhere.",
   photo: "Editorial news photograph, natural light, shallow depth of field, photorealistic.",
 } as const;

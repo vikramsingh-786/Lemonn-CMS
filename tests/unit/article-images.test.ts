@@ -76,6 +76,7 @@ describe("scenePrompt", () => {
     expect(calls[0]!.url).toContain("/ai/run/@cf/meta/llama-3.3-70b-instruct-fp8-fast");
     const sent = JSON.parse(calls[0]!.init.body as string);
     expect(sent.messages[0].content).toMatch(/STRICT NO-HUMAN POLICY/);
+    expect(sent.messages[0].content).toMatch(/PREMIUM CINEMATIC FINANCIAL NEWS STYLE/);
     expect(sent.messages[1].content).toContain("Category in the CMS: Company announcements");
     expect(sent.messages[1].content).toContain("The bank raised rates.");
   });
@@ -92,7 +93,7 @@ describe("scenePrompt", () => {
 describe("withStyle", () => {
   it("adds the house rules once, so an edited description keeps them without doubling", () => {
     const once = withStyle("A bank facade.");
-    expect(once).toMatch(/^A bank facade\. Clean, uncluttered premium editorial composition/);
+    expect(once).toMatch(/^A bank facade\. Cinematic premium financial-news artwork/);
     expect(withStyle("A street.", "photo")).toMatch(/Editorial news photograph/);
     expect(withStyle(once)).toBe(once);
   });
