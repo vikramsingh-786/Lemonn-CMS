@@ -176,6 +176,9 @@ export async function checkArticle(
       .filter((l) => l.relation === "supports" && passages[l.evidenceId])
       .map((l) => passages[l.evidenceId]!.text),
   );
+  const partialFigures = claims
+    .filter((a) => a.status === "partially_verified")
+    .flatMap((a) => a.figures);
   return runDraftChecks(
     { ...fields, claimIdsUsed: ["edit"] },
     {
@@ -183,10 +186,13 @@ export async function checkArticle(
       allowedText: [...claims.map(claimFacts), ...texts].join("\n"),
       givenIds: ["edit"],
       copySources: [...texts, story.headline, ...story.otherReports.map((r) => r.title)],
-      attribution: {
-        figures: claims.filter((a) => a.status === "partially_verified").flatMap((a) => a.figures),
-        confirmedText: [...verified.map(claimFacts), ...officialTexts].join("\n"),
-      },
+      // Only when there's a partly verified figure to attribute: no clutter on an all-verified story.
+      ...(partialFigures.length > 0 && {
+        attribution: {
+          figures: partialFigures,
+          confirmedText: [...verified.map(claimFacts), ...officialTexts].join("\n"),
+        },
+      }),
     },
   ).filter((c) => c.check !== "claim_ids"); // the editor writes freely; claim ids are the AI's
 }

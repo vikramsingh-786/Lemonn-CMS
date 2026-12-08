@@ -269,18 +269,22 @@ async function draftOne(
 
   const out = await draftArticle(input, access);
   const passagesText = all.flatMap((k) => k.texts.map((t) => t.passage));
+  const partialFigures = partialClaims.flatMap((k) => k.assessment.figures);
   const checks = runDraftChecks(out, {
     // Claim text minus figures the official source did not confirm (a reporter's wrong percentage).
     allowedText: [...all.map((k) => claimFacts(k.assessment)), ...passagesText].join("\n"),
     givenIds: all.map((k) => k.kId),
     copySources: [...passagesText, c.headline, ...c.otherReports.map((r) => r.title)],
-    attribution: {
-      figures: partialClaims.flatMap((k) => k.assessment.figures),
-      confirmedText: [
-        ...claims.map((k) => claimFacts(k.assessment)),
-        ...claims.flatMap((k) => k.texts.map((t) => t.passage)),
-      ].join("\n"),
-    },
+    // Only when there's a partly verified figure to attribute: no clutter on an all-verified story.
+    ...(partialFigures.length > 0 && {
+      attribution: {
+        figures: partialFigures,
+        confirmedText: [
+          ...claims.map((k) => claimFacts(k.assessment)),
+          ...claims.flatMap((k) => k.texts.map((t) => t.passage)),
+        ].join("\n"),
+      },
+    }),
   });
   const used = all.filter((k) => out.claimIdsUsed.includes(k.kId));
   const usedPartial = used.filter((k) => k.kId.startsWith("P"));
