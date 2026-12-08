@@ -1,6 +1,7 @@
 import "server-only";
 import type { ImageConfig } from "@/lib/env";
 import { normaliseSpec, parseSpecReply, SPEC_INSTRUCTION, type BannerSpec } from "./banner-spec";
+import { IMAGE_BRIEF } from "./image-brief";
 import type { Article } from "./types";
 
 /** Workers AI limits a prompt to 2048 characters. */
@@ -36,34 +37,12 @@ const SCENE_INSTRUCTION = [
   "Under 80 words. Reply with the description only, as one paragraph.",
 ].join(" ");
 
-/**
- * The default: a minimalist illustration of the story's objects, no people and no writing (the
- * image model can't spell), so it reads as a clean editorial graphic rather than an AI photo.
- */
-const ILLUSTRATION_INSTRUCTION = [
-  "You write prompts for an image generator that cannot write words or numbers.",
-  "Read the Indian business news story. First work out, silently: (1) the company or sector and",
-  "what it makes, sells or does; (2) what happened (the event); (3) the one idea a reader should",
-  "take away.",
-  "Then describe ONE minimalist illustration that shows that idea with 2 to 4 simple objects",
-  "from the story's own world, arranged as a clear little scene that tells THIS story.",
-  "Examples: a share buyback by a paint maker: a paint tin with a small stack of coins flowing",
-  "back into it; a repo rate hike: a classical bank building with a tall upward arrow beside it;",
-  "a port operator buying a terminal: a cargo ship and stacked containers next to a new quay;",
-  "slowing FMCG sales: a shopping basket with a few soap and biscuit packs and a gentle downward",
-  "arrow; physical settlement of stock futures: a futures contract card turning into a stack of",
-  "share certificates.",
-  "Objects only: no people, no hands, no faces, no characters or mascots, no text, no numbers,",
-  "no logos, no charts with labels, no screens.",
-  "Centred composition with plenty of empty space around it, on a plain light background.",
-  "Under 70 words. Reply with the description only, as one paragraph.",
-].join(" ");
-
 /** Added to every picture description, for one consistent look. */
 const STYLES = {
+  // The brief's own prompt carries the look; this keeps the two rules FLUX most often breaks.
   illustration:
-    "Minimalist flat 3D illustration, clean shapes, soft shadows, plain off-white background, " +
-    "muted navy and grey with lime green accents, lots of empty space, no people, no text.",
+    "Clean, uncluttered premium editorial composition. The scene is completely empty of people. " +
+    "No text, letters, numbers or logos anywhere.",
   photo: "Editorial news photograph, natural light, shallow depth of field, photorealistic.",
 } as const;
 type PictureStyle = keyof typeof STYLES;
@@ -74,24 +53,47 @@ type PictureStyle = keyof typeof STYLES;
  * the headline and summary if the text model fails, so an image is still made.
  */
 export async function scenePrompt(
-  article: Pick<Article, "headline" | "summary" | "body">,
+  article: Pick<Article, "headline" | "summary" | "body" | "category">,
   config: ImageConfig,
   fetchFn: typeof fetch = fetch,
-): Promise<{ prompt: string; fromStory: boolean }> {
-  const style: PictureStyle = config.style === "photo" ? "photo" : "illustration";
-  // Some variety, so Regenerate tries a different picture.
-  const scene = await askTextModel(
-    style === "photo" ? SCENE_INSTRUCTION : ILLUSTRATION_INSTRUCTION,
-    storyText(article),
+): Promise<{ prompt: string; fromStory: boolean; concept?: string }> {
+  if (config.style === "photo") {
+    // Some variety, so Regenerate tries a different picture.
+    const scene = await askTextModel(
+      SCENE_INSTRUCTION,
+      storyText(article),
+      config,
+      220,
+      0.8,
+      fetchFn,
+    );
+    if (typeof scene === "string" && scene.trim().length > 0)
+      return { prompt: withStyle(scene.replace(/^["']|["']$/g, ""), "photo"), fromStory: true };
+    return { prompt: withStyle(imagePrompt(article), "photo"), fromStory: false };
+  }
+  // Lemonn's editorial brief: analyse the article, pick a concept, write the prompt (JSON).
+  const reply = await askTextModel(
+    IMAGE_BRIEF,
+    `Category in the CMS: ${article.category}\n\n${storyText(article)}`,
     config,
-    220,
-    0.8,
+    1200,
+    0.6,
     fetchFn,
   );
-  if (typeof scene === "string" && scene.trim().length > 0)
-    return { prompt: withStyle(scene.replace(/^["']|["']$/g, ""), style), fromStory: true };
-  // No description: still a minimalist picture of the headline's subject.
-  return { prompt: withStyle(imagePrompt(article), style), fromStory: false };
+  const brief = (typeof reply === "string" ? parseSpecReply(reply) : reply) as {
+    prompt?: unknown;
+    concept_name?: unknown;
+    direction?: unknown;
+    category?: unknown;
+  } | null;
+  if (brief && typeof brief.prompt === "string" && brief.prompt.trim().length > 20) {
+    const concept = [brief.category, brief.direction, brief.concept_name]
+      .filter((x): x is string => typeof x === "string" && x.trim() !== "")
+      .join(" · ")
+      .slice(0, 200);
+    return { prompt: withStyle(brief.prompt, "illustration"), fromStory: true, concept };
+  }
+  return { prompt: withStyle(imagePrompt(article), "illustration"), fromStory: false };
 }
 
 /** What the text model reads: headline, summary and the start of the body. */

@@ -32,7 +32,6 @@ import type { ClaimStatus, DraftCheck } from "@/features/research/types";
 import { cn } from "@/lib/utils";
 import { prefixLines, wrapSelection, type Edit } from "./editing";
 import { ArticleBody } from "./markdown";
-import { isBannerLines } from "./banner-spec";
 import { saveWordPressLogin, type WordPressLogin } from "./wordpress-login";
 import { sendArticle } from "./wordpress-send";
 import {
@@ -1130,27 +1129,17 @@ function BannerImage({
 }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  // The picture description, editable: change it to steer the next image.
-  const [description, setDescription] = useState(article.image?.prompt ?? "");
-  const edited = description.trim() !== "" && description.trim() !== article.image?.prompt.trim();
-  /** From the story (a fresh description), or from the editor's own description. */
-  const generate = async (own?: string) => {
+  /** Writes a prompt from the story (editorial brief) and draws it: no manual prompts. */
+  const generate = async () => {
     setBusy(true);
     setError(null);
     try {
-      const response = await fetch(`/api/articles/${article.id}/image`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(own ? { description: own } : {}),
-      });
+      const response = await fetch(`/api/articles/${article.id}/image`, { method: "POST" });
       const data = (await response.json().catch(() => null)) as
         (Article & { error?: undefined }) | { error: { message: string } } | null;
       if (!response.ok || !data || data.error)
         setError(data?.error?.message ?? `Generating failed (${response.status}).`);
-      else {
-        onGenerated(data);
-        setDescription(data.image?.prompt ?? "");
-      }
+      else onGenerated(data);
     } catch {
       setError("Could not reach the server.");
     } finally {
@@ -1164,7 +1153,7 @@ function BannerImage({
       note={
         image
           ? `Generated ${formatIst(image.createdAt)}${image.wpMediaId === null ? " · not in WordPress yet" : " · in WordPress"}`
-          : "A minimalist picture made from the story, with the Lemonn logo. Sent as the featured image."
+          : "An editorial image made from the story, with the Lemonn logo. Sent as the featured image."
       }
     >
       <div className="flex flex-col gap-3">
@@ -1180,50 +1169,18 @@ function BannerImage({
             <ImageIcon aria-hidden className="size-8" />
           </div>
         )}
-        {(image || canGenerate) && (
-          <details className="text-xs text-muted-foreground" open={!image && canGenerate}>
-            <summary className="cursor-pointer">Picture description</summary>
-            {canGenerate ? (
-              <>
-                <textarea
-                  rows={6}
-                  value={description}
-                  onChange={(e) => setDescription(e.target.value)}
-                  maxLength={1900}
-                  placeholder="Leave empty to write one from the story, or describe the picture: 2 to 4 simple objects that show the story, e.g. a classical bank building with a tall upward arrow beside it."
-                  className={cn(FIELD, "mt-1.5 resize-y text-xs")}
-                />
-                <p className="mt-1">
-                  {isBannerLines(description)
-                    ? "Text card: one line each (layout, title, step, stat, point, note). Edit and choose Use my text."
-                    : "Objects only, no people or words: the picture is a minimalist illustration with the Lemonn logo. Edit and choose Use my text."}
-                </p>
-              </>
-            ) : (
-              <p className="mt-1 whitespace-pre-line">{image?.prompt}</p>
-            )}
-          </details>
-        )}
         {error && <p className="text-xs text-destructive">{error}</p>}
         {canGenerate && (
-          <div className="flex flex-wrap gap-2">
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => void generate()}
-              disabled={busy}
-              title="Write a new picture description from the story and draw it"
-            >
-              <ImageIcon aria-hidden />
-              {busy ? "Generating…" : image ? "Regenerate from story" : "Generate image"}
-            </Button>
-            {edited && (
-              <Button size="sm" onClick={() => void generate(description)} disabled={busy}>
-                <ImageIcon aria-hidden />
-                Use my text
-              </Button>
-            )}
-          </div>
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => void generate()}
+            disabled={busy}
+            title="Write a new image prompt from the story and draw it"
+          >
+            <ImageIcon aria-hidden />
+            {busy ? "Generating…" : image ? "Regenerate" : "Generate image"}
+          </Button>
         )}
       </div>
     </Panel>

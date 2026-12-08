@@ -42,8 +42,8 @@ import {
   type WordPressPrepared,
 } from "./types";
 import { brandImage, renderBanner } from "./banner";
-import { fromLines, isBannerLines, toLines } from "./banner-spec";
-import { bannerSpecFor, generateImage, ImageError, scenePrompt, withStyle } from "./images";
+import { toLines } from "./banner-spec";
+import { bannerSpecFor, generateImage, ImageError, scenePrompt } from "./images";
 import { buildFields, buildPost, slugOf } from "./wordpress";
 import {
   pushPost,
@@ -665,12 +665,7 @@ export type ImageResult =
  * Cloudflare Workers AI, replacing any earlier one (which must then be uploaded to WordPress again).
  * Recorded in the article's history.
  */
-export async function generateArticleImage(
-  id: string,
-  userId: string,
-  /** The editor's own picture description; none: written from the story. */
-  description?: string,
-): Promise<ImageResult> {
+export async function generateArticleImage(id: string, userId: string): Promise<ImageResult> {
   const config = imageConfig();
   if (!config)
     return {
@@ -683,27 +678,24 @@ export async function generateArticleImage(
   if (!article) return { ok: false, status: 404, message: "Article not found." };
   if (article.status !== "ready")
     return { ok: false, status: 422, message: "Mark the article ready before making its image." };
-  const own = description?.trim() ?? "";
   let prompt: string;
   let fromStory: boolean;
+  let concept: string | undefined;
   let image: { data: Uint8Array<ArrayBuffer>; mimeType: string };
   let model: string;
-  if (config.style === "template" && (!own || isBannerLines(own))) {
+  if (config.style === "template") {
     // A Lemonn banner drawn by us: the text model only writes what it says.
-    const made = own
-      ? { spec: fromLines(own, article.headline, article.summary), fromStory: true }
-      : await bannerSpecFor(article, config);
+    const made = await bannerSpecFor(article, config);
     prompt = toLines(made.spec);
     fromStory = made.fromStory;
     image = { data: await renderBanner(made.spec, article.category), mimeType: "image/png" };
     model = "lemonn-template";
   } else {
-    const style = config.style === "photo" ? "photo" : "illustration";
-    const scene = own
-      ? { prompt: withStyle(own, style), fromStory: true }
-      : await scenePrompt(article, config);
+    // The prompt is always written from the story (editorial brief); editors don't write it.
+    const scene = await scenePrompt(article, config);
     prompt = scene.prompt;
     fromStory = scene.fromStory;
+    concept = "concept" in scene ? scene.concept : undefined;
     let picture;
     try {
       picture = await generateImage(prompt, config);
@@ -743,11 +735,11 @@ export async function generateArticleImage(
         kind: "image",
         note: [
           regenerated ? "Regenerated the banner image" : "Generated the banner image",
-          own
-            ? " from edited text."
-            : fromStory
-              ? "."
-              : " from the headline (the story reader was unavailable).",
+          fromStory
+            ? concept
+              ? ` (${concept}).`
+              : "."
+            : " from the headline (the story reader was unavailable).",
         ].join(""),
         version: article.version,
         userId,

@@ -53,22 +53,31 @@ describe("scenePrompt", () => {
     headline: "Bank of Maharashtra hikes FD rates",
     summary: "Up to 125 bps.",
     body: "The bank raised rates.",
+    category: "Company announcements",
+  };
+  const brief = {
+    category: "Company announcements",
+    direction: "positive",
+    concept_name: "Rising deposit returns",
+    prompt:
+      "A modern public-sector bank branch facade at dawn, an empty marble counter with deposit folders, soft blue light.",
+    negative_prompt: "No humans, no people",
   };
 
-  it("asks the text model to describe one picture from the story", async () => {
+  it("follows the editorial brief and uses its prompt", async () => {
     const { fn, calls } = fakeFetch({
       status: 200,
-      body: { result: { response: '"A bank counter in Pune, a customer opening a deposit."' } },
+      body: { result: { response: `Here it is:\n${JSON.stringify(brief)}` } },
     });
-    const { prompt, fromStory } = await scenePrompt(story, config, fn);
+    const { prompt, fromStory, concept } = await scenePrompt(story, config, fn);
     expect(fromStory).toBe(true);
-    expect(prompt).toMatch(/^A bank counter in Pune, a customer opening a deposit\. Minimalist/);
+    expect(prompt).toMatch(/^A modern public-sector bank branch facade.*empty of people/);
+    expect(concept).toBe("Company announcements · positive · Rising deposit returns");
     expect(calls[0]!.url).toContain("/ai/run/@cf/meta/llama-3.3-70b-instruct-fp8-fast");
     const sent = JSON.parse(calls[0]!.init.body as string);
-    expect(sent.messages[1].content).toContain("Bank of Maharashtra hikes FD rates");
+    expect(sent.messages[0].content).toMatch(/STRICT NO-HUMAN POLICY/);
+    expect(sent.messages[1].content).toContain("Category in the CMS: Company announcements");
     expect(sent.messages[1].content).toContain("The bank raised rates.");
-    // Pictures without writing: the image model can't spell.
-    expect(sent.messages[0].content).toMatch(/Objects only: no people/);
   });
 
   it("falls back to the headline and summary when the text model fails", async () => {
@@ -81,9 +90,9 @@ describe("scenePrompt", () => {
 });
 
 describe("withStyle", () => {
-  it("adds the house style once, so an edited description keeps it without doubling", () => {
-    const once = withStyle("A kirana store in Pune.");
-    expect(once).toMatch(/^A kirana store in Pune\. Minimalist flat 3D illustration/);
+  it("adds the house rules once, so an edited description keeps them without doubling", () => {
+    const once = withStyle("A bank facade.");
+    expect(once).toMatch(/^A bank facade\. Clean, uncluttered premium editorial composition/);
     expect(withStyle("A street.", "photo")).toMatch(/Editorial news photograph/);
     expect(withStyle(once)).toBe(once);
   });
