@@ -1163,7 +1163,7 @@ function BannerImage({
       note={
         image
           ? `Generated ${formatIst(image.createdAt)}${image.wpMediaId === null ? " · not in WordPress yet" : " · in WordPress"}`
-          : "Made from the story. Sent as the featured image."
+          : "A Lemonn banner written from the story. Sent as the featured image."
       }
     >
       <div className="flex flex-col gap-3">
@@ -1172,32 +1172,32 @@ function BannerImage({
           <img
             src={`/api/articles/${article.id}/image?v=${encodeURIComponent(image.createdAt)}`}
             alt={article.headline}
-            className={cn(
-              "aspect-square w-full rounded-lg border border-border object-cover",
-              busy && "opacity-50",
-            )}
+            className={cn("h-auto w-full rounded-lg border border-border", busy && "opacity-50")}
           />
         ) : (
-          <div className="flex aspect-square w-full items-center justify-center rounded-lg border border-dashed border-border text-muted-foreground">
+          <div className="flex aspect-[1200/630] w-full items-center justify-center rounded-lg border border-dashed border-border text-muted-foreground">
             <ImageIcon aria-hidden className="size-8" />
           </div>
         )}
         {(image || canGenerate) && (
           <details className="text-xs text-muted-foreground" open={!image && canGenerate}>
-            <summary className="cursor-pointer">Picture description</summary>
+            <summary className="cursor-pointer">Banner text</summary>
             {canGenerate ? (
               <>
                 <textarea
-                  rows={5}
+                  rows={7}
                   value={description}
                   onChange={(e) => setDescription(e.target.value)}
                   maxLength={1900}
-                  placeholder="Leave empty to write one from the story, or describe the picture you want: who, where, what is happening."
+                  placeholder={
+                    "layout: steps\ntitle: Physical Settlement in Stock F&O\nstep: document | Expiring futures | Open on expiry day\nstep: check | Physical settlement | Delivery, not cash\nstep: shares | Shares delivered | Credited or debited\nnote: risk | Be ready to deliver or take delivery at expiry"
+                  }
                   className={cn(FIELD, "mt-1.5 resize-y text-xs")}
                 />
                 <p className="mt-1">
-                  Edit it and choose Use my description to steer the picture. Pictures can&apos;t
-                  show readable words or numbers.
+                  One line each: layout (steps, stat or point), title, step: icon | label | detail,
+                  stat: icon | value | change | up/down | label, point: icon | text, note: risk or
+                  key | text. Edit and choose Use my text.
                 </p>
               </>
             ) : (
@@ -1213,7 +1213,7 @@ function BannerImage({
               size="sm"
               onClick={() => void generate()}
               disabled={busy}
-              title="Write a new description from the story and draw it"
+              title="Write the banner again from the story"
             >
               <ImageIcon aria-hidden />
               {busy ? "Generating…" : image ? "Regenerate from story" : "Generate image"}
@@ -1221,7 +1221,7 @@ function BannerImage({
             {edited && (
               <Button size="sm" onClick={() => void generate(description)} disabled={busy}>
                 <ImageIcon aria-hidden />
-                Use my description
+                Use my text
               </Button>
             )}
           </div>

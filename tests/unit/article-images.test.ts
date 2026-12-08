@@ -16,6 +16,7 @@ const config = {
   token: "cf-token",
   model: "@cf/black-forest-labs/flux-1-schnell",
   textModel: "@cf/meta/llama-3.3-70b-instruct-fp8-fast",
+  style: "template" as const,
 };
 const target = {
   url: "https://example.com/wordpress",

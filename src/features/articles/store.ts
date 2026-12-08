@@ -41,7 +41,9 @@ import {
   type ArticleSummary,
   type WordPressPrepared,
 } from "./types";
-import { generateImage, ImageError, scenePrompt, withStyle } from "./images";
+import { renderBanner } from "./banner";
+import { fromLines, isBannerLines, toLines } from "./banner-spec";
+import { bannerSpecFor, generateImage, ImageError, scenePrompt, withStyle } from "./images";
 import { buildFields, buildPost, slugOf } from "./wordpress";
 import {
   pushPost,
@@ -681,16 +683,33 @@ export async function generateArticleImage(
   if (!article) return { ok: false, status: 404, message: "Article not found." };
   if (article.status !== "ready")
     return { ok: false, status: 422, message: "Mark the article ready before making its image." };
-  const scene = description?.trim()
-    ? { prompt: withStyle(description), fromStory: true }
-    : await scenePrompt(article, config);
-  const prompt = scene.prompt;
-  let image;
-  try {
-    image = await generateImage(prompt, config);
-  } catch (e) {
-    if (e instanceof ImageError) return { ok: false, status: 502, message: e.message };
-    throw e;
+  const own = description?.trim() ?? "";
+  let prompt: string;
+  let fromStory: boolean;
+  let image: { data: Uint8Array<ArrayBuffer>; mimeType: string };
+  let model: string;
+  if (config.style === "template" && (!own || isBannerLines(own))) {
+    // A Lemonn banner drawn by us: the text model only writes what it says.
+    const made = own
+      ? { spec: fromLines(own, article.headline, article.summary), fromStory: true }
+      : await bannerSpecFor(article, config);
+    prompt = toLines(made.spec);
+    fromStory = made.fromStory;
+    image = { data: await renderBanner(made.spec, article.category), mimeType: "image/png" };
+    model = "lemonn-template";
+  } else {
+    const scene = own
+      ? { prompt: withStyle(own), fromStory: true }
+      : await scenePrompt(article, config);
+    prompt = scene.prompt;
+    fromStory = scene.fromStory;
+    try {
+      image = await generateImage(prompt, config);
+    } catch (e) {
+      if (e instanceof ImageError) return { ok: false, status: 502, message: e.message };
+      throw e;
+    }
+    model = config.model;
   }
   const regenerated = article.image !== null;
   await db().$transaction([
@@ -701,14 +720,14 @@ export async function generateArticleImage(
         data: image.data,
         mimeType: image.mimeType,
         prompt,
-        model: config.model,
+        model,
         createdById: userId,
       },
       update: {
         data: image.data,
         mimeType: image.mimeType,
         prompt,
-        model: config.model,
+        model,
         createdById: userId,
         createdAt: new Date(),
         wpMediaId: null,
@@ -720,9 +739,9 @@ export async function generateArticleImage(
         kind: "image",
         note: [
           regenerated ? "Regenerated the banner image" : "Generated the banner image",
-          description?.trim()
-            ? " from an edited description."
-            : scene.fromStory
+          own
+            ? " from edited text."
+            : fromStory
               ? "."
               : " from the headline (the story reader was unavailable).",
         ].join(""),
