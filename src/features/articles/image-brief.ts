@@ -491,8 +491,10 @@ Reply with ONLY one JSON object, no other text:
  "negative_prompt": "the complete negative prompt",
  "validation": "one line confirming accuracy, direction, and no humans"}
 
-The image model cannot render readable text or numbers: the prompt must ask for clean, abstract
-data visualisations without readable figures, and no words, letters or logos anywhere.
+Text in the image is allowed. When a few words or a key figure help tell the story (a company or
+index name, the headline's key number, a short label), put the exact text in the prompt inside
+double quotes, copied from the article and spelt correctly, and keep it short (a few words). Never
+invent text or figures that are not in the article.
 
 ## 12. FINAL WORKING RULES
 

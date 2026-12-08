@@ -43,7 +43,7 @@ const STYLES = {
   illustration:
     "Cinematic premium financial-news artwork, dramatic directional lighting, layered depth, " +
     "high-detail realistic materials. The scene is completely empty of people. " +
-    "No text, letters, numbers or logos anywhere.",
+    "Any text is short, sharp and spelt exactly as quoted.",
   photo: "Editorial news photograph, natural light, shallow depth of field, photorealistic.",
 } as const;
 type PictureStyle = keyof typeof STYLES;
