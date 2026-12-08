@@ -10,7 +10,7 @@ import {
   sniffImageType,
   withStyle,
 } from "@/features/articles/images";
-import { pushPost, uploadMedia, withImage } from "@/features/articles/wordpress-api";
+import { deleteMedia, pushPost, uploadMedia, withImage } from "@/features/articles/wordpress-api";
 
 vi.mock("server-only", () => ({}));
 
@@ -272,5 +272,23 @@ describe("withImage", () => {
     expect(JSON.parse(calls[1]!.init.body as string)).toEqual({
       fields: { blog_banner_image: 812 },
     });
+  });
+});
+
+describe("deleteMedia", () => {
+  it("deletes the replaced media item for good (media has no trash)", async () => {
+    const { fn, calls } = fakeFetch({ status: 200, body: { deleted: true } });
+    expect(await deleteMedia(target, 812, fn)).toBe(true);
+    expect(calls[0]!.url).toBe("https://example.com/wordpress/wp-json/wp/v2/media/812?force=true");
+    expect(calls[0]!.init.method).toBe("DELETE");
+  });
+
+  it("counts an already-deleted item as done, and never throws", async () => {
+    expect(await deleteMedia(target, 812, fakeFetch({ status: 404, body: {} }).fn)).toBe(true);
+    expect(await deleteMedia(target, 812, fakeFetch({ status: 403, body: {} }).fn)).toBe(false);
+    const down = vi.fn(async () => {
+      throw new TypeError("network");
+    }) as unknown as typeof fetch;
+    expect(await deleteMedia(target, 812, down)).toBe(false);
   });
 });

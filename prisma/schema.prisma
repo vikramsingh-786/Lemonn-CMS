@@ -126,6 +126,8 @@ model ArticleImage {
   createdAt   DateTime @default(now())
   /// The WordPress media item it was uploaded as; null until sent, reset when regenerated.
   wpMediaId   Int?
+  /// The media item of the image this one replaced: deleted from WordPress once the new one is sent.
+  replacedWpMediaId Int?
 }
 
 /// What happened to an article, by whom and when (the approval record): created | saved | ready |

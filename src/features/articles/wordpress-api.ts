@@ -277,6 +277,30 @@ export async function uploadMedia(
   return data.id;
 }
 
+/**
+ * Deletes a media item the CMS uploaded and has since replaced (DELETE /wp/v2/media/{id}; media has
+ * no trash, so force=true). Best effort: false when WordPress refuses or can't be reached, and the
+ * old image just stays in the Media Library.
+ */
+export async function deleteMedia(
+  target: WordPressTarget,
+  mediaId: number,
+  fetchFn: Fetch = fetch,
+): Promise<boolean> {
+  try {
+    const response = await call(
+      target,
+      `/wp/v2/media/${mediaId}?force=true`,
+      { method: "DELETE" },
+      fetchFn,
+    );
+    await response.body?.cancel();
+    return response.ok || response.status === 404;
+  } catch {
+    return false;
+  }
+}
+
 /** The post and fields with the uploaded image as featured image and (custom post types) banner. */
 export function withImage(
   post: WordPressPayload,

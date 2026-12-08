@@ -15,12 +15,26 @@ type Row = ArticleRow & {
     at: Date;
     user: { name: string } | null;
   }[];
-  image: { mimeType: string; createdAt: Date; wpMediaId: number | null; prompt: string } | null;
+  image: {
+    mimeType: string;
+    createdAt: Date;
+    wpMediaId: number | null;
+    replacedWpMediaId: number | null;
+    prompt: string;
+  } | null;
 };
 const WITH_EDITOR = {
   updatedBy: { select: { name: true } },
   // The image's facts only: its bytes are served by /api/articles/[id]/image.
-  image: { select: { mimeType: true, createdAt: true, wpMediaId: true, prompt: true } },
+  image: {
+    select: {
+      mimeType: true,
+      createdAt: true,
+      wpMediaId: true,
+      replacedWpMediaId: true,
+      prompt: true,
+    },
+  },
   events: {
     orderBy: { at: "asc" },
     take: 200,
@@ -48,6 +62,7 @@ import { buildFields, buildPost, slugOf } from "./wordpress";
 import {
   pushPost,
   trashPost,
+  deleteMedia,
   uploadMedia,
   withImage,
   WordPressError,
@@ -117,6 +132,7 @@ function toArticle(row: Row): Article {
           mimeType: row.image.mimeType,
           createdAt: row.image.createdAt.toISOString(),
           wpMediaId: row.image.wpMediaId,
+          replacedWpMediaId: row.image.replacedWpMediaId,
           prompt: row.image.prompt,
         }
       : null,
@@ -467,6 +483,7 @@ async function prepare(id: string, version: number) {
     filename: `${slugOf(article.headline) || "lemonn-news"}.${article.image.mimeType.split("/")[1] === "jpeg" ? "jpg" : article.image.mimeType.split("/")[1]}`,
     alt: article.headline,
     mediaId: article.image.wpMediaId,
+    replacedMediaId: article.image.replacedWpMediaId,
   };
   return {
     ok: true as const,
@@ -494,8 +511,12 @@ async function record(
   mediaId: number | null = null,
 ): Promise<boolean> {
   return db().$transaction(async (tx) => {
+    // The new image is in WordPress; the one it replaced is deleted there next (best effort).
     if (mediaId !== null)
-      await tx.articleImage.updateMany({ where: { articleId: id }, data: { wpMediaId: mediaId } });
+      await tx.articleImage.updateMany({
+        where: { articleId: id },
+        data: { wpMediaId: mediaId, replacedWpMediaId: null },
+      });
     const { count } = await tx.article.updateMany({
       where: { id, version, wpPostId: existingId },
       data: {
@@ -591,6 +612,9 @@ export async function sendToWordPress(
     if (result.created) await trashPost(target, result.postId);
     return { ok: false, status: 409, message: RACED };
   }
+  // The post now shows the new image: the replaced one leaves the Media Library.
+  if (uploaded !== null && ready.image?.replacedMediaId)
+    await deleteMedia(target, ready.image.replacedMediaId);
   return { ok: true, article: (await getArticle(id))! };
 }
 
@@ -748,6 +772,8 @@ export async function generateArticleImage(id: string, userId: string): Promise<
         createdById: userId,
         createdAt: new Date(),
         wpMediaId: null,
+        // The image this replaces, if it was sent: deleted from WordPress with the next send.
+        replacedWpMediaId: article.image?.wpMediaId ?? article.image?.replacedWpMediaId ?? null,
       },
     }),
     db().articleEvent.create({

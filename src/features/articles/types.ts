@@ -60,6 +60,8 @@ export type Article = ArticleFields & {
     mimeType: string;
     createdAt: string;
     wpMediaId: number | null;
+    /** The sent image this one replaced, deleted from WordPress with the next send. */
+    replacedWpMediaId: number | null;
     /** The picture description it was made from. */
     prompt: string;
   } | null;
@@ -157,6 +159,8 @@ export type WordPressPrepared = {
     filename: string;
     alt: string;
     mediaId: number | null;
+    /** The media item of the image this one replaced: deleted after the new one is sent. */
+    replacedMediaId: number | null;
   } | null;
   /** The post to update, or null to create one. */
   existingId: number | null;

@@ -107,6 +107,19 @@ export function untraceableSentences(text: string, allowed: string): string[] {
     });
 }
 
+/**
+ * The body as the traceability check reads it: Markdown headings ("## Key takeaways", the FAQ
+ * questions) are left out, since they restate or ask rather than state facts, and bullet markers
+ * are dropped so each takeaway is checked as a sentence. FAQ answers and bullets are still checked.
+ */
+export function proseForTrace(body: string): string {
+  return body
+    .split("\n")
+    .filter((line) => !/^\s*#{1,6}\s/.test(line))
+    .map((line) => line.replace(/^\s*(?:[-*]|\d+[.)])\s+/, ""))
+    .join("\n");
+}
+
 function shingles(s: string): Set<string> {
   const w = words(s);
   const out = new Set<string>();
@@ -147,7 +160,10 @@ export function runDraftChecks(draft: DraftText, ctx: CheckContext): DraftCheck[
   const hype = unsupportedHype(all, ctx.allowedText);
 
   // 5. Traceability: sentences that state things the claims and evidence don't contain.
-  const untraceable = untraceableSentences([draft.summary, draft.body].join("\n"), ctx.allowedText);
+  const untraceable = untraceableSentences(
+    [draft.summary, proseForTrace(draft.body)].join("\n"),
+    ctx.allowedText,
+  );
 
   // 6. Lengths.
   const L = DRAFT_LIMITS;
