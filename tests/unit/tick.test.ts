@@ -12,7 +12,7 @@ vi.mock("@/features/research/official-index", () => ({
 vi.mock("@/features/research/schedule", () => ({ scheduledTick: vi.fn(async () => null) }));
 vi.mock("@/features/research/background", () => ({ recordTick: vi.fn(async () => {}) }));
 vi.mock("@/features/research/retention", () => ({
-  pruneOldData: vi.fn(async () => ({ operations: 0, offTopic: 0 })),
+  cleanupOldRuns: vi.fn(async () => ({ ran: false, runs: 0, keptFrom: null, operations: 0 })),
 }));
 
 const { GET } = await import("@/app/api/research/tick/route");
@@ -83,15 +83,13 @@ describe("GET /api/research/tick", () => {
     expect(vi.mocked(pipeline.driveRun).mock.calls[0]![0]).toBe("run-2");
   });
 
-  it("prunes old data only when the schedule starts a run, and a failed prune changes nothing", async () => {
-    await call(`Bearer ${SECRET}`); // idle
-    vi.mocked(schedule.scheduledTick).mockResolvedValueOnce({ action: "resumed", runId: "run-2" });
-    await call(`Bearer ${SECRET}`);
-    expect(retention.pruneOldData).not.toHaveBeenCalled();
+  it("checks for the 3-day cleanup on every authenticated tick, and survives it failing", async () => {
+    await call();
+    expect(retention.cleanupOldRuns).not.toHaveBeenCalled();
+    vi.mocked(retention.cleanupOldRuns).mockRejectedValueOnce(new Error("db down"));
     vi.mocked(schedule.scheduledTick).mockResolvedValueOnce({ action: "started", runId: "run-3" });
-    vi.mocked(retention.pruneOldData).mockRejectedValueOnce(new Error("db down"));
     const body = await (await call(`Bearer ${SECRET}`)).json();
-    expect(retention.pruneOldData).toHaveBeenCalledTimes(1);
+    expect(retention.cleanupOldRuns).toHaveBeenCalledTimes(1);
     expect(body).toMatchObject({ runId: "run-3", scheduled: "started" });
   });
 

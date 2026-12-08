@@ -5,12 +5,12 @@ import { Prisma } from "@/generated/prisma/client";
 import type { OffTopicItem, ResearchRun } from "./types";
 
 const RUN_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
-const FINISHED_STAGES = ["completed", "failed", "cancelled"];
+export const FINISHED_STAGES = ["completed", "failed", "cancelled"];
 /**
  * A run with no step for this long is abandoned: it no longer blocks a new run, and the next read
  * stops it for good (its page was closed; resuming hours later would research a stale window).
  */
-const ACTIVE_MS = 30 * 60_000;
+export const ACTIVE_MS = 30 * 60_000;
 
 /** The official-text passage an evidence item was matched on. Server-only; never sent to a browser. */
 export type EvidencePassage = { text: string; organisation: string; url: string };

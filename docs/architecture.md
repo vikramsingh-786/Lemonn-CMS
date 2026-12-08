@@ -101,10 +101,13 @@ advance only while the dashboard is open), adding or removing sources (only thei
 **Database limits (Neon Free: 1 GB storage, 100 CU-hours compute, 5 GB transfer a month).** The
 tick runs only in working hours (above). A page watching a run polls `GET /api/research/[runId]`
 every 10 s with `?since=<X-Run-Version>`; when nothing was saved since, the answer is 204 from three
-small columns instead of the whole run (`unchangedSince` in `run-store.ts`). When the schedule
-starts a run, `pruneOldData` (`retention.ts`) deletes provider-call records older than 40 days and
-empties off-topic lists of runs older than 30 days; runs, drafts, articles, images and evidence
-passages are kept (editing an old article re-checks it against its passages).
+small columns instead of the whole run (`unchangedSince` in `run-store.ts`). Every 3 days, on the
+first tick of the day, `cleanupOldRuns` (`retention.ts`) deletes the runs from before the most
+recent earlier day that had runs (normally yesterday; Friday on a Monday), with their articles and
+images; posts already in WordPress stay there, and a run still going is never deleted. Their
+provider-call records stay with a null run link (results emptied) so the usage card and the Tavily
+monthly budget still count them, until they are 40 days old. The last cleanup is the `cleanup` row
+of `WorkerTick`.
 
 ## System boundaries
 
