@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { brandImage, renderBanner } from "@/features/articles/banner";
+import { widenImage, renderBanner } from "@/features/articles/banner";
 import {
   fromLines,
   isBannerLines,
@@ -135,10 +135,10 @@ describe("renderBanner", () => {
   }, 30_000);
 });
 
-describe("brandImage", () => {
-  it("puts a square picture on a 1200×630 PNG (with the logo)", async () => {
+describe("widenImage", () => {
+  it("puts a square picture on a 1200×630 PNG", async () => {
     const square = await renderBanner(normaliseSpec(null, "Square", "Picture"), "");
-    const png = await brandImage({ data: square, mimeType: "image/png" });
+    const png = await widenImage({ data: square, mimeType: "image/png" });
     const view = new DataView(png.buffer);
     expect([view.getUint32(16), view.getUint32(20)]).toEqual([1200, 630]);
   }, 30_000);

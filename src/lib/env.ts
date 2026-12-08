@@ -212,8 +212,8 @@ const imageSchema = z.object({
     )
     .transform((v) => v ?? "@cf/black-forest-labs/flux-1-schnell"),
   /**
-   * illustration (default): an editorial image conceived by the brief in image-brief.ts (no people,
-   * no text) with the Lemonn logo; template: a text card drawn by us; photo: a realistic AI photo.
+   * illustration (default): an editorial image conceived by the brief in image-brief.ts (no
+   * people); template: a text card drawn by us; photo: a realistic AI photo.
    */
   BANNER_STYLE: optional
     .refine(
