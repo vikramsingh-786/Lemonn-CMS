@@ -307,15 +307,30 @@ function Banner({ spec, category }: { spec: BannerSpec; category: string }) {
   );
 }
 
-/** Puts a generated picture on a 1200×630 banner (filled and centred). No logo or branding. */
-export async function widenImage(picture: {
-  data: Uint8Array;
-  mimeType: string;
-}): Promise<Uint8Array<ArrayBuffer>> {
+/** The caption's width: inside the centre square, so 16:9 cards and square thumbnails keep it. */
+const CAPTION_WIDTH = 600;
+
+/**
+ * Puts a generated picture on a 1200×630 banner (filled and centred), with the caption typed on it
+ * (real text, so always spelt right) over a soft dark gradient at the bottom. No logo.
+ */
+export async function widenImage(
+  picture: { data: Uint8Array; mimeType: string },
+  caption?: string,
+): Promise<Uint8Array<ArrayBuffer>> {
   const { fonts } = await loadAssets();
   const src = `data:${picture.mimeType};base64,${Buffer.from(picture.data).toString("base64")}`;
+  const text = caption?.trim() ?? "";
   const response = new ImageResponse(
-    <div style={{ display: "flex", width: "100%", height: "100%" }}>
+    <div
+      style={{
+        display: "flex",
+        position: "relative",
+        width: "100%",
+        height: "100%",
+        fontFamily: "Inter, Inter Ext",
+      }}
+    >
       {/* eslint-disable-next-line @next/next/no-img-element -- rendered by next/og, not the browser */}
       <img
         src={src}
@@ -324,6 +339,40 @@ export async function widenImage(picture: {
         alt=""
         style={{ width: "100%", height: "100%", objectFit: "cover", objectPosition: "center" }}
       />
+      {text && (
+        <div
+          style={{
+            display: "flex",
+            position: "absolute",
+            left: 0,
+            right: 0,
+            bottom: 0,
+            height: 340,
+            alignItems: "flex-end",
+            justifyContent: "center",
+            paddingBottom: 44,
+            backgroundImage:
+              "linear-gradient(to bottom, rgba(10,12,20,0) 0%, rgba(10,12,20,0.7) 50%, rgba(10,12,20,0.94) 100%)",
+          }}
+        >
+          <div
+            style={{
+              display: "flex",
+              width: CAPTION_WIDTH,
+              justifyContent: "center",
+              textAlign: "center",
+              fontSize: text.length > 34 ? 40 : 48,
+              fontWeight: 800,
+              lineHeight: 1.15,
+              letterSpacing: -0.5,
+              color: "#ffffff",
+              textShadow: "0 2px 12px rgba(0,0,0,0.6)",
+            }}
+          >
+            {text}
+          </div>
+        </div>
+      )}
     </div>,
     { width: BANNER_WIDTH, height: BANNER_HEIGHT, fonts },
   );

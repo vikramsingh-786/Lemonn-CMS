@@ -43,7 +43,7 @@ const STYLES = {
   illustration:
     "Cinematic premium financial-news artwork, dramatic directional lighting, layered depth, " +
     "high-detail realistic materials. The scene is completely empty of people. " +
-    "Any text is short, sharp and spelt exactly as quoted.",
+    "No text, letters, numbers or logos anywhere (the caption is added separately).",
   photo: "Editorial news photograph, natural light, shallow depth of field, photorealistic.",
 } as const;
 type PictureStyle = keyof typeof STYLES;
@@ -57,7 +57,7 @@ export async function scenePrompt(
   article: Pick<Article, "headline" | "summary" | "body" | "category">,
   config: ImageConfig,
   fetchFn: typeof fetch = fetch,
-): Promise<{ prompt: string; fromStory: boolean; concept?: string }> {
+): Promise<{ prompt: string; fromStory: boolean; concept?: string; label?: string }> {
   if (config.style === "photo") {
     // Some variety, so Regenerate tries a different picture.
     const scene = await askTextModel(
@@ -86,15 +86,57 @@ export async function scenePrompt(
     concept_name?: unknown;
     direction?: unknown;
     category?: unknown;
+    label?: unknown;
   } | null;
   if (brief && typeof brief.prompt === "string" && brief.prompt.trim().length > 20) {
     const concept = [brief.category, brief.direction, brief.concept_name]
       .filter((x): x is string => typeof x === "string" && x.trim() !== "")
       .join(" · ")
       .slice(0, 200);
-    return { prompt: withStyle(brief.prompt, "illustration"), fromStory: true, concept };
+    return {
+      prompt: withStyle(brief.prompt, "illustration"),
+      fromStory: true,
+      concept,
+      label: imageLabel(brief.label, article),
+    };
   }
-  return { prompt: withStyle(imagePrompt(article), "illustration"), fromStory: false };
+  return {
+    prompt: withStyle(imagePrompt(article), "illustration"),
+    fromStory: false,
+    label: imageLabel(null, article),
+  };
+}
+
+/** At most this many characters are printed on an image (two lines at the caption's size). */
+export const LABEL_MAX = 60;
+
+/**
+ * The caption printed on the image: the story reader's label when it is short and every figure in
+ * it appears in the article (so nothing invented is printed), else the headline shortened.
+ */
+export function imageLabel(
+  label: unknown,
+  article: Pick<Article, "headline" | "summary" | "body">,
+): string {
+  const text =
+    typeof label === "string"
+      ? label
+          .replace(/\s+/g, " ")
+          .trim()
+          .replace(/[.!]+$/, "")
+      : "";
+  const source = `${article.headline} ${article.summary} ${article.body}`;
+  const figures = text.match(/\d[\d,.]*/g) ?? [];
+  if (
+    text &&
+    text.length <= LABEL_MAX &&
+    figures.every((f) => source.includes(f.replace(/[.,]$/, "")))
+  )
+    return text;
+  // The headline without a trailing ": Report", cut at a word.
+  const headline = article.headline.replace(/:\s*report$/i, "").trim();
+  if (headline.length <= LABEL_MAX) return headline;
+  return `${headline.slice(0, LABEL_MAX - 1).replace(/\s+\S*$/, "")}…`;
 }
 
 /** What the text model reads: headline, summary and the start of the body. */

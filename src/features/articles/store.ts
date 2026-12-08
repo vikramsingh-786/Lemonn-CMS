@@ -704,7 +704,10 @@ export async function generateArticleImage(id: string, userId: string): Promise<
       throw e;
     }
     // Wide 1200×630, as the website and social previews expect; no logo.
-    image = { data: await widenImage(picture), mimeType: "image/png" };
+    // The caption is typed by us, not drawn by the model, so it is always spelt right.
+    const label = "label" in scene ? scene.label : undefined;
+    image = { data: await widenImage(picture, label), mimeType: "image/png" };
+    if (label) prompt = `${prompt}\n\nCaption: ${label}`;
     model = config.model;
   }
   const regenerated = article.image !== null;

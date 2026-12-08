@@ -488,13 +488,16 @@ Reply with ONLY one JSON object, no other text:
  "news_event": "...", "financial_context": "...", "direction": "positive|negative|neutral|mixed",
  "visual_objective": "...", "concept_name": "...", "visual_approach": "...",
  "prompt": "the complete standalone image-generation prompt, under 120 words",
+ "label": "the short text printed on the image, at most 6 words",
  "negative_prompt": "the complete negative prompt",
  "validation": "one line confirming accuracy, direction, and no humans"}
 
-Text in the image is allowed. When a few words or a key figure help tell the story (a company or
-index name, the headline's key number, a short label), put the exact text in the prompt inside
-double quotes, copied from the article and spelt correctly, and keep it short (a few words). Never
-invent text or figures that are not in the article.
+TEXT ON THE IMAGE: the image model cannot spell, so the prompt must contain NO text, letters,
+numbers, logos or readable figures; ask for clean, abstract data visualisations instead. The CMS
+prints the words itself from "label": the story's point in at most 6 words (about 40 characters),
+copied from the article with exact spelling, names and figures, e.g. "Repo rate hiked to 6%",
+"Adani Ports buys Karanja for ₹682 Cr", "Glenmark USA faces 35+ antitrust suits". Never invent a
+figure or claim; no advice, no exclamation marks.
 
 ## 12. FINAL WORKING RULES
 
