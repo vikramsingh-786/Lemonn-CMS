@@ -1164,7 +1164,7 @@ function BannerImage({
       note={
         image
           ? `Generated ${formatIst(image.createdAt)}${image.wpMediaId === null ? " · not in WordPress yet" : " · in WordPress"}`
-          : "A minimalist picture made from the story, with the Lemonn logo. Sent as the featured image."
+          : "An editorial image made from the story, with the Lemonn logo. Sent as the featured image."
       }
     >
       <div className="flex flex-col gap-3">
@@ -1196,7 +1196,7 @@ function BannerImage({
                 <p className="mt-1">
                   {isBannerLines(description)
                     ? "Text card: one line each (layout, title, step, stat, point, note). Edit and choose Use my text."
-                    : "Objects only, no people or words: the picture is a minimalist illustration with the Lemonn logo. Edit and choose Use my text."}
+                    : "This is the image prompt written from the story by the editorial brief (no people, no words). Edit it and choose Use my text."}
                 </p>
               </>
             ) : (

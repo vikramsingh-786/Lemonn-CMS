@@ -686,6 +686,7 @@ export async function generateArticleImage(
   const own = description?.trim() ?? "";
   let prompt: string;
   let fromStory: boolean;
+  let concept: string | undefined;
   let image: { data: Uint8Array<ArrayBuffer>; mimeType: string };
   let model: string;
   if (config.style === "template" && (!own || isBannerLines(own))) {
@@ -704,6 +705,7 @@ export async function generateArticleImage(
       : await scenePrompt(article, config);
     prompt = scene.prompt;
     fromStory = scene.fromStory;
+    concept = "concept" in scene ? scene.concept : undefined;
     let picture;
     try {
       picture = await generateImage(prompt, config);
@@ -746,7 +748,9 @@ export async function generateArticleImage(
           own
             ? " from edited text."
             : fromStory
-              ? "."
+              ? concept
+                ? ` (${concept}).`
+                : "."
               : " from the headline (the story reader was unavailable).",
         ].join(""),
         version: article.version,
