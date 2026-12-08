@@ -77,6 +77,7 @@ describe("scenePrompt", () => {
     const sent = JSON.parse(calls[0]!.init.body as string);
     expect(sent.messages[0].content).toMatch(/STRICT NO-HUMAN POLICY/);
     expect(sent.messages[0].content).toMatch(/PREMIUM CINEMATIC FINANCIAL NEWS STYLE/);
+    expect(sent.messages[0].content).toMatch(/Text in the image is allowed/);
     expect(sent.messages[1].content).toContain("Category in the CMS: Company announcements");
     expect(sent.messages[1].content).toContain("The bank raised rates.");
   });
