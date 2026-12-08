@@ -100,7 +100,7 @@ advance only while the dashboard is open), adding or removing sources (only thei
 
 **Database limits (Neon Free: 1 GB storage, 100 CU-hours compute, 5 GB transfer a month).** The
 tick runs only in working hours (above). A page watching a run polls `GET /api/research/[runId]`
-every 5 s with `?since=<X-Run-Version>`; when nothing was saved since, the answer is 204 from three
+every 10 s with `?since=<X-Run-Version>`; when nothing was saved since, the answer is 204 from three
 small columns instead of the whole run (`unchangedSince` in `run-store.ts`). When the schedule
 starts a run, `pruneOldData` (`retention.ts`) deletes provider-call records older than 40 days and
 empties off-topic lists of runs older than 30 days; runs, drafts, articles, images and evidence

@@ -12,7 +12,7 @@ import { mayManageRun, type SessionUser } from "@/lib/roles";
 import type { ResearchStatus } from "./data";
 
 /** Wait before asking again when another tab (or the background worker) is running this run's step. */
-const BUSY_WAIT_MS = 5_000;
+const BUSY_WAIT_MS = 10_000;
 /** A page stops driving a run after this long (verification stops new work at 12 min). */
 const MAX_RUN_MS = 30 * 60_000;
 const MAX_STEP_FAILURES = 3;
@@ -26,7 +26,7 @@ async function readError(response: Response, fallback: string): Promise<string> 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 /** How often a read-only viewer refreshes a run it is watching. */
-const WATCH_MS = 5_000;
+const WATCH_MS = 10_000;
 
 /** Sign-in URL that comes back to this page (after a 401: the session ended). */
 function loginUrl() {
