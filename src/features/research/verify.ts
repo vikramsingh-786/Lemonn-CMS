@@ -64,8 +64,11 @@ const MAX_GEMINI_CALLS = 100;
 const TIME_LIMIT_MS = 25 * 60_000;
 /** Extra stories verified (in the same order) while the draft queue has fewer than DRAFT_TARGET. */
 const MAX_EXTRA = 28;
-const PAGES_PER_CLAIM = 2;
-const ATTEMPTS_PER_CLAIM = 4;
+// Raised from 2 and 4 (Dec 2026, Tavily Project plan: 4,000 searches a month): a claim whose
+// exchange filing wasn't found keeps room to search the company's own site and AMFI/SEBI, instead
+// of skipping them as "allowance used up".
+const PAGES_PER_CLAIM = 3;
+const ATTEMPTS_PER_CLAIM = 6;
 const SNIPPETS_PER_CLAIM = 2;
 const EVIDENCE_TO_MODEL = 8;
 // Per document; claims share it turn by turn (see relevantExcerpt).
@@ -1132,10 +1135,19 @@ async function readOfficial(
   return true;
 }
 
-/** Independent corroboration: the cluster's other reports + one news search. Never verifies. */
+/** Independent reports a story needs before the second corroboration search is skipped. */
+const SECONDARY_ENOUGH = 2;
+/** News results read per corroboration search (a basic search costs the same at 3 or 5). */
+const SECONDARY_RESULTS = 5;
+
+/**
+ * Independent corroboration: the cluster's other reports + a news search by headline, and when that
+ * finds fewer than SECONDARY_ENOUGH other publishers, a second search worded from the main claim
+ * (headlines are often too short or too catchy to match other outlets). Never verifies.
+ */
 async function collectSecondary(
   c: CandidateReport,
-  material: readonly { id: string }[],
+  material: readonly Pick<Claim, "id" | "text" | "authority">[],
   evidence: Map<string, Evidence>,
   ctx: Ctx,
 ) {
@@ -1160,21 +1172,38 @@ async function collectSecondary(
     });
   };
   for (const r of c.otherReports) add(r.url, r.title, r.title, r.publishedAt);
-  try {
-    const results = await searchOfficial(
-      { query: c.headline, domains: NEWS_DOMAINS, maxResults: 3 },
-      ctx.tavily,
-    );
-    // Only reports of this story: listing and topic pages ("Maruti Suzuki q2 earnings - News") share
-    // few headline words with it.
-    const headline = words(c.headline);
-    for (const r of results)
-      if (overlap(words(r.title), headline) >= SECONDARY_MIN_OVERLAP)
-        add(r.url, r.title, `${r.title}\n${r.snippet}`, r.publishedAt);
-  } catch (e) {
-    if (e instanceof FetchError && e.kind === "budget") throw e;
-    c.evidenceSearchFailures++;
-    countError(ctx.run, "tavily", e);
+  const leadHost = host(c.url);
+  const others = () =>
+    new Set(
+      [...evidence.values()]
+        .filter((e) => e.record.kind === "secondary")
+        .map((e) => e.record.publisher)
+        .filter((h) => h !== leadHost),
+    ).size;
+  // Only reports of this story: listing and topic pages ("Maruti Suzuki q2 earnings - News") share
+  // few words with it.
+  const search = async (query: string, match: Set<string>) => {
+    try {
+      const results = await searchOfficial(
+        { query, domains: NEWS_DOMAINS, maxResults: SECONDARY_RESULTS },
+        ctx.tavily,
+      );
+      for (const r of results)
+        if (overlap(words(r.title), match) >= SECONDARY_MIN_OVERLAP)
+          add(r.url, r.title, `${r.title}\n${r.snippet}`, r.publishedAt);
+    } catch (e) {
+      if (e instanceof FetchError && e.kind === "budget") throw e;
+      c.evidenceSearchFailures++;
+      countError(ctx.run, "tavily", e);
+    }
+  };
+  const headline = words(c.headline);
+  await search(c.headline, headline);
+  const main = material[0];
+  if (main && others() < SECONDARY_ENOUGH) {
+    const query = `${main.authority} ${main.text}`.slice(0, 300);
+    if (query.toLowerCase() !== c.headline.toLowerCase())
+      await search(query, new Set([...headline, ...words(main.text)]));
   }
 }
 

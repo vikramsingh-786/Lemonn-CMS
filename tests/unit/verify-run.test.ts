@@ -215,6 +215,61 @@ describe("verification steps (mocked providers)", () => {
     ).toBeLessThanOrEqual(1);
   });
 
+  it("searches the news a second time, worded from the main claim, when few outlets reported it", async () => {
+    const run = makeRun();
+    await verifyAll(run);
+    const news = vi
+      .mocked(tavily.searchOfficial)
+      .mock.calls.map(([q]) => q)
+      .filter((q) => q.domains.includes("livemint.com")); // the news sites, not official ones
+    // TVS: the headline finds nothing, so the claim's own words are tried too, 5 results each.
+    const tvs = news.filter((q) => q.query.startsWith("TVS Motor Company"));
+    expect(tvs.map((q) => q.query)).toEqual([
+      "TVS Motor Company Q2 results",
+      "TVS Motor Company TVS Motor Company Q2 profit rose 52% to ₹1,377 crore",
+    ]);
+    expect(tvs.every((q) => q.maxResults === 5)).toBe(true);
+  });
+
+  it("skips the second news search once two other outlets reported the story", async () => {
+    vi.mocked(tavily.searchOfficial).mockImplementation(async ({ query, domains }) => {
+      if (!domains.includes("bseindia.com"))
+        return query.endsWith("Q2 results")
+          ? [
+              {
+                url: "https://www.business-standard.com/a",
+                title: query,
+                snippet: "",
+                publishedAt: null,
+              },
+              {
+                url: "https://economictimes.indiatimes.com/b",
+                title: query,
+                snippet: "",
+                publishedAt: null,
+              },
+            ]
+          : [];
+      const id = (Object.keys(COMPANIES) as (keyof typeof COMPANIES)[]).find((k) =>
+        query.startsWith(COMPANIES[k]),
+      )!;
+      return [
+        { url: filingUrl(id), title: "Outcome of board meeting", snippet: "", publishedAt: null },
+      ];
+    });
+    const run = makeRun();
+    await verifyAll(run);
+    const news = vi
+      .mocked(tavily.searchOfficial)
+      .mock.calls.map(([q]) => q)
+      .filter((q) => q.domains.includes("livemint.com") && q.query.startsWith("TVS Motor Company"))
+      .map((q) => q.query);
+    expect(news).toEqual(["TVS Motor Company Q2 results"]);
+    expect(
+      vi.mocked(tavily.searchOfficial).mock.calls.some(([q]) => q.query.includes("profit rose")),
+    ).toBe(false);
+  });
+
   it("preserves the ranking and verifies past the limit while fewer than 5 stories pass", async () => {
     const run = makeRun();
     const before = run.candidates.map((c) => [c.id, c.rank, c.score]);
