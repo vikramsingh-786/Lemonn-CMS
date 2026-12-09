@@ -1,10 +1,11 @@
 import "server-only";
+import { randomUUID } from "node:crypto";
 /**
  * What the admins see of the background (Runs page): whether the worker and schedule are on, when
  * the trigger last called, the last scheduled run, and how many paid API calls runs have used.
  */
 import { db } from "@/lib/db";
-import { workerEnv } from "@/lib/env";
+import { serverEnv, workerEnv } from "@/lib/env";
 import { nextSlot } from "./schedule";
 
 /** The trigger calls every 5 minutes; this long without a call means it has probably stopped. */
@@ -84,12 +85,35 @@ export async function backgroundStatus(now = new Date()): Promise<BackgroundStat
 }
 
 export type UsageWindow = "today" | "week" | "month";
+/** The operation journal's stage for a Gemini banner picture (recordImageCall). */
+export const IMAGE_STAGE = "image";
 export type ApiUsage = {
-  /** Calls (HTTP attempts, retries included: each counts against the provider's quota). */
-  totals: Record<"tavily" | "gemini", Record<UsageWindow, number>>;
-  /** Last 30 days by pipeline step. */
+  /**
+   * Calls (HTTP attempts, retries included: each counts against the provider's quota). `images`:
+   * Gemini banner pictures, counted apart from Gemini's text calls (each costs more).
+   */
+  totals: Record<"tavily" | "gemini" | "images", Record<UsageWindow, number>>;
+  /** Last 30 days by pipeline step (research steps only). */
   byStage: { stage: string; tavily: number; gemini: number }[];
+  /** Tavily searches this calendar month (IST) and TAVILY_MONTHLY_LIMIT (null: no limit set). */
+  tavilyMonth: { used: number; limit: number | null };
 };
+
+/** Records one Gemini banner picture for the usage card (kept OPERATION_KEEP_DAYS, like calls). */
+export async function recordImageCall(runId: string | null): Promise<void> {
+  await db().operationResult.create({
+    data: {
+      key: `image:${randomUUID()}`,
+      runId,
+      passId: IMAGE_STAGE,
+      stage: IMAGE_STAGE,
+      provider: "gemini",
+      inputHash: "",
+      status: "completed",
+      attempts: 1,
+    },
+  });
+}
 
 /** Paid API calls from the operation journal: today (IST), the last 7 and the last 30 days. */
 export async function apiUsage(now = new Date()): Promise<ApiUsage> {
@@ -114,12 +138,17 @@ export async function apiUsage(now = new Date()): Promise<ApiUsage> {
   const totals: ApiUsage["totals"] = {
     tavily: { today: 0, week: 0, month: 0 },
     gemini: { today: 0, week: 0, month: 0 },
+    images: { today: 0, week: 0, month: 0 },
   };
   const stages = new Map<string, { stage: string; tavily: number; gemini: number }>();
   for (const { w, rows } of sums)
     for (const r of rows) {
       if (r.provider !== "tavily" && r.provider !== "gemini") continue;
       const n = r._sum.attempts ?? 0;
+      if (r.stage === IMAGE_STAGE) {
+        totals.images[w] += n;
+        continue;
+      }
       totals[r.provider][w] += n;
       if (w === "month") {
         const s = stages.get(r.stage) ?? { stage: r.stage, tavily: 0, gemini: 0 };
@@ -131,6 +160,10 @@ export async function apiUsage(now = new Date()): Promise<ApiUsage> {
   return {
     totals,
     byStage: [...stages.values()].sort((a, b) => ORDER.indexOf(a.stage) - ORDER.indexOf(b.stage)),
+    tavilyMonth: {
+      used: await tavilyUsedThisMonth(now),
+      limit: serverEnv().TAVILY_MONTHLY_LIMIT ?? null,
+    },
   };
 }
 

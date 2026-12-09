@@ -280,3 +280,8 @@ export function imageConfig(): ImageConfig | null {
       : null,
   };
 }
+
+/** Banners can be made: Cloudflare is set up and, for pictures (not template cards), a Gemini key. */
+export function canMakeImages(config: ImageConfig | null): boolean {
+  return config !== null && (config.style === "template" || config.gemini !== null);
+}

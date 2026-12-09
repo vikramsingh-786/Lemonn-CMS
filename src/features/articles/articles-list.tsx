@@ -47,8 +47,11 @@ export function ArticlesList({
   canEdit = false,
   images = false,
   initialFilter = "all",
+  paidImages = false,
 }: {
   articles: ArticleSummary[];
+  /** Pictures are made by Gemini and paid from its credits (not template cards). */
+  paidImages?: boolean;
   /** The filter shown first (from ?view=). */
   initialFilter?: ListView | "all";
   /** Editors and admins: may generate banner images. */
@@ -293,7 +296,7 @@ export function ArticlesList({
           </h2>
           <p className="mt-1 max-w-sm text-sm text-muted-foreground">
             {articles.length === 0
-              ? "Open a draft from the dashboard and choose Edit; it appears here as an article."
+              ? "Open a draft from the Dashboard and press Review; it appears here as an article."
               : FILTERS.find((f) => f.value === filter)?.empty}
           </p>
         </div>
@@ -370,6 +373,8 @@ export function ArticlesList({
           `${toImage.length - oldImages} approved article${toImage.length - oldImages === 1 ? " has" : "s have"} no image yet. `}
         {oldImages > 0 &&
           `${oldImages} ${oldImages === 1 ? "has an image" : "have images"} in the old style (people, drawn text or the logo) and will be regenerated. `}
+        {paidImages &&
+          `Gemini makes each picture from the prepaid credits: about ₹4–6 each, so roughly ₹${toImage.length * 4}–${toImage.length * 6} for these. `}
         Each image takes 30 to 60 seconds, so this takes about{" "}
         {Math.max(1, Math.round(toImage.length * 0.75))} minute
         {Math.round(toImage.length * 0.75) > 1 ? "s" : ""}. Keep this page open until it finishes;

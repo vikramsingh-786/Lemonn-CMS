@@ -4,7 +4,7 @@ import { AppShell } from "@/components/layout/app-shell";
 import { ArticlesList, isListFilter } from "@/features/articles/articles-list";
 import { listArticles } from "@/features/articles/store";
 import { requireUser } from "@/lib/auth";
-import { imageConfig, wordpressConfig } from "@/lib/env";
+import { imageConfig, wordpressConfig, canMakeImages } from "@/lib/env";
 import { can } from "@/lib/roles";
 
 export const metadata: Metadata = { title: "Articles · Lemonn Newsroom" };
@@ -15,6 +15,7 @@ async function Articles({
   searchParams: PageProps<"/articles">["searchParams"];
 }) {
   const user = await requireUser("/articles"); // checks the session itself (not only the proxy)
+  const images = imageConfig();
   // ?view= opens a filter (the dashboard cards link to them).
   const { view } = await searchParams;
   return (
@@ -25,7 +26,8 @@ async function Articles({
       canPublish={can(user.role, "articles:publish")}
       wordpress={wordpressConfig()?.sendFrom ?? "not_configured"}
       canEdit={can(user.role, "articles:edit")}
-      images={imageConfig() !== null}
+      images={canMakeImages(images)}
+      paidImages={images?.style !== "template"}
     />
   );
 }

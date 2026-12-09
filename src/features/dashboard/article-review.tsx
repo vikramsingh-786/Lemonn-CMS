@@ -169,7 +169,7 @@ export function ArticleReview({
               {canEdit && (
                 <Button onClick={() => onEdit(open)} disabled={opening === open.id}>
                   <PenLine aria-hidden />
-                  {opening === open.id ? "Opening…" : "Edit article"}
+                  {opening === open.id ? "Opening…" : "Review"}
                 </Button>
               )}
             </>
@@ -247,7 +247,7 @@ function DraftCard({
           {canEdit ? (
             <Button size="sm" onClick={onEdit} disabled={opening}>
               <PenLine aria-hidden />
-              {opening ? "Opening…" : "Edit"}
+              {opening ? "Opening…" : "Review"}
             </Button>
           ) : (
             article && (

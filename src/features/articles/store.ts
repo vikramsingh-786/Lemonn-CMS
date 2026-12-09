@@ -1,6 +1,7 @@
 import "server-only";
 import { z } from "zod";
 import { claimFacts, runDraftChecks } from "@/features/research/draft-checks";
+import { recordImageCall } from "@/features/research/background";
 import { istDay } from "@/features/research/retention";
 import { getRun, isRunId, loadEvidence } from "@/features/research/run-store";
 import { RETIRED_TOPICS, TOPICS } from "@/features/research/topics";
@@ -489,7 +490,7 @@ export async function saveArticle(id: string, input: unknown, userId: string): P
       kind = "restored";
     } else {
       kind = "reopened";
-      note = status === undefined ? "Text changed after it was marked ready." : "";
+      note = status === undefined ? "Text changed after it was approved." : "";
     }
   } else if (changed) {
     kind = "saved";
@@ -550,7 +551,7 @@ async function prepare(id: string, version: number) {
     return {
       ok: false as const,
       status: 422 as const,
-      message: "Mark the article ready before sending it.",
+      message: "Approve the article before sending it.",
     };
   const context = await getArticleContext(article);
   if (!context)
@@ -791,7 +792,7 @@ export async function generateArticleImage(id: string, userId: string): Promise<
   const article = await getArticle(id);
   if (!article) return { ok: false, status: 404, message: "Article not found." };
   if (article.status !== "ready")
-    return { ok: false, status: 422, message: "Mark the article ready before making its image." };
+    return { ok: false, status: 422, message: "Approve the article before making its image." };
   let prompt: string;
   let fromStory: boolean;
   let concept: string | undefined;
@@ -834,6 +835,11 @@ export async function generateArticleImage(id: string, userId: string): Promise<
     let picture;
     try {
       picture = await generateGeminiImage(prompt, gemini, fetch, Math.min(60_000, left));
+      // Paid from the Gemini credits: counted on the /runs usage card. A failed count never
+      // loses the picture.
+      await recordImageCall(article.runId).catch((err) =>
+        console.error("recording the image call failed", err),
+      );
     } catch (e) {
       if (e instanceof ImageError) return { ok: false, status: 502, message: e.message };
       throw e;

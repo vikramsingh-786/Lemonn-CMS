@@ -8,7 +8,7 @@ export type Role = (typeof ROLES)[number];
 export type Permission =
   /** Start, continue, cancel and retry research runs (spends API credits). */
   | "research:run"
-  /** Open drafts as articles, edit them, mark ready or rejected. */
+  /** Open drafts as articles, edit them, approve or reject them. */
   | "articles:edit"
   /** See every account and change roles (admin page). */
   | "users:manage"

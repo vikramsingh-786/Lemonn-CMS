@@ -148,7 +148,6 @@ export function Dashboard({
             run={run}
             error={error}
             enabledSources={enabledSources}
-            totalSources={sources.length}
             onResearch={runResearch}
             canRun={canRun}
           />

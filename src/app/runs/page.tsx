@@ -8,6 +8,7 @@ import { buttonVariants } from "@/components/ui/button";
 import { formatIst } from "@/features/dashboard/format";
 import { STAGE_LABEL } from "@/features/dashboard/research-progress";
 import { isActive } from "@/features/research/run-store";
+import { SCHEDULE_NAME } from "@/features/research/schedule";
 import type { RunStage } from "@/features/research/types";
 import { requireUser } from "@/lib/auth";
 import { db } from "@/lib/db";
@@ -52,7 +53,17 @@ const BADGE: Record<RunState, { label: string; variant: "success" | "neutral" | 
   completed: { label: "Completed", variant: "success" },
 };
 
-/** Admins: every run. Team members: the runs they started (the API enforces the same). */
+/** Who started a run, in words: an account, the schedule, or nobody (runs from before accounts). */
+function startedByLabel(r: Row): string {
+  if (r.owner) return r.owner;
+  if (r.startedBy === SCHEDULE_NAME) return "Scheduled";
+  return r.startedBy ?? "No owner (before accounts)";
+}
+
+/**
+ * Admins: every run. Team members: the runs they started and the scheduled ones, which have no
+ * owner and which they may manage too (mayManageRun; the API enforces the same).
+ */
 async function RunsList({ me, all }: { me: SessionUser; all: boolean }) {
   // Only the fields shown: a run's data holds every story and draft.
   // ponytail: newest 100 only; add paging when admins need older runs here.
@@ -64,29 +75,20 @@ async function RunsList({ me, all }: { me: SessionUser; all: boolean }) {
       jsonb_array_length(r.data->'drafts') AS drafts,
       (SELECT count(*) FROM "Article" a WHERE a."runId" = r.id) AS articles
     FROM "ResearchRun" r LEFT JOIN "User" u ON u.id = r."createdById"
-    ${all ? Prisma.empty : Prisma.sql`WHERE r."createdById" = ${me.id}::uuid`}
+    ${all ? Prisma.empty : Prisma.sql`WHERE r."createdById" = ${me.id}::uuid OR r."createdById" IS NULL`}
     ORDER BY r."createdAt" DESC LIMIT 100`;
   if (rows.length === 0)
     return (
       <p className="text-sm text-muted-foreground">
-        {all ? "No research runs yet." : "You haven't started a research run yet."}
+        {all ? "No research runs yet." : "No runs yet: neither yours nor scheduled ones."}
       </p>
     );
-  const columns = [
-    "Run",
-    ...(all ? ["Owner"] : []),
-    "Status",
-    "Started",
-    "Last activity",
-    "Results",
-    "Drafts",
-    "Actions",
-  ];
+  const columns = ["Run", "Status", "Last activity", "Results", "Actions"];
 
   return (
     <section className="surface-raised overflow-hidden rounded-lg border border-border bg-card">
       <div className="overflow-x-auto">
-        <table className="w-full min-w-[62rem] text-left text-sm">
+        <table className="w-full min-w-[48rem] text-left text-sm">
           <thead className="bg-muted text-xs text-muted-foreground">
             <tr>
               {columns.map((h) => (
@@ -105,28 +107,21 @@ async function RunsList({ me, all }: { me: SessionUser; all: boolean }) {
                 <tr key={r.id} className="align-top">
                   <td className="px-5 py-3">
                     <Link
-                      href={`/research/${r.id}`}
-                      className="font-mono text-xs underline-offset-2 hover:underline"
+                      href={`/research/${r.id}?from=runs`}
+                      className="font-medium underline-offset-2 hover:underline"
                     >
-                      {r.id.slice(0, 8)}
+                      {formatIst(r.createdAt.toISOString())}
                     </Link>
+                    <span
+                      className="block text-xs text-muted-foreground"
+                      title={all && r.ownerEmail ? r.ownerEmail : undefined}
+                    >
+                      {startedByLabel(r)}
+                    </span>
+                    <span className="block font-mono text-[11px] text-muted-foreground/70">
+                      {r.id.slice(0, 8)}
+                    </span>
                   </td>
-                  {all && (
-                    <td className="px-5 py-3">
-                      {r.owner ? (
-                        <>
-                          <span className="font-medium">{r.owner}</span>
-                          <span className="block text-xs break-all text-muted-foreground">
-                            {r.ownerEmail}
-                          </span>
-                        </>
-                      ) : (
-                        <span className="text-muted-foreground">
-                          {r.startedBy ?? "No owner (before accounts)"}
-                        </span>
-                      )}
-                    </td>
-                  )}
                   <td className="max-w-64 px-5 py-3">
                     <Badge variant={BADGE[state].variant}>
                       {state === "running" ? `Running · ${stage}` : BADGE[state].label}
@@ -140,26 +135,21 @@ async function RunsList({ me, all }: { me: SessionUser; all: boolean }) {
                     )}
                   </td>
                   <td className="px-5 py-3 text-muted-foreground">
-                    {formatIst(r.createdAt.toISOString())}
-                  </td>
-                  <td className="px-5 py-3 text-muted-foreground">
                     {formatIst(r.updatedAt.toISOString())}
                   </td>
-                  <td className="px-5 py-3 text-xs text-muted-foreground tabular-nums">
-                    {plural(r.stories, "story", "stories")} · {plural(r.drafts, "draft")} ·{" "}
-                    {plural(Number(r.articles), "article")}
-                  </td>
                   <td className="px-5 py-3">
-                    {r.drafts > 0 ? (
+                    <span className="block text-xs text-muted-foreground tabular-nums">
+                      {plural(r.stories, "story", "stories")} ·{" "}
+                      {plural(Number(r.articles), "article")}
+                    </span>
+                    {r.drafts > 0 && (
                       <Link
-                        href={`/research/${r.id}#articles`}
-                        className={buttonVariants({ variant: "outline", size: "sm" })}
+                        href={`/research/${r.id}?from=runs#articles`}
+                        className={`${buttonVariants({ variant: "outline", size: "sm" })} mt-2`}
                       >
                         <FileText aria-hidden />
-                        View {r.drafts}
+                        {plural(r.drafts, "draft")}
                       </Link>
-                    ) : (
-                      <span className="text-xs text-muted-foreground">None</span>
                     )}
                   </td>
                   <td className="px-5 py-3">
@@ -194,8 +184,8 @@ async function RunsView() {
           {all ? "Research runs" : "My research runs"}
         </h1>
         <p className="mt-2 max-w-2xl text-sm text-muted-foreground sm:text-base">
-          {all ? "Every run and the account that owns it." : "The runs you started."} Stop a running
-          run, resume a stopped one where it stopped (
+          {all ? "Every run and who started it." : "The runs you started, and scheduled runs."} Stop
+          a running run, resume a stopped one where it stopped (
           {worker
             ? "the background worker carries it on"
             : "it then moves on its research page; keep that page open"}

@@ -2,7 +2,7 @@ import Link from "next/link";
 import { cn } from "@/lib/utils";
 
 const TABS = [
-  { href: "/admin/users", label: "Accounts" },
+  { href: "/admin/users", label: "Users" },
   { href: "/runs", label: "Research runs" },
   { href: "/admin/sources", label: "Sources" },
 ] as const;

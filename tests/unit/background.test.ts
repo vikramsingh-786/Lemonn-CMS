@@ -94,6 +94,7 @@ describe.skipIf(!hasDb)("background status and API usage (PostgreSQL)", () => {
         op("gemini", "draft", 1, 3),
         op("tavily", "discover", 4, 20),
         op("tavily", "verify", 9, 40), // older than 30 days: not counted
+        op("gemini", "image", 1, 0), // a banner picture: its own row, not a Gemini call
       ],
     });
     const after = await apiUsage(now);
@@ -105,6 +106,8 @@ describe.skipIf(!hasDb)("background status and API usage (PostgreSQL)", () => {
     expect([added("gemini", "today"), added("gemini", "week"), added("gemini", "month")]).toEqual([
       2, 3, 3,
     ]);
+    expect(after.totals.images.today - before.totals.images.today).toBe(1);
+    expect(after.tavilyMonth.used).toBeGreaterThanOrEqual(3);
     expect(after.byStage.map((s) => s.stage)).toEqual(
       ["discover", "rank", "verify", "draft"].filter((s) =>
         after.byStage.some((x) => x.stage === s),

@@ -52,7 +52,7 @@ export function RunActions({
   }
 
   async function resume() {
-    if (await call("POST", "/resume")) router.push(`/research/${runId}`);
+    if (await call("POST", "/resume")) router.push(`/research/${runId}?from=runs`);
   }
 
   return (

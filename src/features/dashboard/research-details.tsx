@@ -20,7 +20,16 @@ import { VerificationReview } from "./verification-review";
  * counts, source coverage, discovered and ranked stories, verification evidence and the live feed.
  * Drives the run while it is unfinished, like the home.
  */
-export function ResearchDetails({ runId, user }: { runId: string; user: SessionUser }) {
+export function ResearchDetails({
+  runId,
+  user,
+  backTo = "dashboard",
+}: {
+  runId: string;
+  user: SessionUser;
+  /** Where the back link goes: /runs when opened from there, else this run on the Dashboard. */
+  backTo?: "dashboard" | "runs";
+}) {
   const {
     run,
     status,
@@ -57,11 +66,11 @@ export function ResearchDetails({ runId, user }: { runId: string; user: SessionU
     <>
       <div className="flex flex-col gap-3">
         <Link
-          href={`/?run=${runId}`}
+          href={backTo === "runs" ? "/runs" : `/?run=${runId}`}
           className="inline-flex w-fit items-center gap-1.5 rounded text-sm text-muted-foreground hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
         >
           <ArrowLeft aria-hidden className="size-4" />
-          Dashboard
+          {backTo === "runs" ? "Runs" : "Dashboard"}
         </Link>
         <div>
           <Badge variant="neutral">Internal</Badge>
