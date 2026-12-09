@@ -60,7 +60,13 @@ import {
 } from "./types";
 import { renderBanner, widenImage } from "./banner";
 import { toLines } from "./banner-spec";
-import { bannerSpecFor, generateImage, ImageError, scenePrompt } from "./images";
+import {
+  bannerSpecFor,
+  // generateImage, // Cloudflare Workers AI pictures: paused, see generateArticleImage
+  generateGeminiImage,
+  ImageError,
+  scenePrompt,
+} from "./images";
 import { listView, needsSend } from "./list-view";
 import { buildFields, buildPost, slugOf } from "./wordpress";
 import {
@@ -791,6 +797,12 @@ export async function generateArticleImage(id: string, userId: string): Promise<
   let concept: string | undefined;
   let image: { data: Uint8Array<ArrayBuffer>; mimeType: string };
   let model: string;
+  if (config.style !== "template" && !config.gemini)
+    return {
+      ok: false,
+      status: 503,
+      message: "Banner pictures are made by Gemini now: add GEMINI_API_KEY in Vercel.",
+    };
   if (config.style === "template") {
     // A Lemonn banner drawn by us: the text model only writes what it says.
     const made = await bannerSpecFor(article, config);
@@ -805,8 +817,8 @@ export async function generateArticleImage(id: string, userId: string): Promise<
     prompt = scene.prompt;
     fromStory = scene.fromStory;
     concept = "concept" in scene ? scene.concept : undefined;
-    // Cloudflare gets what is left of the image route's time, keeping room to finish the banner,
-    // so a slow day ends in a clear message instead of a bare 504.
+    // The image model gets what is left of the image route's time, keeping room to finish the
+    // banner, so a slow day ends in a clear message instead of a bare 504.
     const left = IMAGE_DEADLINE_MS - (Date.now() - started);
     if (left < MIN_IMAGE_WAIT_MS)
       return {
@@ -814,9 +826,14 @@ export async function generateArticleImage(id: string, userId: string): Promise<
         status: 502,
         message: "Writing the image prompt took too long. Try again in a minute.",
       };
+    // Cloudflare Workers AI pictures (free allowance) are paused; Gemini makes them instead. To switch
+    // back: uncomment these lines and the generateImage import, and remove the Gemini lines below.
+    // picture = await generateImage(prompt, config, fetch, Math.min(60_000, left));
+    // model = config.model;
+    const gemini = config.gemini!;
     let picture;
     try {
-      picture = await generateImage(prompt, config, fetch, Math.min(60_000, left));
+      picture = await generateGeminiImage(prompt, gemini, fetch, Math.min(60_000, left));
     } catch (e) {
       if (e instanceof ImageError) return { ok: false, status: 502, message: e.message };
       throw e;
@@ -826,7 +843,7 @@ export async function generateArticleImage(id: string, userId: string): Promise<
     const label = "label" in scene ? scene.label : undefined;
     image = await widenImage(picture, label);
     if (label) prompt = `${prompt}\n\nCaption: ${label}`;
-    model = config.model;
+    model = gemini.model;
   }
   const regenerated = article.image !== null;
   await db().$transaction([

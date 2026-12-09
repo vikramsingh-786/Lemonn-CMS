@@ -1,5 +1,5 @@
 import "server-only";
-import type { ImageConfig } from "@/lib/env";
+import type { GeminiImageAccess, ImageConfig } from "@/lib/env";
 import { normaliseSpec, parseSpecReply, SPEC_INSTRUCTION, type BannerSpec } from "./banner-spec";
 import { checkFigure } from "@/features/research/figures";
 import { IMAGE_BRIEF } from "./image-brief";
@@ -266,7 +266,10 @@ export function sniffImageType(bytes: Uint8Array): string | null {
   return null;
 }
 
-/** Generates one image with Cloudflare Workers AI (POST /accounts/:id/ai/run/:model). */
+/**
+ * Generates one image with Cloudflare Workers AI (POST /accounts/:id/ai/run/:model). Paused:
+ * pictures come from generateGeminiImage (see generateArticleImage in store.ts).
+ */
 export async function generateImage(
   prompt: string,
   config: ImageConfig,
@@ -325,5 +328,94 @@ export async function generateImage(
   data.set(bytes);
   const mimeType = sniffImageType(data);
   if (!mimeType) throw new ImageError("Cloudflare returned something that isn't an image.", 200);
+  return { data, mimeType };
+}
+
+/** Plain words for a Gemini image error status. */
+export function describeGeminiImageFailure(status: number, reason?: string): string {
+  if (status === 400)
+    return `Gemini refused the request (400)${reason ? `: ${reason}` : ""}. Check GEMINI_IMAGE_MODEL.`;
+  if (status === 402)
+    return "Gemini's prepaid credits are used up (402): top up in Google AI Studio → Billing, then try again.";
+  if (status === 401 || status === 403)
+    return `Gemini refused the key (${status}). Check GEMINI_API_KEY and that billing is active in Google AI Studio.`;
+  if (status === 404)
+    return "Gemini doesn't know this image model (404). Check GEMINI_IMAGE_MODEL.";
+  if (status === 429)
+    return "Too many Gemini image requests right now (429). Wait a minute and try again.";
+  if (status >= 500) return `Gemini had an error (${status}). Try again in a minute.`;
+  return `Gemini answered ${status}${reason ? `: ${reason}` : ""}.`;
+}
+
+/**
+ * Generates one wide (16:9) picture with a Gemini image model (generateContent, image output only).
+ * Banners are cropped to 1200×630 and captioned by us afterwards (widenImage).
+ */
+export async function generateGeminiImage(
+  prompt: string,
+  access: GeminiImageAccess,
+  fetchFn: typeof fetch = fetch,
+  /** How long to wait for Gemini; less when the request's time is nearly used up. */
+  timeoutMs = TIMEOUT_MS,
+): Promise<{ data: Uint8Array<ArrayBuffer>; mimeType: string }> {
+  let response: Response;
+  try {
+    response = await fetchFn(
+      `https://generativelanguage.googleapis.com/v1beta/models/${access.model}:generateContent`,
+      {
+        method: "POST",
+        headers: { "x-goog-api-key": access.apiKey, "Content-Type": "application/json" },
+        body: JSON.stringify({
+          contents: [{ role: "user", parts: [{ text: prompt }] }],
+          generationConfig: {
+            responseModalities: ["IMAGE"],
+            imageConfig: { aspectRatio: "16:9", imageSize: "1K" },
+          },
+        }),
+        cache: "no-store",
+        signal: AbortSignal.timeout(timeoutMs),
+      },
+    );
+  } catch (e) {
+    const timeout = e instanceof Error && e.name === "TimeoutError";
+    throw new ImageError(
+      timeout
+        ? `Gemini didn't return an image within ${Math.round(timeoutMs / 1000)} seconds. Try again.`
+        : "Couldn't reach Gemini. Try again.",
+      null,
+    );
+  }
+  if (!response.ok) {
+    const detail = (await response.json().catch(() => null)) as {
+      error?: { message?: unknown };
+    } | null;
+    const reason =
+      typeof detail?.error?.message === "string" ? detail.error.message.slice(0, 300) : undefined;
+    console.error("gemini image generation failed", { status: response.status, reason });
+    throw new ImageError(describeGeminiImageFailure(response.status, reason), response.status);
+  }
+  const body = (await response.json().catch(() => null)) as {
+    candidates?: {
+      finishReason?: unknown;
+      content?: { parts?: { inlineData?: { data?: unknown; mimeType?: unknown } }[] };
+    }[];
+    promptFeedback?: { blockReason?: unknown };
+  } | null;
+  const candidate = body?.candidates?.[0];
+  const base64 = candidate?.content?.parts?.find((p) => typeof p.inlineData?.data === "string")
+    ?.inlineData?.data;
+  if (typeof base64 !== "string" || base64.length === 0) {
+    // Safety filters, or the model answered in words only.
+    const why = body?.promptFeedback?.blockReason ?? candidate?.finishReason;
+    throw new ImageError(
+      `Gemini answered without an image${typeof why === "string" ? ` (${why})` : ""}. Press Regenerate to try again.`,
+      response.status,
+    );
+  }
+  const bytes = Buffer.from(base64, "base64");
+  const data = new Uint8Array(new ArrayBuffer(bytes.length));
+  data.set(bytes);
+  const mimeType = sniffImageType(data);
+  if (!mimeType) throw new ImageError("Gemini returned something that isn't an image.", 200);
   return { data, mimeType };
 }
