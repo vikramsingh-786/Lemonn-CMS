@@ -87,7 +87,6 @@ type ResearchPanelProps = {
   run: ResearchRun | null;
   error: string | null;
   enabledSources: number;
-  totalSources: number;
   onResearch: () => void;
   /** Read-only roles get no Retry button. */
   canRun?: boolean;
@@ -99,7 +98,6 @@ export function ResearchPanel({
   run,
   error,
   enabledSources,
-  totalSources,
   onResearch,
   canRun = true,
 }: ResearchPanelProps) {
@@ -118,11 +116,6 @@ export function ResearchPanel({
         Research
       </h2>
 
-      <p className="mt-3 text-sm text-muted-foreground">Sources enabled</p>
-      <p className="mt-1 flex items-baseline gap-2 font-display text-4xl font-semibold tracking-tight tabular-nums">
-        <span className="border-l-2 border-primary pl-3">{enabledSources}</span>
-        <span className="text-xl text-muted-foreground">/ {totalSources}</span>
-      </p>
       <p className="mt-2 text-xs text-muted-foreground">
         Window: the 24 hours before each run starts (times shown in IST)
       </p>

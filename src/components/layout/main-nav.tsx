@@ -6,24 +6,30 @@ import { usePathname } from "next/navigation";
 import { NAV_ITEMS, isCurrent } from "@/components/layout/nav";
 import { cn } from "@/lib/utils";
 
+type LinksProps = {
+  pillClassName: string;
+  /** The links this account sees (navHrefsFor its role). */
+  hrefs: readonly string[];
+};
+
 /** The header's nav pills; the current page is marked from the URL. */
-export function MainNavLinks({ pillClassName }: { pillClassName: string }) {
+export function MainNavLinks(props: LinksProps) {
   // The current page streams in (usePathname is request data); until then nothing is marked.
   return (
-    <Suspense fallback={<Links pathname="" pillClassName={pillClassName} />}>
-      <CurrentLinks pillClassName={pillClassName} />
+    <Suspense fallback={<Links pathname="" {...props} />}>
+      <CurrentLinks {...props} />
     </Suspense>
   );
 }
 
-function CurrentLinks({ pillClassName }: { pillClassName: string }) {
-  return <Links pathname={usePathname()} pillClassName={pillClassName} />;
+function CurrentLinks(props: LinksProps) {
+  return <Links pathname={usePathname()} {...props} />;
 }
 
-function Links({ pathname, pillClassName }: { pathname: string; pillClassName: string }) {
+function Links({ pathname, pillClassName, hrefs }: LinksProps & { pathname: string }) {
   return (
     <ul className="flex gap-2">
-      {NAV_ITEMS.map(({ label, href, icon: Icon }) => {
+      {NAV_ITEMS.filter((i) => hrefs.includes(i.href)).map(({ label, href, icon: Icon }) => {
         const current = isCurrent(href, pathname);
         return (
           <li key={label}>
