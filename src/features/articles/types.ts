@@ -138,7 +138,7 @@ export const BLOCKING_CHECKS: readonly DraftCheck["check"][] = [
 
 export const STATUS_LABEL: Record<ArticleStatus, string> = {
   draft: "In editing",
-  ready: "Ready to publish",
+  ready: "Approved",
   rejected: "Rejected",
 };
 
