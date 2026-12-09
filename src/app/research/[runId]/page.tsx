@@ -11,8 +11,13 @@ export const metadata: Metadata = { title: "Research details · Lemonn Newsroom"
 /** Blocking route: an unknown run answers with a real 404 before anything is streamed. */
 export const instant = false;
 
-export default async function ResearchPage({ params }: PageProps<"/research/[runId]">) {
+export default async function ResearchPage({
+  params,
+  searchParams,
+}: PageProps<"/research/[runId]">) {
   const { runId } = await params;
+  // Opened from /runs: the back link goes there instead of the Dashboard.
+  const from = (await searchParams).from === "runs" ? "runs" : "dashboard";
   const user = await requireUser(`/research/${runId}`);
   const exists =
     isRunId(runId) &&
@@ -20,7 +25,7 @@ export default async function ResearchPage({ params }: PageProps<"/research/[run
   if (!exists) notFound();
   return (
     <AppShell>
-      <ResearchDetails runId={runId} user={user} />
+      <ResearchDetails runId={runId} user={user} backTo={from} />
     </AppShell>
   );
 }

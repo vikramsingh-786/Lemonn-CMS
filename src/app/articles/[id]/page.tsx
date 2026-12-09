@@ -4,7 +4,7 @@ import { AppShell } from "@/components/layout/app-shell";
 import { ArticleEditor } from "@/features/articles/article-editor";
 import { getArticle, getArticleContext } from "@/features/articles/store";
 import { requireUser } from "@/lib/auth";
-import { imageConfig, wordpressConfig } from "@/lib/env";
+import { imageConfig, wordpressConfig, canMakeImages } from "@/lib/env";
 import { can } from "@/lib/roles";
 
 export const metadata: Metadata = { title: "Article · Lemonn Newsroom" };
@@ -29,7 +29,7 @@ export default async function ArticleEditorPage({ params }: PageProps<"/articles
         canEdit={can(user.role, "articles:edit")}
         canPublish={can(user.role, "articles:publish")}
         wordpress={wordpressConfig()?.sendFrom ?? "not_configured"}
-        images={imageConfig() !== null}
+        images={canMakeImages(imageConfig())}
       />
     </AppShell>
   );

@@ -5,7 +5,9 @@ import { logout } from "@/app/login/actions";
 import { AccountChip } from "@/components/layout/account-chip";
 import { BrandMark } from "@/components/layout/brand";
 import { MainNavLinks } from "@/components/layout/main-nav";
+import { navHrefsFor } from "@/components/layout/nav";
 import { ThemeToggle } from "@/components/layout/theme-toggle";
+import { getCurrentUser } from "@/lib/auth";
 import { cn } from "@/lib/utils";
 
 const PILL =
@@ -32,7 +34,10 @@ export function Header() {
         </Link>
 
         <nav aria-label="Main" className="min-w-0 flex-1 overflow-x-auto [scrollbar-width:none]">
-          <MainNavLinks pillClassName={PILL} />
+          {/* Until the account loads: the links every role sees. */}
+          <Suspense fallback={<MainNavLinks pillClassName={PILL} hrefs={navHrefsFor(null)} />}>
+            <RoleNav />
+          </Suspense>
         </nav>
 
         <ThemeToggle />
@@ -53,4 +58,10 @@ export function Header() {
       </div>
     </header>
   );
+}
+
+/** The nav for the signed-in account's role (Runs for team and admins, Admin for admins). */
+async function RoleNav() {
+  const user = await getCurrentUser().catch(() => null);
+  return <MainNavLinks pillClassName={PILL} hrefs={navHrefsFor(user?.role ?? null)} />;
 }

@@ -248,7 +248,7 @@ describe.skipIf(!hasDb)("article store (PostgreSQL)", () => {
       ["reopened", 5],
     ]);
     expect(history[2]!.note).toBe("Confirmed the partially verified claims.");
-    expect(history[3]!.note).toBe("Text changed after it was marked ready.");
+    expect(history[3]!.note).toBe("Text changed after it was approved.");
     expect(history.every((e) => e.userName === "Test Editor")).toBe(true);
   });
 

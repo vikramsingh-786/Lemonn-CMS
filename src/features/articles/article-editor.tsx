@@ -123,7 +123,7 @@ export function ArticleEditor({
   canPublish?: boolean;
   /** Who sends to WordPress (WORDPRESS_SEND_FROM), or not_configured. */
   wordpress?: "browser" | "server" | "not_configured";
-  /** Banner images can be generated (Cloudflare Workers AI is set up). */
+  /** Banner images can be made (Cloudflare set up, and a Gemini key for pictures). */
   images?: boolean;
 }) {
   const [saved, setSaved] = useState(initial);
@@ -275,6 +275,17 @@ export function ArticleEditor({
     setStashHandled(true);
   };
 
+  /** Why Send to WordPress is off, in words (null: it can be sent). */
+  const sendBlocked = !canPublish
+    ? "Only admins can send articles to WordPress."
+    : wordpress === "not_configured"
+      ? "WordPress isn't connected yet (WORDPRESS_* settings)."
+      : saved.status !== "ready"
+        ? "Approve the article to send it to WordPress."
+        : dirty
+          ? "Save your changes before sending."
+          : null;
+
   // ⌘S / Ctrl+S saves; leaving with unsaved changes asks first.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -378,7 +389,7 @@ export function ArticleEditor({
                 Reject
               </Button>
               <Button size="sm" onClick={() => void save("ready")} disabled={saving}>
-                Mark ready
+                Approve
               </Button>
             </>
           )}
@@ -394,21 +405,15 @@ export function ArticleEditor({
               saving ||
               sending
             }
-            title={
-              !canPublish
-                ? "Only admins can send articles to WordPress"
-                : wordpress === "not_configured"
-                  ? "WordPress isn't connected yet (WORDPRESS_* settings)"
-                  : saved.status !== "ready"
-                    ? "Mark the article ready first"
-                    : dirty
-                      ? "Save your changes first"
-                      : undefined
-            }
+            title={sendBlocked ?? undefined}
           >
             <Send aria-hidden />
             {sending ? "Sending…" : saved.wordpress ? "Update in WordPress" : "Send to WordPress"}
           </Button>
+          {/* Said in words too: a disabled button's tooltip never shows on phones. */}
+          {sendBlocked && !sending && (
+            <p className="basis-full text-right text-xs text-muted-foreground">{sendBlocked}</p>
+          )}
         </div>
       </div>
 
@@ -738,7 +743,7 @@ export function ArticleEditor({
                       advice.
                     </p>
                   ) : (
-                    <p>No blocking issues. Mark ready once you have read it in full.</p>
+                    <p>No blocking issues. Approve it once you have read it in full.</p>
                   )}
                   {partial && (
                     <label className="mt-2 flex items-start gap-2 text-foreground">
@@ -867,7 +872,7 @@ export function ArticleEditor({
 const EVENT_LABEL: Record<ArticleEvent["kind"], string> = {
   created: "Opened",
   saved: "Edited",
-  ready: "Marked ready",
+  ready: "Approved",
   rejected: "Rejected",
   restored: "Restored to editing",
   reopened: "Back to editing",

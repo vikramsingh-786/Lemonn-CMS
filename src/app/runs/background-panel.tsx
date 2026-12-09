@@ -90,7 +90,7 @@ export function BackgroundPanel({ status, usage }: { status: BackgroundStatus; u
                     <>
                       {" · "}
                       <Link
-                        href={`/research/${last.runId}`}
+                        href={`/research/${last.runId}?from=runs`}
                         className="underline-offset-2 hover:underline"
                       >
                         {last.stage ? (STAGE_LABEL[last.stage as RunStage] ?? last.stage) : "Run"}
@@ -137,7 +137,7 @@ export function BackgroundPanel({ status, usage }: { status: BackgroundStatus; u
 
       <Card
         title="API usage"
-        note="Paid calls made by research runs (retries included), from the runs still kept. Today is the IST day."
+        note="Paid calls (retries included), kept 40 days even after their run is cleaned up. Today is the IST day."
       >
         <div className="overflow-x-auto">
           <table className="w-full text-left text-sm">
@@ -155,6 +155,7 @@ export function BackgroundPanel({ status, usage }: { status: BackgroundStatus; u
                 [
                   ["tavily", "Tavily searches"],
                   ["gemini", "Gemini calls"],
+                  ["images", "Gemini images"],
                 ] as const
               ).map(([key, label]) => (
                 <tr key={key}>
@@ -169,6 +170,17 @@ export function BackgroundPanel({ status, usage }: { status: BackgroundStatus; u
             </tbody>
           </table>
         </div>
+        <p className="mt-3 text-xs text-muted-foreground">
+          Tavily this month:{" "}
+          <span className="font-medium text-foreground tabular-nums">
+            {usage.tavilyMonth.used.toLocaleString("en-IN")}
+            {usage.tavilyMonth.limit !== null &&
+              ` of ${usage.tavilyMonth.limit.toLocaleString("en-IN")}`}
+          </span>{" "}
+          {usage.tavilyMonth.limit !== null
+            ? "(TAVILY_MONTHLY_LIMIT; verification stops searching at the limit, and it resets on the 1st)"
+            : "(no TAVILY_MONTHLY_LIMIT set: no monthly cap)"}
+        </p>
         {usage.byStage.length > 0 && (
           <p className="mt-3 text-xs text-muted-foreground">
             30 days by step:{" "}
