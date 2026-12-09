@@ -1,6 +1,6 @@
 // /articles filters: approved articles split into "to send" and "in WordPress".
 import { describe, expect, it } from "vitest";
-import { listView } from "@/features/articles/list-view";
+import { hasOpenWork, listView, needsSend } from "@/features/articles/list-view";
 
 const a = (
   status: "draft" | "ready" | "rejected",
@@ -24,5 +24,32 @@ describe("listView", () => {
     expect(listView(a("ready", "draft", true))).toBe("to_send"); // text or image changed
     expect(listView(a("ready", "draft", false))).toBe("sent");
     expect(listView(a("ready", "", false))).toBe("sent"); // sent, status unknown
+  });
+});
+
+describe("needsSend and hasOpenWork", () => {
+  const row = (o: Partial<Parameters<typeof needsSend>[0]> = {}) => ({
+    status: "ready",
+    version: 3,
+    wpPostId: 10,
+    lastSentVersion: 3,
+    image: { wpMediaId: 5 },
+    ...o,
+  });
+
+  it("is due for approved articles never sent, edited since, or with a new image", () => {
+    expect(needsSend(row())).toBe(false);
+    expect(needsSend(row({ wpPostId: null, lastSentVersion: null }))).toBe(true);
+    expect(needsSend(row({ version: 4 }))).toBe(true);
+    expect(needsSend(row({ image: { wpMediaId: null } }))).toBe(true);
+    expect(needsSend(row({ image: null }))).toBe(false);
+    expect(needsSend(row({ status: "draft", wpPostId: null }))).toBe(false);
+  });
+
+  it("counts editing and unsent approved articles as open work", () => {
+    expect(hasOpenWork(row({ status: "draft" }))).toBe(true);
+    expect(hasOpenWork(row({ wpPostId: null, lastSentVersion: null }))).toBe(true);
+    expect(hasOpenWork(row())).toBe(false);
+    expect(hasOpenWork(row({ status: "rejected", wpPostId: null }))).toBe(false);
   });
 });

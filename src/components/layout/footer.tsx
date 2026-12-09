@@ -1,6 +1,5 @@
 import { cacheLife } from "next/cache";
 import Link from "next/link";
-import { Badge } from "@/components/ui/badge";
 import { BrandMark } from "@/components/layout/brand";
 
 async function currentYear() {
@@ -39,7 +38,6 @@ export async function Footer() {
               Articles
             </Link>
           </nav>
-          <Badge variant="warning">Prototype</Badge>
         </div>
       </div>
     </footer>

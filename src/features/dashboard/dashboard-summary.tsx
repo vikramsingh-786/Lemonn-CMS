@@ -1,20 +1,23 @@
+import Link from "next/link";
 import {
   CircleAlert,
   CircleCheck,
   CircleDashed,
   CircleSlash,
-  FileCheck2,
-  Globe,
   LoaderCircle,
+  PenLine,
+  Send,
+  SendHorizontal,
 } from "lucide-react";
+import type { ArticleCounts } from "@/features/articles/types";
 import { RESEARCH_STATUS_LABEL, type ResearchStatus } from "./data";
 
 type DashboardSummaryProps = {
-  totalSources: number;
-  enabledSources: number;
   researchStatus: ResearchStatus;
-  readyToPublish: number;
-  draftCount: number;
+  /** "09:05 IST Thu" when the background worker runs research on a schedule. */
+  nextRun: string | null;
+  /** Across every run, as of when the page loaded. */
+  counts: ArticleCounts;
 };
 
 const RESEARCH_ICON = {
@@ -28,30 +31,35 @@ const RESEARCH_ICON = {
 const RESEARCH_DETAIL: Record<ResearchStatus, string> = {
   idle: "Searches the last 24 hours",
   running: "Discovering news (last 24h)",
-  done: "Saved on this server",
+  done: "Drafts are below",
   error: "See the message above",
   cancelled: "Stopped; finished steps are kept",
 };
 
-export function DashboardSummary({
-  totalSources,
-  enabledSources,
-  researchStatus,
-  readyToPublish,
-  draftCount,
-}: DashboardSummaryProps) {
+const TONE: Record<ResearchStatus, string> = {
+  idle: "text-foreground",
+  running: "text-primary",
+  done: "text-success",
+  error: "text-destructive",
+  cancelled: "text-muted-foreground",
+};
+
+/**
+ * The four numbers an editor acts on: where research stands, and how many articles are in editing,
+ * waiting to be sent, and sent today. Each card opens the matching list.
+ */
+export function DashboardSummary({ researchStatus, nextRun, counts }: DashboardSummaryProps) {
   const ResearchIcon = RESEARCH_ICON[researchStatus];
   const cards = [
     {
-      label: "Total Sources",
-      value: String(totalSources),
-      detail: `${enabledSources} enabled`,
-      icon: <Globe aria-hidden />,
-    },
-    {
-      label: "Research Status",
+      label: "Research",
       value: RESEARCH_STATUS_LABEL[researchStatus],
-      detail: RESEARCH_DETAIL[researchStatus],
+      detail:
+        researchStatus !== "running" && nextRun
+          ? `Next run ${nextRun}`
+          : RESEARCH_DETAIL[researchStatus],
+      href: "/runs",
+      tone: TONE[researchStatus],
       icon: (
         <ResearchIcon
           aria-hidden
@@ -60,45 +68,56 @@ export function DashboardSummary({
       ),
     },
     {
-      label: "Articles Ready to Publish",
-      value: String(readyToPublish),
-      detail: `Marked ready by an editor · ${draftCount} draft${draftCount === 1 ? "" : "s"} in this run`,
-      icon: <FileCheck2 aria-hidden />,
+      label: "In editing",
+      value: String(counts.editing),
+      detail: "Opened, not approved yet",
+      href: "/articles?view=draft",
+      tone: "text-foreground",
+      icon: <PenLine aria-hidden />,
+    },
+    {
+      label: "Ready to send",
+      value: String(counts.toSend),
+      detail: "Approved, not in WordPress yet",
+      href: "/articles?view=to_send",
+      tone: counts.toSend > 0 ? "text-warning" : "text-foreground",
+      icon: <SendHorizontal aria-hidden />,
+    },
+    {
+      label: "Sent today",
+      value: String(counts.sentToday),
+      detail: "To WordPress since midnight IST",
+      href: "/articles?view=sent",
+      tone: counts.sentToday > 0 ? "text-success" : "text-foreground",
+      icon: <Send aria-hidden />,
     },
   ];
 
-  const tone: Record<ResearchStatus, string> = {
-    idle: "text-foreground",
-    running: "text-primary",
-    done: "text-success",
-    error: "text-destructive",
-    cancelled: "text-muted-foreground",
-  };
-  const valueTone = ["text-success", tone[researchStatus], "text-foreground"];
-
   return (
-    <dl className="grid gap-3 sm:grid-cols-3">
-      {cards.map((card, i) => (
-        <div
-          key={card.label}
-          className="surface-raised flex flex-col gap-2 rounded-3xl bg-card p-2.5"
-        >
-          <dt className="flex items-center gap-2">
-            <span className="pill-raised flex-1 truncate rounded-full bg-muted px-3.5 py-1.5 text-sm text-foreground">
-              {card.label}
-            </span>
-            <span className="pill-raised grid size-8 shrink-0 place-items-center rounded-full bg-muted text-muted-foreground [&_svg]:size-4">
-              {card.icon}
-            </span>
-          </dt>
-          <dd
-            className={`pill-inset rounded-full bg-background/60 px-3.5 py-1.5 font-display text-xl font-semibold tracking-tight tabular-nums ${valueTone[i]}`}
+    <ul className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+      {cards.map((card) => (
+        <li key={card.label}>
+          <Link
+            href={card.href}
+            className="surface-raised flex h-full flex-col gap-2 rounded-3xl bg-card p-2.5 transition-colors hover:bg-muted/50 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
           >
-            {card.value}
-          </dd>
-          <dd className="px-3.5 pb-1 text-xs text-muted-foreground">{card.detail}</dd>
-        </div>
+            <span className="flex items-center gap-2">
+              <span className="pill-raised flex-1 truncate rounded-full bg-muted px-3.5 py-1.5 text-sm text-foreground">
+                {card.label}
+              </span>
+              <span className="pill-raised grid size-8 shrink-0 place-items-center rounded-full bg-muted text-muted-foreground [&_svg]:size-4">
+                {card.icon}
+              </span>
+            </span>
+            <span
+              className={`pill-inset rounded-full bg-background/60 px-3.5 py-1.5 font-display text-xl font-semibold tracking-tight tabular-nums ${card.tone}`}
+            >
+              {card.value}
+            </span>
+            <span className="px-3.5 pb-1 text-xs text-muted-foreground">{card.detail}</span>
+          </Link>
+        </li>
       ))}
-    </dl>
+    </ul>
   );
 }

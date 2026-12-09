@@ -90,11 +90,11 @@ export function ArticleReview({
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
             <h2 id="articles-heading" className="font-display text-lg font-semibold tracking-tight">
-              Research Results &amp; Articles
+              Drafts from this run
             </h2>
             <p className="mt-1.5 max-w-prose text-sm text-muted-foreground">
               AI drafts written only from verified claims and their official sources, then checked
-              by rules. Every draft needs human review; nothing is published.
+              by rules. An editor reviews each one before it can be sent to WordPress.
             </p>
           </div>
           {pending.length > 0 && hasRun && canRun && (
