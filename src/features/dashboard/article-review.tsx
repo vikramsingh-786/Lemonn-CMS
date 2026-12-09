@@ -19,7 +19,7 @@ const FILTERS: { value: Filter; label: string }[] = [
   { value: "all", label: "All" },
   { value: "ai", label: "AI drafts" },
   { value: "draft", label: "In editing" },
-  { value: "ready", label: "Ready to publish" },
+  { value: "ready", label: "Approved" },
   { value: "rejected", label: "Rejected" },
 ];
 

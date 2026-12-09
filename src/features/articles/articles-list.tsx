@@ -9,7 +9,8 @@ import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import { formatIst } from "@/features/dashboard/format";
 import { cn } from "@/lib/utils";
-import { STATUS_LABEL, type ArticleStatus, type ArticleSummary } from "./types";
+import { listView, type ListView } from "./list-view";
+import { STATUS_LABEL, type ArticleSummary } from "./types";
 import { sendArticle } from "./wordpress-send";
 
 type Report = {
@@ -18,14 +19,22 @@ type Report = {
   failures: { id: string; headline: string; message: string }[];
 };
 
-const FILTERS: { value: ArticleStatus | "all"; label: string }[] = [
-  { value: "all", label: "All" },
-  { value: "draft", label: "In editing" },
-  { value: "ready", label: "Ready to publish" },
-  { value: "rejected", label: "Rejected" },
+const FILTERS: { value: ListView | "all"; label: string; empty: string }[] = [
+  { value: "all", label: "All", empty: "Articles will appear here." },
+  { value: "draft", label: "In editing", empty: "No article is being edited." },
+  {
+    value: "to_send",
+    label: "Ready to send",
+    empty: "Nothing to send: every approved article is in WordPress and unchanged.",
+  },
+  { value: "sent", label: "In WordPress", empty: "No article has been sent to WordPress yet." },
+  { value: "rejected", label: "Rejected", empty: "No rejected articles." },
 ];
 
-/** Every edited article across research runs, newest edit first, filterable by status. */
+/**
+ * Every edited article across research runs, newest edit first, filterable by where it stands:
+ * in editing, approved and still to send to WordPress, already in WordPress, or rejected.
+ */
 export function ArticlesList({
   articles,
   canPublish = false,
@@ -43,7 +52,7 @@ export function ArticlesList({
   /** Who sends to WordPress (WORDPRESS_SEND_FROM), or not_configured. */
   wordpress?: "browser" | "server" | "not_configured";
 }) {
-  const [filter, setFilter] = useState<ArticleStatus | "all">("all");
+  const [filter, setFilter] = useState<ListView | "all">("all");
   const [confirming, setConfirming] = useState(false);
   const [progress, setProgress] = useState<{ done: number; total: number } | null>(null);
   const [report, setReport] = useState<Report | null>(null);
@@ -162,9 +171,9 @@ export function ArticlesList({
     });
     router.refresh();
   }
-  const visible = filter === "all" ? articles : articles.filter((a) => a.status === filter);
-  const count = (f: ArticleStatus | "all") =>
-    f === "all" ? articles.length : articles.filter((a) => a.status === f).length;
+  const visible = filter === "all" ? articles : articles.filter((a) => listView(a) === filter);
+  const count = (f: ListView | "all") =>
+    f === "all" ? articles.length : articles.filter((a) => listView(a) === f).length;
 
   return (
     <section className="surface-raised rounded-lg border border-border bg-card">
@@ -272,7 +281,7 @@ export function ArticlesList({
           <p className="mt-1 max-w-sm text-sm text-muted-foreground">
             {articles.length === 0
               ? "Open a draft from the dashboard and choose Edit; it appears here as an article."
-              : "Articles with this status will appear here."}
+              : FILTERS.find((f) => f.value === filter)?.empty}
           </p>
         </div>
       ) : (
