@@ -13,8 +13,8 @@ const DAY_MS = 24 * 3_600_000;
 const IST_MS = 5.5 * 3_600_000;
 
 /**
- * When the triggers call: Monday to Friday, 08:00 to 20:55 IST (cron-job.org `*\/5 8-20 * * 1-5`,
- * Asia/Kolkata; the GitHub backup the same in UTC), so Neon's free compute sleeps the rest of the
+ * When the trigger calls: Monday to Friday, 08:00 to 20:55 IST (cron-job.org `*\/5 8-20 * * 1-5`,
+ * Asia/Kolkata), so Neon's free compute sleeps the rest of the
  * time. Outside these hours no call is expected, so the panel shows "Off hours", not a warning.
  */
 export const TRIGGER_DAYS = [1, 2, 3, 4, 5] as const;

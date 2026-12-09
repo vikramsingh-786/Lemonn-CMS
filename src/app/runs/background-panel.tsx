@@ -124,8 +124,7 @@ export function BackgroundPanel({ status, usage }: { status: BackgroundStatus; u
           >
             The background trigger hasn&apos;t called in over 15 minutes, so runs only move while
             their page is open and scheduled runs won&apos;t start. On cron-job.org, check the job
-            is enabled and its history (401 means the CRON_SECRET header doesn&apos;t match); on
-            GitHub, Actions → Research tick is the backup.
+            is enabled and its history (401 means the CRON_SECRET header doesn&apos;t match).
           </p>
         )}
         {status.offHours && (

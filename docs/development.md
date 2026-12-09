@@ -44,7 +44,7 @@ pnpm dev                              # http://localhost:3000
 | `NEWS_RESEARCH_MAX_VERIFY`      | Claim verification (Step 5) | Optional. Stories verified per run, 1–20 (default 12).                                             |
 | `TAVILY_API_KEY`                | Research discovery          | Tavily Search API. Needed for Reuters/NSE/BSE and sitemap fallback. Spends credits.                |
 | `RESEARCH_DRIVER`               | Research execution          | Optional. `browser` (default: the owner's open page drives runs) or `worker` (the cron tick does). |
-| `CRON_SECRET`                   | `GET /api/research/tick`    | Required for worker mode. 16+ letters/digits; the GitHub Actions tick sends it as a bearer token.  |
+| `CRON_SECRET`                   | `GET /api/research/tick`    | Required for worker mode. 16+ letters/digits; the cron-job.org job sends it as a bearer token.     |
 | `RESEARCH_SCHEDULE`             | Scheduled runs              | Optional, worker mode. IST times a run starts by itself, e.g. `08:30,12:30,16:00`.                 |
 | `RESEARCH_SCHEDULE_MAX_PER_DAY` | Scheduled runs              | Optional. At most this many scheduled runs a day (default 4, 1–12).                                |
 | `TEST_DATABASE_URL`             | Tests only                  | The QA database; its name must end in `_qa`. Tests never read `DATABASE_URL`.                      |

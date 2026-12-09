@@ -80,12 +80,11 @@ See [.env.example](.env.example). All variables are server-only; never prefix se
   `if [ "$VERCEL_ENV" = "production" ]; then prisma migrate deploy; fi && next build`, so production
   deploys apply new migrations and previews never touch the production database. By hand instead:
   `DATABASE_URL="<production URL>" pnpm db:deploy`.
-- **Background runs:** set `RESEARCH_DRIVER=worker`, `CRON_SECRET` and `RESEARCH_SCHEDULE` on Vercel,
-  and the repository secrets `TICK_URL` (`https://<domain>/api/research/tick`) and `CRON_SECRET` on
-  GitHub. cron-job.org (`*/5 8-20 * * 1-5`, Asia/Kolkata) and, as a backup,
-  `.github/workflows/research-tick.yml` call the tick every 5 minutes on weekdays during working
-  hours only, so Neon's free compute can sleep at night and at weekends; the Runs page shows
-  whether it is calling.
+- **Background runs:** set `RESEARCH_DRIVER=worker`, `CRON_SECRET` and `RESEARCH_SCHEDULE` on Vercel.
+  A cron-job.org job calls `GET https://<domain>/api/research/tick` with the header
+  `Authorization: Bearer <CRON_SECRET>` every 5 minutes on weekdays during working hours only
+  (`*/5 8-20 * * 1-5`, Asia/Kolkata), so Neon's free compute can sleep at night and at weekends;
+  the Runs page shows whether it is calling.
 
 ## Adding shadcn/ui components
 

@@ -3,7 +3,7 @@ import "server-only";
  * Scheduled research runs (worker mode): the cron tick starts a run at each RESEARCH_SCHEDULE time
  * (IST), Monday to Friday, by itself, with the admins' default sources, at most once per slot and at most
  * RESEARCH_SCHEDULE_MAX_PER_DAY a day. A scheduled run that stalled because ticks arrived late (the
- * free GitHub Actions trigger can lag) is resumed by the next tick, a few times at most.
+ * trigger can miss a call or time out) is resumed by the next tick, a few times at most.
  */
 import { DEFAULT_SOURCES } from "@/features/dashboard/data";
 import { db } from "@/lib/db";
@@ -14,7 +14,7 @@ import { createRunIfIdle, getRun, saveReopenedRun, withRunLock } from "./run-sto
 import { configuredSources } from "./source-settings";
 
 const IST_MS = 5.5 * 3_600_000;
-/** A slot still starts when the tick comes up to this late (GitHub's scheduled jobs can lag). */
+/** A slot still starts when the tick comes up to this late (the trigger can miss calls). */
 const GRACE_MS = 60 * 60_000;
 /** Stalled scheduled runs this recent are resumed. */
 const RESUME_WITHIN_MS = 3 * 3_600_000;

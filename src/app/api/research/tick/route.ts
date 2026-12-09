@@ -22,8 +22,8 @@ function sameSecret(given: string, expected: string): boolean {
 }
 
 /**
- * The background worker's tick (every few minutes from GitHub Actions, .github/workflows/
- * research-tick.yml, or a Vercel Pro cron; `Authorization: Bearer CRON_SECRET`): advances the run
+ * The background worker's tick (every 5 minutes on weekdays from cron-job.org, or a Vercel Pro
+ * cron; `Authorization: Bearer CRON_SECRET`): advances the run
  * in progress, if any, for up to START_STEPS_FOR_MS. With none going, it resumes a stalled
  * scheduled run or starts the scheduled run that is due (RESEARCH_SCHEDULE, schedule.ts). Safe to call twice at once or
  * to miss: only the lock holder works, and every step resumes from the last saved checkpoint.

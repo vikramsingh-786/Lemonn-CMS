@@ -14,8 +14,7 @@ verification and drafting. Runs live in PostgreSQL (`ResearchRun` table via Pris
 through `stepOnce` (`pipeline.ts`): take the run's lock, do one bounded piece of work, save it,
 release: discover → rank → verify 3 stories per step → draft 2 per step → completed. Who calls it
 depends on `RESEARCH_DRIVER`: `browser` (default) — the owner's dashboard calls
-`POST /api/research/[runId]/step` in a loop; `worker` — a GitHub Actions workflow
-(`.github/workflows/research-tick.yml`, free, a backup) and cron-job.org (the main trigger) call
+`POST /api/research/[runId]/step` in a loop; `worker` — cron-job.org (free) calls
 `GET /api/research/tick` every 5 minutes, Monday to Friday 08:00–20:55 IST only, so the database
 sleeps the rest of the time (Neon Free: 100 CU-hours a month) (`CRON_SECRET`; a Vercel Pro cron could call it every minute instead), which runs steps of the
 active run for up to 2 minutes (`driveRun`); an open page keeps driving too (the run's lock lets one step run at a time). With no run going, the
