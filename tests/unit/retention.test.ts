@@ -122,4 +122,48 @@ describe.skipIf(!hasDb)("cleanupOldRuns (PostgreSQL)", () => {
     expect(await store.getRun(thu)).toBeUndefined();
     expect((await store.getRun(fri))?.runId).toBe(fri);
   });
+
+  it("keeps runs with articles still in editing or not yet sent, for up to 14 days", async () => {
+    const now = at("2031-02-20T08:00:00").getTime();
+    const article = (runId: string, status: string, extra: object = {}) =>
+      db().article.create({
+        data: {
+          runId,
+          candidateId: randomUUID(),
+          status,
+          headline: "H",
+          summary: "S",
+          body: "B",
+          seoTitle: "T",
+          seoDescription: "D",
+          category: "Markets",
+          tags: [],
+          checks: [],
+          ...extra,
+        },
+      });
+    const editing = await make(at("2031-02-12T09:00:00"), "completed");
+    await article(editing, "draft");
+    const approved = await make(at("2031-02-12T10:00:00"), "completed");
+    await article(approved, "ready");
+    // Sent as it is now: nothing left to do, so the run goes.
+    const sent = await make(at("2031-02-12T11:00:00"), "completed");
+    const sentArticle = await article(sent, "ready", { wpPostId: 7, version: 2 });
+    await db().articleEvent.create({
+      data: { articleId: sentArticle.id, kind: "sent", version: 2 },
+    });
+    const rejected = await make(at("2031-02-12T12:00:00"), "completed");
+    await article(rejected, "rejected");
+    // Open work, but older than 14 days: deleted anyway.
+    const stale = await make(at("2031-02-01T09:00:00"), "completed");
+    await article(stale, "draft");
+    await make(at("2031-02-19T09:00:00"), "completed");
+
+    await cleanupOldRuns(now);
+    expect((await store.getRun(editing))?.runId).toBe(editing);
+    expect((await store.getRun(approved))?.runId).toBe(approved);
+    expect(await store.getRun(sent)).toBeUndefined();
+    expect(await store.getRun(rejected)).toBeUndefined();
+    expect(await store.getRun(stale)).toBeUndefined();
+  });
 });
