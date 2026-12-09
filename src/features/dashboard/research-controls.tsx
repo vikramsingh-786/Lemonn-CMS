@@ -16,6 +16,10 @@ type ResearchControlsProps = {
   background?: { worker: boolean; nextRun: string | null };
   /** The role can't run research: show who can, instead of the button. */
   readOnly?: boolean;
+  /** All sources, on or off: shown as "8 of 8 sources" beside the button. */
+  totalSources?: number;
+  /** Opens the source switches for this run. */
+  onChangeSources?: () => void;
   className?: string;
 };
 
@@ -33,6 +37,8 @@ export function ResearchControls({
   readOnly = false,
   driving = false,
   background,
+  totalSources,
+  onChangeSources,
   className,
 }: ResearchControlsProps) {
   const running = status === "running";
@@ -79,6 +85,18 @@ export function ResearchControls({
         </p>
       ) : (
         !onCancel && <p className="text-xs text-muted-foreground">{researchHint(enabledSources)}</p>
+      )}
+      {!running && totalSources !== undefined && onChangeSources && (
+        <p className="text-xs text-muted-foreground tabular-nums">
+          {enabledSources} of {totalSources} sources on ·{" "}
+          <button
+            type="button"
+            onClick={onChangeSources}
+            className="rounded font-medium text-foreground underline-offset-2 hover:underline focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+          >
+            Change for this run
+          </button>
+        </p>
       )}
       {!running && background?.nextRun && (
         <p className="text-xs text-muted-foreground">

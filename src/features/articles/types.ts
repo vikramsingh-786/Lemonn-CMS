@@ -171,3 +171,15 @@ export type WordPressPrepared = {
   /** The shared login from WORDPRESS_USERNAME / WORDPRESS_APP_PASSWORD; absent: the admin's own. */
   login?: { username: string; appPassword: string };
 };
+
+/** The dashboard's article cards: what editors and admins still have to do, and what went out. */
+export type ArticleCounts = { editing: number; toSend: number; sentToday: number };
+
+/** An AI draft of a recent run that nobody has opened in the editor yet. */
+export type UnreviewedDraft = {
+  runId: string;
+  runCreatedAt: string;
+  candidateId: string;
+  headline: string;
+  category: string;
+};

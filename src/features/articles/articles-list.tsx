@@ -31,6 +31,11 @@ const FILTERS: { value: ListView | "all"; label: string; empty: string }[] = [
   { value: "rejected", label: "Rejected", empty: "No rejected articles." },
 ];
 
+/** A /articles filter, as named in ?view= links. */
+export function isListFilter(value: string): value is ListView | "all" {
+  return FILTERS.some((f) => f.value === value);
+}
+
 /**
  * Every edited article across research runs, newest edit first, filterable by where it stands:
  * in editing, approved and still to send to WordPress, already in WordPress, or rejected.
@@ -41,8 +46,11 @@ export function ArticlesList({
   wordpress = "not_configured",
   canEdit = false,
   images = false,
+  initialFilter = "all",
 }: {
   articles: ArticleSummary[];
+  /** The filter shown first (from ?view=). */
+  initialFilter?: ListView | "all";
   /** Editors and admins: may generate banner images. */
   canEdit?: boolean;
   /** Banner images can be generated (Cloudflare Workers AI is set up). */
@@ -52,7 +60,7 @@ export function ArticlesList({
   /** Who sends to WordPress (WORDPRESS_SEND_FROM), or not_configured. */
   wordpress?: "browser" | "server" | "not_configured";
 }) {
-  const [filter, setFilter] = useState<ListView | "all">("all");
+  const [filter, setFilter] = useState<ListView | "all">(initialFilter);
   const [confirming, setConfirming] = useState(false);
   const [progress, setProgress] = useState<{ done: number; total: number } | null>(null);
   const [report, setReport] = useState<Report | null>(null);
@@ -185,7 +193,12 @@ export function ArticlesList({
                 key={f.value}
                 type="button"
                 aria-pressed={filter === f.value}
-                onClick={() => setFilter(f.value)}
+                onClick={() => {
+                  setFilter(f.value);
+                  // Keep the filter in the URL, so a refresh or a shared link shows the same list.
+                  const url = f.value === "all" ? "/articles" : `/articles?view=${f.value}`;
+                  window.history.replaceState(null, "", url);
+                }}
                 className={cn(
                   "pill-raised inline-flex h-9 items-center gap-1.5 rounded-full px-4 text-xs font-medium transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none",
                   filter === f.value

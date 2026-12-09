@@ -35,10 +35,6 @@ export function Header() {
           <MainNavLinks pillClassName={PILL} />
         </nav>
 
-        <span className="pill-raised hidden items-center gap-2 rounded-full bg-card py-2 pr-4 pl-3 text-xs text-muted-foreground md:flex">
-          <span aria-hidden className="size-2 rounded-full bg-hot" />
-          Prototype
-        </span>
         <ThemeToggle />
         <Suspense fallback={null}>
           <AccountChip />

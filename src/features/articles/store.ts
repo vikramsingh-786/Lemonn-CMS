@@ -1,6 +1,7 @@
 import "server-only";
 import { z } from "zod";
 import { claimFacts, runDraftChecks } from "@/features/research/draft-checks";
+import { istDay } from "@/features/research/retention";
 import { getRun, isRunId, loadEvidence } from "@/features/research/run-store";
 import { RETIRED_TOPICS, TOPICS } from "@/features/research/topics";
 import type { DraftCheck, ResearchRun } from "@/features/research/types";
@@ -49,15 +50,18 @@ import {
   BLOCKING_CHECKS,
   type Article,
   type ArticleContext,
+  type ArticleCounts,
   type ArticleEventKind,
   type ArticleFields,
   type ArticleStatus,
   type ArticleSummary,
+  type UnreviewedDraft,
   type WordPressPrepared,
 } from "./types";
 import { renderBanner, widenImage } from "./banner";
 import { toLines } from "./banner-spec";
 import { bannerSpecFor, generateImage, ImageError, scenePrompt } from "./images";
+import { listView, needsSend } from "./list-view";
 import { buildFields, buildPost, slugOf } from "./wordpress";
 import {
   pushPost,
@@ -302,13 +306,13 @@ export async function listArticles(runId?: string): Promise<ArticleSummary[]> {
       wordpressStatus: wpPostId !== null ? (wpStatus ?? "") : null,
       hasImage: image !== null,
       oldImage: pictures && image?.mimeType === "image/png",
-      needsSend:
-        r.status === "ready" &&
-        (wpPostId === null ||
-          !lastSent ||
-          lastSent.version < r.version ||
-          // A new image since the last send.
-          (image !== null && image.wpMediaId === null)),
+      needsSend: needsSend({
+        status: r.status,
+        version: r.version,
+        wpPostId,
+        lastSentVersion: lastSent?.version ?? null,
+        image,
+      }),
       // Why a sent article needs sending again: edited text, or only a new image.
       sendReason:
         r.status !== "ready" || wpPostId === null
@@ -320,6 +324,48 @@ export async function listArticles(runId?: string): Promise<ArticleSummary[]> {
               : null,
     };
   });
+}
+
+/** Midnight IST at the start of the IST day `daysAgo` days before `now`. */
+function istDayStart(now: number, daysAgo = 0): Date {
+  return new Date(`${istDay(now - daysAgo * 24 * 3_600_000)}T00:00:00+05:30`);
+}
+
+/** In editing, approved and still to send, and sent to WordPress since midnight IST. */
+export async function articleCounts(now = Date.now()): Promise<ArticleCounts> {
+  const [articles, sentToday] = await Promise.all([
+    listArticles(),
+    db().article.count({ where: { wpSentAt: { gte: istDayStart(now) } } }),
+  ]);
+  const views = articles.map(listView);
+  return {
+    editing: views.filter((v) => v === "draft").length,
+    toSend: views.filter((v) => v === "to_send").length,
+    sentToday,
+  };
+}
+
+/**
+ * Drafts of the runs since yesterday (IST) that nobody has opened yet, newest run first. Runs
+ * older than that are cleaned up soon, so their unopened drafts are not offered.
+ */
+export async function listUnreviewedDrafts(now = Date.now()): Promise<UnreviewedDraft[]> {
+  const rows = await db().$queryRaw<
+    { runId: string; createdAt: Date; candidateId: string; headline: string; category: string }[]
+  >`
+    SELECT r."id"::text AS "runId", r."createdAt", d->>'candidateId' AS "candidateId",
+           d->>'headline' AS "headline", COALESCE(d->>'category', '') AS "category"
+    FROM "ResearchRun" r
+    CROSS JOIN LATERAL jsonb_array_elements(
+      CASE WHEN jsonb_typeof(r."data"->'drafts') = 'array' THEN r."data"->'drafts' ELSE '[]'::jsonb END
+    ) AS d
+    WHERE r."createdAt" >= ${istDayStart(now, 1)}
+      AND NOT EXISTS (
+        SELECT 1 FROM "Article" a WHERE a."runId" = r."id" AND a."candidateId" = d->>'candidateId'
+      )
+    ORDER BY r."createdAt" DESC
+    LIMIT 50`;
+  return rows.map(({ createdAt, ...r }) => ({ ...r, runCreatedAt: createdAt.toISOString() }));
 }
 
 /** The AI draft and the story's evidence, for the editor's fact sheet. */

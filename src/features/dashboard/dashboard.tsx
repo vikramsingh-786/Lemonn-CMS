@@ -1,9 +1,9 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { ArrowRight } from "lucide-react";
-import { Badge } from "@/components/ui/badge";
+import type { ArticleCounts, UnreviewedDraft } from "@/features/articles/types";
 import type { ConfiguredSource } from "@/features/research/types";
 import { can, type SessionUser } from "@/lib/roles";
 import { ArticleReview } from "./article-review";
@@ -11,24 +11,31 @@ import { DashboardSummary } from "./dashboard-summary";
 import { NewsSources } from "./news-sources";
 import { ResearchControls } from "./research-controls";
 import { ResearchPanel } from "./research-panel";
+import { UnreviewedDrafts } from "./unreviewed-drafts";
 import { useResearchRun } from "./use-research-run";
 import { useRunArticles } from "./use-run-articles";
 
 /**
  * Home: start research, follow its progress, and review the final drafts. The internal details
- * (discovered and ranked stories, verification) live on /research/[runId]. Runs are saved in the
- * CMS database; nothing is published or sent to lemonn.co.in.
+ * (discovered and ranked stories, verification) live on /research/[runId]. Approved articles go
+ * to WordPress from /articles; the cards at the top count them across every run.
  */
 export function Dashboard({
   user,
   defaultSources,
   background = { worker: false, nextRun: null },
+  counts = { editing: 0, toSend: 0, sentToday: 0 },
+  unreviewed = [],
 }: {
   user: SessionUser;
   /** Every source, on or off as an admin chose; the switches start from this. */
   defaultSources: ConfiguredSource[];
   /** The background worker (runs continue with the page closed) and the next scheduled run. */
   background?: { worker: boolean; nextRun: string | null };
+  /** Articles in editing, to send and sent today, across every run (as of page load). */
+  counts?: ArticleCounts;
+  /** Unopened drafts of recent runs (the run shown here is left out below). */
+  unreviewed?: UnreviewedDraft[];
 }) {
   const canRun = can(user.role, "research:run");
   const canEdit = can(user.role, "articles:edit");
@@ -70,6 +77,16 @@ export function Dashboard({
   }, [load, loadCurrent]);
 
   const enabledSources = sources.filter((s) => s.enabled).length;
+  const [sourcesOpen, setSourcesOpen] = useState(false);
+  const sourcesRef = useRef<HTMLElement>(null);
+
+  /** Opens the source switches and scrolls to them. */
+  function changeSources() {
+    setSourcesOpen(true);
+    requestAnimationFrame(() =>
+      sourcesRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }),
+    );
+  }
 
   function runResearch() {
     if (running) return;
@@ -87,12 +104,12 @@ export function Dashboard({
       {/* Hero: title on the left, primary action on the right. */}
       <div className="flex flex-col gap-5 sm:flex-row sm:items-end sm:justify-between">
         <div>
-          <Badge variant="warning">Prototype · Nothing is published</Badge>
-          <h1 className="mt-3 font-display text-3xl font-semibold tracking-tight sm:text-4xl">
+          <h1 className="font-display text-3xl font-semibold tracking-tight sm:text-4xl">
             News Research Dashboard
           </h1>
           <p className="mt-2 max-w-xl text-sm text-muted-foreground sm:text-base">
-            Choose news sources, research market developments, and review evidence-backed drafts.
+            Research market news, review the evidence-backed drafts, and send approved articles to
+            WordPress.
           </p>
         </div>
         <ResearchControls
@@ -103,17 +120,13 @@ export function Dashboard({
           driving={running && canRetry}
           background={background}
           readOnly={!canRun}
+          totalSources={sources.length}
+          onChangeSources={changeSources}
           className="shrink-0"
         />
       </div>
 
-      <DashboardSummary
-        totalSources={sources.length}
-        enabledSources={enabledSources}
-        researchStatus={status}
-        readyToPublish={Object.values(articles).filter((a) => a.status === "ready").length}
-        draftCount={drafts.length}
-      />
+      <DashboardSummary researchStatus={status} nextRun={background.nextRun} counts={counts} />
 
       {notice && running && (
         <p role="status" className="rounded-2xl bg-muted px-4 py-3 text-sm text-muted-foreground">
@@ -159,6 +172,10 @@ export function Dashboard({
         </aside>
 
         <div className="flex min-w-0 flex-col gap-5">
+          <UnreviewedDrafts
+            drafts={unreviewed.filter((d) => d.runId !== runId)}
+            canEdit={canEdit}
+          />
           <ArticleReview
             drafts={drafts}
             hasRun={status === "done" || (run !== null && !running)}
@@ -175,6 +192,9 @@ export function Dashboard({
             busy={running}
           />
           <NewsSources
+            ref={sourcesRef}
+            open={sourcesOpen}
+            onOpenChange={setSourcesOpen}
             sources={sources}
             onToggle={(id, enabled) =>
               setSources((prev) => prev.map((s) => (s.id === id ? { ...s, enabled } : s)))
