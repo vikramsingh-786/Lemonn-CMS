@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
+  generateGeminiImage,
   generateImage,
   ImageError,
   imageLabel,
@@ -20,6 +21,7 @@ const config = {
   model: "@cf/black-forest-labs/flux-1-schnell",
   textModel: "@cf/meta/llama-3.3-70b-instruct-fp8-fast",
   style: "editorial" as const,
+  gemini: { apiKey: "g-key", model: "gemini-nano-banana-2.1" },
 };
 const target = {
   url: "https://example.com/wordpress",
@@ -218,6 +220,72 @@ describe("generateImage", () => {
   });
 });
 
+describe("generateGeminiImage", () => {
+  const gemini = config.gemini;
+
+  it("asks the Gemini image model for one wide image and decodes it", async () => {
+    const { fn, calls } = fakeFetch({
+      status: 200,
+      body: {
+        candidates: [
+          {
+            content: {
+              parts: [
+                { text: "Here you go" },
+                {
+                  inlineData: { mimeType: "image/png", data: Buffer.from(JPEG).toString("base64") },
+                },
+              ],
+            },
+          },
+        ],
+      },
+    });
+    const image = await generateGeminiImage("a prompt", gemini, fn);
+    // The bytes decide the type, not what the answer says.
+    expect(image.mimeType).toBe("image/jpeg");
+    expect([...image.data]).toEqual([...JPEG]);
+    expect(calls[0]!.url).toBe(
+      "https://generativelanguage.googleapis.com/v1beta/models/gemini-nano-banana-2.1:generateContent",
+    );
+    expect((calls[0]!.init.headers as Record<string, string>)["x-goog-api-key"]).toBe("g-key");
+    expect(JSON.parse(calls[0]!.init.body as string)).toEqual({
+      contents: [{ role: "user", parts: [{ text: "a prompt" }] }],
+      generationConfig: {
+        responseModalities: ["IMAGE"],
+        imageConfig: { aspectRatio: "16:9", imageSize: "1K" },
+      },
+    });
+  });
+
+  it("explains used-up credits, a wrong key and an unknown model", async () => {
+    await expect(
+      generateGeminiImage("p", gemini, fakeFetch({ status: 402, body: {} }).fn),
+    ).rejects.toThrow(/credits are used up/);
+    await expect(
+      generateGeminiImage("p", gemini, fakeFetch({ status: 403, body: {} }).fn),
+    ).rejects.toThrow(/GEMINI_API_KEY/);
+    await expect(
+      generateGeminiImage("p", gemini, fakeFetch({ status: 404, body: {} }).fn),
+    ).rejects.toThrow(/GEMINI_IMAGE_MODEL/);
+  });
+
+  it("says why when the answer has no image (safety filter)", async () => {
+    const { fn } = fakeFetch({
+      status: 200,
+      body: { candidates: [{ finishReason: "IMAGE_SAFETY", content: { parts: [] } }] },
+    });
+    await expect(generateGeminiImage("p", gemini, fn)).rejects.toBeInstanceOf(ImageError);
+    await expect(
+      generateGeminiImage(
+        "p",
+        gemini,
+        fakeFetch({ status: 200, body: { candidates: [{ finishReason: "IMAGE_SAFETY" }] } }).fn,
+      ),
+    ).rejects.toThrow(/IMAGE_SAFETY/);
+  });
+});
+
 describe("uploadMedia", () => {
   it("uploads the bytes to the media library, sets the alt text and returns the id", async () => {
     const { fn, calls } = fakeFetch({ status: 201, body: { id: 812 } }, { status: 200, body: {} });
@@ -310,5 +378,16 @@ describe("BANNER_STYLE", () => {
     expect(imageConfig()?.style).toBe("template");
     vi.stubEnv("BANNER_STYLE", "cartoon");
     expect(() => imageConfig()).toThrow(/BANNER_STYLE/);
+  });
+
+  it("makes pictures with Gemini when GEMINI_API_KEY is set", async () => {
+    const { imageConfig } = await import("@/lib/env");
+    base();
+    vi.stubEnv("GEMINI_API_KEY", "");
+    expect(imageConfig()?.gemini).toBeNull();
+    vi.stubEnv("GEMINI_API_KEY", "k");
+    expect(imageConfig()?.gemini).toEqual({ apiKey: "k", model: "gemini-nano-banana-2.1" });
+    vi.stubEnv("GEMINI_IMAGE_MODEL", "gemini-3.1-flash-lite-image");
+    expect(imageConfig()?.gemini?.model).toBe("gemini-3.1-flash-lite-image");
   });
 });

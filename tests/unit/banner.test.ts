@@ -19,6 +19,7 @@ const config = {
   model: "@cf/black-forest-labs/flux-1-schnell",
   textModel: "@cf/meta/llama-3.3-70b-instruct-fp8-fast",
   style: "template" as const,
+  gemini: null,
 };
 const story = {
   headline: "Physical Settlement in Stock F&O: Rules and Risks",
