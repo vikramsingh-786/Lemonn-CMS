@@ -1,6 +1,5 @@
 import Link from "next/link";
 import { ChevronRight } from "lucide-react";
-import type { NewsBanner } from "./news-data";
 import { timeAgo } from "./news-format";
 
 /**
@@ -73,17 +72,19 @@ export function Meta({
   );
 }
 
-/** The banner: the generated picture, a sample's drawn one, or a quiet placeholder until one exists. */
+/** The banner, or a quiet placeholder until one is generated. */
 export function Banner({
-  banner,
+  id,
+  version,
   alt,
   className,
 }: {
-  banner: NewsBanner;
+  id: string;
+  version: string | null;
   alt: string;
   className: string;
 }) {
-  if (!banner)
+  if (!version)
     return (
       <div
         className={`${className} grid place-items-center bg-neutral-100 text-xs text-neutral-500`}
@@ -91,23 +92,10 @@ export function Banner({
         No banner image yet
       </div>
     );
-  if (banner.kind === "sample")
-    return (
-      <div
-        role="img"
-        aria-label={alt}
-        className={`${className} relative flex items-end justify-center overflow-hidden [container-type:inline-size]`}
-        style={{ backgroundImage: `linear-gradient(160deg, ${banner.from}, ${banner.to})` }}
-      >
-        <span className="px-4 pb-[6%] text-center text-[clamp(14px,3.2cqw,30px)] font-bold text-white drop-shadow">
-          {banner.caption}
-        </span>
-      </div>
-    );
   return (
     // eslint-disable-next-line @next/next/no-img-element -- served by our own API, signed-in only
     <img
-      src={`/api/articles/${banner.articleId}/image?v=${encodeURIComponent(banner.version)}`}
+      src={`/api/articles/${id}/image?v=${encodeURIComponent(version)}`}
       alt={alt}
       className={`${className} object-cover`}
     />
