@@ -4,10 +4,10 @@ import { isCurrent, navHrefsFor } from "@/components/layout/nav";
 
 describe("navHrefsFor", () => {
   it("shows Runs only to roles that run research, and Admin only to admins", () => {
-    expect(navHrefsFor("user")).toEqual(["/", "/articles", "/news"]);
-    expect(navHrefsFor("team")).toEqual(["/", "/articles", "/news", "/runs"]);
-    expect(navHrefsFor("admin")).toEqual(["/", "/articles", "/news", "/runs", "/admin/users"]);
-    expect(navHrefsFor(null)).toEqual(["/", "/articles", "/news"]);
+    expect(navHrefsFor("user")).toEqual(["/", "/articles"]);
+    expect(navHrefsFor("team")).toEqual(["/", "/articles", "/runs"]);
+    expect(navHrefsFor("admin")).toEqual(["/", "/articles", "/runs", "/admin/users"]);
+    expect(navHrefsFor(null)).toEqual(["/", "/articles"]);
   });
 });
 

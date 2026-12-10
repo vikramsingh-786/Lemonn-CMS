@@ -107,9 +107,6 @@ model Article {
   /// The post's WordPress status after the last send: draft | pending | publish.
   wpStatus       String?
   wpSentAt       DateTime?
-  /// Test page in the CMS (/news/<testSlug>): how the story will look, before WordPress. Null when off.
-  testSlug       String?        @unique
-  testPublishedAt DateTime?
   image          ArticleImage?
 
   @@unique([runId, candidateId])

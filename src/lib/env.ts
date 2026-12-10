@@ -122,8 +122,7 @@ export function workerEnv(): WorkerEnv {
   return workerSchema.parse(process.env);
 }
 
-/** The note under every article (WORDPRESS_DISCLAIMER overrides it). */
-export const DEFAULT_DISCLAIMER =
+const DISCLAIMER =
   "This article is for information only and is not investment advice. Investments in securities markets are subject to market risks; read all related documents carefully before investing.";
 
 /**
@@ -166,7 +165,7 @@ const wordpressSchema = z.object({
   /** draft (default): an editor publishes in WordPress · pending: awaits review · publish: live. */
   WORDPRESS_POST_STATUS: optional.pipe(z.enum(["draft", "pending", "publish"]).default("draft")),
   /** Added at the end of every post. */
-  WORDPRESS_DISCLAIMER: optional.transform((v) => v ?? DEFAULT_DISCLAIMER),
+  WORDPRESS_DISCLAIMER: optional.transform((v) => v ?? DISCLAIMER),
 });
 
 export type WordPressConfig = {
