@@ -6,6 +6,7 @@ import {
   runDraftChecks,
   unattributedSentences,
 } from "@/features/research/draft-checks";
+import { faqCount } from "@/features/research/draft-limits";
 
 vi.mock("server-only", () => ({}));
 
@@ -113,5 +114,37 @@ describe("attribution of partly verified figures", () => {
     )!;
     expect(check.passed).toBe(false);
     expect(check.note).toMatch(/according to reports/);
+  });
+});
+
+describe("FAQ count (at least 5)", () => {
+  const faq = (n: number) =>
+    Array.from({ length: n }, (_, i) => `### Question ${i + 1}?\n\nAnswer ${i + 1}.`).join("\n\n");
+
+  it("counts only the ### questions under the FAQs heading", () => {
+    expect(faqCount(body)).toBe(1);
+    expect(faqCount(`Story.\n\n## FAQs\n\n${faq(5)}`)).toBe(5);
+    // A ### subheading in the story, or a heading after the FAQs, isn't a question.
+    expect(
+      faqCount(`### Why now?\n\nStory.\n\n## FAQs\n\n${faq(2)}\n\n## More\n\n### Later?`),
+    ).toBe(2);
+    expect(faqCount("Story only, no FAQs.")).toBe(0);
+  });
+
+  it("flags fewer than 5 under lengths (advice only, never blocking)", () => {
+    const draft = {
+      headline: "H",
+      summary: "S.",
+      body: `${"word ".repeat(420)}\n\n## FAQs\n\n${faq(3)}`,
+      seoTitle: "T",
+      seoDescription: "D",
+      tags: ["a", "b"],
+      claimIdsUsed: ["K1"],
+    };
+    const ctx = { allowedText: "", givenIds: ["K1"], copySources: [] };
+    const lengths = (b: string) =>
+      runDraftChecks({ ...draft, body: b }, ctx).find((c) => c.check === "lengths")!;
+    expect(lengths(draft.body).note).toContain("3 FAQs (at least 5)");
+    expect(lengths(`${"word ".repeat(420)}\n\n## FAQs\n\n${faq(5)}`).note).not.toContain("FAQs");
   });
 });

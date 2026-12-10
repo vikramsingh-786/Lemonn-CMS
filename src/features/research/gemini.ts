@@ -496,10 +496,10 @@ Rules:
 Return JSON:
 - headline: at most 110 characters, no unconfirmed detail
 - summary: 1-2 sentences
-- body: 400-850 words in three parts, using this Markdown only: paragraphs separated by a blank line, "## " and "### " headings, "- " bullets. No other Markdown, no links.
+- body: 400-1000 words in three parts, using this Markdown only: paragraphs separated by a blank line, "## " and "### " headings, "- " bullets. No other Markdown, no links.
   1. The story (no heading at the top): the full news in short paragraphs, most important first. Cover everything the claims and evidence passages support: what happened, the exact figures and dates, who is involved, the terms or conditions, the timeline, what the official source says happens next. You may add up to two "## " subheadings inside the story when it is long. Length follows the evidence: when it is thin, write less rather than padding or repeating.
   2. "## Key takeaways": 3-5 "- " bullets, each one fact from the story in a single sentence.
-  3. "## FAQs": 3-4 questions a retail investor would ask about this news, each as a "### " heading ending with "?", followed by a 1-3 sentence answer. Answer only from the claims and evidence passages; leave out any question they cannot answer. No questions about whether to buy, sell or hold, or about future prices.
+  3. "## FAQs": at least 5 (5-7) questions a retail investor would ask about this news, each as a "### " heading ending with "?", followed by a 1-3 sentence answer. Answer only from the claims and evidence passages. Questions the evidence usually answers: what happened, the exact figures, when it happened or takes effect, who is involved, which official document confirms it, what the terms or conditions are, and what the official source says happens next. Never invent an answer to reach five: if the evidence answers fewer, write only those. No questions about whether to buy, sell or hold, or about future prices.
   Every rule above applies to all three parts: no added figures, background, advice or unconfirmed details. Avoid the bare words "buy" and "sell" anywhere (write "acquire", "purchase", "divest", "offload"); the advice check rejects them.
 - seoTitle: at most 60 characters
 - seoDescription: at most 155 characters

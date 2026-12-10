@@ -1,7 +1,7 @@
 import { checkFigure } from "./figures";
 import type { DraftCheck } from "./types";
 
-import { DRAFT_LIMITS } from "./draft-limits";
+import { DRAFT_LIMITS, faqCount } from "./draft-limits";
 
 export { DRAFT_LIMITS };
 
@@ -208,6 +208,7 @@ export function runDraftChecks(draft: DraftText, ctx: CheckContext): DraftCheck[
   // 6. Lengths.
   const L = DRAFT_LIMITS;
   const bodyWords = words(draft.body).length;
+  const faqs = faqCount(draft.body);
   const length = [
     draft.headline.length > L.headline && `headline ${draft.headline.length}/${L.headline} chars`,
     draft.seoTitle.length > L.seoTitle && `SEO title ${draft.seoTitle.length}/${L.seoTitle} chars`,
@@ -219,6 +220,7 @@ export function runDraftChecks(draft: DraftText, ctx: CheckContext): DraftCheck[
       `summary has ${sentences(draft.summary)} sentences (max ${L.summarySentencesMax})`,
     (draft.tags.length < L.tagsMin || draft.tags.length > L.tagsMax) &&
       `${draft.tags.length} tags (${L.tagsMin}–${L.tagsMax})`,
+    faqs < L.faqsMin && `${faqs} FAQs (at least ${L.faqsMin})`,
   ].filter((x): x is string => typeof x === "string");
 
   return [
