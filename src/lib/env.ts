@@ -47,6 +47,21 @@ const schema = z
           .positive("USD_INR must be above 0")
           .optional(),
       ),
+    /**
+     * The IST day the usage card counts from (YYYY-MM-DD): when the current paid API keys started,
+     * so calls made with earlier keys don't count. Also the start of the month's Tavily count.
+     * Unset: 2026-12-10, when the paid Gemini and Tavily keys started.
+     */
+    API_USAGE_FROM: optional.pipe(
+      z
+        .string()
+        .regex(/^\d{4}-\d{2}-\d{2}$/, "API_USAGE_FROM must be a date like 2026-12-10")
+        .refine(
+          (v) => !Number.isNaN(Date.parse(`${v}T00:00:00+05:30`)),
+          "API_USAGE_FROM must be a date like 2026-12-10",
+        )
+        .optional(),
+    ),
     NEWS_RESEARCH_MAX_VERIFY: optional
       .transform((v) => (v === undefined ? 12 : Number(v)))
       .pipe(

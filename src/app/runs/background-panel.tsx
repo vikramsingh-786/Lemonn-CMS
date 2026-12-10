@@ -218,10 +218,20 @@ export function BackgroundPanel({ status, usage }: { status: BackgroundStatus; u
           </table>
         </div>
         <p className="mt-3 text-xs text-muted-foreground">
-          Money spent is estimated from list prices: Tavily $30 per 4,000 searches; Gemini 3.8 Flash
-          $0.75 / $3.75 per million tokens in / out until 31 Dec 2026 (then $1.50 / $7.50), 3.5
-          Flash-Lite $0.30 / $2.50; a banner picture about $0.034. Rupees at ₹{usage.usdInr} per
-          dollar (USD_INR). Google AI Studio and Tavily show the actual bill.
+          Counted from{" "}
+          <span className="font-medium text-foreground">
+            {new Date(`${usage.from}T00:00:00+05:30`).toLocaleDateString("en-IN", {
+              day: "numeric",
+              month: "short",
+              year: "numeric",
+              timeZone: "Asia/Kolkata",
+            })}
+          </span>
+          , when the current paid API keys started (API_USAGE_FROM). Money spent is estimated from
+          list prices: Tavily $30 per 4,000 searches; Gemini 3.8 Flash $0.75 / $3.75 per million
+          tokens in / out until 31 Dec 2026 (then $1.50 / $7.50), 3.5 Flash-Lite $0.30 / $2.50; a
+          banner picture about $0.034. Rupees at ₹{usage.usdInr} per dollar (USD_INR). Google AI
+          Studio and Tavily show the actual bill.
         </p>
         <p className="mt-3 text-xs text-muted-foreground">
           Tavily this month:{" "}
