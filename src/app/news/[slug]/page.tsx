@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ArrowRight, ChevronDown } from "lucide-react";
-import { getNewsStory, listNews } from "@/features/articles/news-data";
+import { getTestPage, listTestPages } from "@/features/articles/store";
 import { Banner, Crumbs, Meta, NewsFrame } from "@/features/articles/news-view";
 import { requireUser } from "@/lib/auth";
 import { can } from "@/lib/roles";
@@ -19,63 +19,59 @@ const BODY =
 export default async function NewsStoryPage({ params }: PageProps<"/news/[slug]">) {
   const { slug } = await params;
   const user = await requireUser(`/news/${slug}`);
-  const story = await getNewsStory(slug);
-  if (!story) notFound();
-  // Other stories in the list's order: test-published articles first, then samples.
-  const more = (await listNews()).filter((s) => s.slug !== story.slug).slice(0, 5);
-  const editHref =
-    story.articleId && can(user.role, "articles:edit") ? `/articles/${story.articleId}` : undefined;
+  const page = await getTestPage(slug);
+  if (!page) notFound();
+  const { article, html, sourceHtml, disclaimer, faqs, readMinutes, wordpressSlug } = page;
+  const more = (await listTestPages()).filter((s) => s.id !== article.id).slice(0, 5);
+  const at = article.testPage?.publishedAt ?? article.updatedAt;
 
   return (
-    <NewsFrame editHref={editHref}>
+    <NewsFrame editHref={can(user.role, "articles:edit") ? `/articles/${article.id}` : undefined}>
       <div className="grid gap-14 lg:grid-cols-[minmax(0,1fr)_320px]">
         <article className="min-w-0">
-          <Crumbs current={story.headline} />
+          <Crumbs current={article.headline} />
           <div className="mt-6 flex flex-wrap items-center gap-3">
             <span className="rounded-full bg-blue-50 px-3 py-1 text-xs font-medium text-blue-700">
               Lemonn News
             </span>
-            <Meta
-              at={story.publishedAt}
-              minutes={story.readMinutes}
-              className="text-sm text-neutral-500"
-            />
-            {!story.approved && (
+            <Meta at={at} minutes={readMinutes} className="text-sm text-neutral-500" />
+            {article.status !== "ready" && (
               <span className="rounded-full bg-amber-100 px-3 py-1 text-xs font-medium text-amber-800">
                 Not approved yet
               </span>
             )}
           </div>
           <h1 className="mt-5 text-3xl leading-[1.15] font-bold tracking-tight sm:text-[42px]">
-            {story.headline}
+            {article.headline}
           </h1>
           <p className="mt-5 text-lg leading-relaxed text-neutral-600 sm:text-xl">
-            {story.summary}
+            {article.summary}
           </p>
           <Banner
-            banner={story.banner}
-            alt={story.headline}
+            id={article.id}
+            version={article.image?.createdAt ?? null}
+            alt={article.headline}
             className="mt-8 aspect-[1200/630] w-full rounded-2xl"
           />
 
-          <div className={`mt-6 ${BODY}`} dangerouslySetInnerHTML={{ __html: story.html }} />
+          <div className={`mt-6 ${BODY}`} dangerouslySetInnerHTML={{ __html: html }} />
 
           <div className="mt-10 border-y border-neutral-200 py-6 text-sm leading-relaxed text-neutral-500">
-            {/* Built from verification's records (or a fixed filler story) and escaped: never raw input. */}
+            {/* Built from verification's records and escaped: never raw input. */}
             <div
               className="[&_a]:text-blue-700 [&_a]:underline [&_em]:not-italic"
-              dangerouslySetInnerHTML={{ __html: story.sourceHtml }}
+              dangerouslySetInnerHTML={{ __html: sourceHtml }}
             />
-            <p className="mt-3">{story.disclaimer}</p>
+            <p className="mt-3">{disclaimer}</p>
           </div>
 
-          {story.faqs.length > 0 && (
+          {faqs.length > 0 && (
             <section aria-labelledby="faqs" className="mt-10">
               <h2 id="faqs" className="text-2xl font-bold tracking-tight">
                 FAQs
               </h2>
               <div className="mt-5 flex flex-col gap-3">
-                {story.faqs.map((f) => (
+                {faqs.map((f) => (
                   <details key={f.question} className="group rounded-xl bg-neutral-100">
                     <summary className="flex cursor-pointer list-none items-center justify-between gap-4 px-6 py-5 text-[17px] font-semibold [&::-webkit-details-marker]:hidden">
                       {f.question}
@@ -94,9 +90,9 @@ export default async function NewsStoryPage({ params }: PageProps<"/news/[slug]"
             </section>
           )}
 
-          {story.tags.length > 0 && (
+          {article.tags.length > 0 && (
             <div className="mt-10 flex flex-wrap gap-2">
-              {story.tags.map((t) => (
+              {article.tags.map((t) => (
                 <span
                   key={t}
                   className="rounded-full border border-neutral-200 px-3 py-1 text-xs text-neutral-600"
@@ -112,12 +108,12 @@ export default async function NewsStoryPage({ params }: PageProps<"/news/[slug]"
               How it shows in Google search
             </h2>
             <p className="mt-3 truncate text-xs text-neutral-500">
-              lemonn.co.in › news › {story.wordpressSlug}
+              lemonn.co.in › news › {wordpressSlug}
             </p>
             <p className="mt-1 text-lg leading-snug text-[#1a0dab]">
-              {story.seoTitle || story.headline}
+              {article.seoTitle || article.headline}
             </p>
-            <p className="mt-1 text-sm text-neutral-600">{story.seoDescription}</p>
+            <p className="mt-1 text-sm text-neutral-600">{article.seoDescription}</p>
           </section>
         </article>
 
@@ -128,10 +124,11 @@ export default async function NewsStoryPage({ params }: PageProps<"/news/[slug]"
           ) : (
             <ul className="mt-5 flex flex-col gap-5">
               {more.map((s) => (
-                <li key={s.key}>
+                <li key={s.id}>
                   <Link href={`/news/${s.slug}`} className="group flex gap-3">
                     <Banner
-                      banner={s.banner}
+                      id={s.id}
+                      version={s.imageVersion}
                       alt=""
                       className="aspect-[3/2] w-24 shrink-0 rounded-lg"
                     />
