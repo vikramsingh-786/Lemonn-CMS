@@ -22,11 +22,12 @@ async function SourcesList() {
       </p>
     );
   const [news, official] = await Promise.all([configuredSources(), configuredOfficialSources()]);
+  // Side by side from laptop width; the shorter card keeps its own height.
   return (
-    <>
+    <div className="grid gap-4 lg:grid-cols-2 lg:items-start">
       <SourceGroup title="News sites" sources={news} />
       <SourceGroup title="Official sources" sources={official} />
-    </>
+    </div>
   );
 }
 
