@@ -26,7 +26,10 @@ export type ArticleEventKind =
   /** Sent to WordPress (created or updated the post). */
   | "sent"
   /** A banner image was generated (or regenerated). */
-  | "image";
+  | "image"
+  /** Shown on the CMS's own test pages (/news), or taken off them. */
+  | "test_published"
+  | "test_unpublished";
 
 export type ArticleEvent = {
   kind: ArticleEventKind;
@@ -55,6 +58,8 @@ export type Article = ArticleFields & {
   history: ArticleEvent[];
   /** The WordPress post it was last sent to; null until sent. */
   wordpress: WordPressPost | null;
+  /** Its test page in the CMS (/news/<slug>), showing the current text; null when off. */
+  testPage: { slug: string; publishedAt: string } | null;
   /** Its banner image (bytes at /api/articles/[id]/image); null until generated. */
   image: {
     mimeType: string;

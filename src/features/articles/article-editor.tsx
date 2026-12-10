@@ -18,6 +18,7 @@ import {
   Italic,
   List,
   ListOrdered,
+  Newspaper,
   Quote,
   Send,
   TriangleAlert,
@@ -141,6 +142,33 @@ export function ArticleEditor({
     kind: "error" | "conflict" | "info";
     text: string;
   } | null>(null);
+  const [testing, setTesting] = useState(false);
+
+  /** Shows the article on the CMS's test pages (/news) or takes it off. Nothing goes to WordPress. */
+  async function setTestPage(on: boolean) {
+    setTesting(true);
+    const response = await fetch(`/api/articles/${saved.id}/test-page`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ on }),
+    }).catch(() => null);
+    setTesting(false);
+    const data = (await response?.json().catch(() => null)) as
+      Article | { error?: { message?: string } } | null;
+    if (!response?.ok || !data || !("id" in data)) {
+      const reason = data && "error" in data ? data.error?.message : undefined;
+      setMessage({ kind: "error", text: reason ?? "Couldn't change the test page. Try again." });
+      return;
+    }
+    const article = data;
+    setSaved(article);
+    setMessage({
+      kind: "info",
+      text: on
+        ? `On the test page: /news/${article.testPage?.slug}. It shows the saved text; nothing was sent to WordPress.`
+        : "Taken off the test pages.",
+    });
+  }
   const [confirmPartial, setConfirmPartial] = useState(false);
   const [confirmWarnings, setConfirmWarnings] = useState(false);
   // Rejecting asks for a reason first.
@@ -393,6 +421,44 @@ export function ArticleEditor({
                 Approve
               </Button>
             </>
+          )}
+          {saved.testPage ? (
+            <>
+              <Link
+                href={`/news/${saved.testPage.slug}`}
+                target="_blank"
+                className="inline-flex h-9 items-center gap-1.5 rounded-full px-3 text-xs font-medium text-foreground underline-offset-2 hover:underline focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+              >
+                <Newspaper aria-hidden className="size-4" />
+                View test page
+                <ExternalLink aria-hidden className="size-3" />
+              </Link>
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={() => void setTestPage(false)}
+                disabled={testing}
+              >
+                {testing ? "Removing…" : "Remove test"}
+              </Button>
+            </>
+          ) : (
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => void setTestPage(true)}
+              disabled={testing || saving || dirty || saved.status === "rejected"}
+              title={
+                dirty
+                  ? "Save your changes first"
+                  : saved.status === "rejected"
+                    ? "Restore the article first"
+                    : "See how the story will look, on the CMS's own test page"
+              }
+            >
+              <Newspaper aria-hidden />
+              {testing ? "Publishing…" : "Test publish"}
+            </Button>
           )}
           <Button
             variant={saved.status === "ready" && canPublish ? "default" : "ghost"}
@@ -884,6 +950,8 @@ const EVENT_LABEL: Record<ArticleEvent["kind"], string> = {
   reopened: "Back to editing",
   sent: "Sent to WordPress",
   image: "Banner image",
+  test_published: "Test published",
+  test_unpublished: "Removed from test pages",
 };
 
 /** Who did what and when, newest first: the approval record. */
