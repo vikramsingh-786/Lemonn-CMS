@@ -15,6 +15,18 @@ function money(usd: number, usdInr: number): string {
   return `₹${rupees} ($${usd.toFixed(2)})`;
 }
 
+/** An IST day "2026-12-10" as "10 Dec". */
+const shortDay = (day: string) =>
+  new Date(`${day}T00:00:00+05:30`).toLocaleDateString("en-IN", {
+    day: "numeric",
+    month: "short",
+    timeZone: "Asia/Kolkata",
+  });
+
+/** The IST day before "2027-01-10": "2027-01-09". */
+const dayBefore = (day: string) =>
+  new Date(Date.parse(`${day}T00:00:00Z`) - 24 * 3_600_000).toISOString().slice(0, 10);
+
 const STEP_LABEL: Record<string, string> = {
   discover: "Discover",
   rank: "Rank",
@@ -234,14 +246,15 @@ export function BackgroundPanel({ status, usage }: { status: BackgroundStatus; u
           Studio and Tavily show the actual bill.
         </p>
         <p className="mt-3 text-xs text-muted-foreground">
-          Tavily this month:{" "}
+          Tavily this billing month ({shortDay(usage.tavilyMonth.start)} –{" "}
+          {shortDay(dayBefore(usage.tavilyMonth.end))}):{" "}
           <span className="font-medium text-foreground tabular-nums">
             {usage.tavilyMonth.used.toLocaleString("en-IN")}
             {usage.tavilyMonth.limit !== null &&
               ` of ${usage.tavilyMonth.limit.toLocaleString("en-IN")}`}
           </span>{" "}
           {usage.tavilyMonth.limit !== null
-            ? "(TAVILY_MONTHLY_LIMIT; verification stops searching at the limit, and it resets on the 1st)"
+            ? `(TAVILY_MONTHLY_LIMIT; each run gets an equal share of what is left, and it renews on ${shortDay(usage.tavilyMonth.end)})`
             : "(no TAVILY_MONTHLY_LIMIT set: no monthly cap)"}
         </p>
         {usage.byStage.length > 0 && (
