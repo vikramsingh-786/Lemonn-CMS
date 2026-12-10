@@ -58,7 +58,7 @@ function SourceGroup({ title, sources }: { title: string; sources: ConfiguredSou
 async function CompanyList() {
   const me = await requireUser("/admin/sources");
   if (!can(me.role, "sources:manage")) return null;
-  const { count, updatedAt } = await companyListStatus();
+  const { count, big, updatedAt } = await companyListStatus();
   return (
     <section className="surface-raised rounded-lg border border-border bg-card px-5 py-4 sm:px-6">
       <h2 className="text-sm font-medium">Listed companies</h2>
@@ -69,6 +69,14 @@ async function CompanyList() {
         Verification uses it to remember each company&apos;s validated official website, so later
         runs don&apos;t search for it again. Download NSE&apos;s equity list (EQUITY_L.csv) from
         nseindia.com and import it here; refreshing it monthly is enough.
+      </p>
+      <p className="mt-2 max-w-2xl text-xs text-muted-foreground">
+        <span className="font-medium text-foreground">
+          {big > 0 ? `${big} big companies.` : "No big companies yet."}
+        </span>{" "}
+        Only big companies&apos; NSE and BSE filings become stories. Import the Nifty 500 list
+        (ind_nifty500list.csv from niftyindices.com) here too; the importer tells the two files
+        apart. Refresh it when the index changes (twice a year).
       </p>
       <div className="mt-3">
         <CompanyUpload />

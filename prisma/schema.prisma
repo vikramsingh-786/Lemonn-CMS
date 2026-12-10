@@ -290,6 +290,9 @@ model Company {
   isin       String?  @unique
   /// Validated official website domains (e.g. "infosys.com").
   domains    String[]
+  /// In the Nifty 500 (the admin's upload of ind_nifty500list.csv): only these companies' NSE and
+  /// BSE filings become stories in discovery.
+  bigCompany Boolean  @default(false)
   updatedAt  DateTime @updatedAt
 
   @@index([normalized])

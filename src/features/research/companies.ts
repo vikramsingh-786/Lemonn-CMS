@@ -83,6 +83,74 @@ export function parseNseList(csv: string): ListedCompany[] {
   return [...companies.values()];
 }
 
+/**
+ * An index's constituents as NSE publishes them (ind_nifty500list.csv: "Company Name, Industry,
+ * Symbol, Series, ISIN Code"). Empty for any other file (EQUITY_L.csv has "NAME OF COMPANY").
+ */
+export function parseIndexList(csv: string): ListedCompany[] {
+  const lines = csv
+    .replace(/^\uFEFF/, "")
+    .split(/\r?\n/)
+    .filter((l) => l.trim());
+  if (lines.length === 0) return [];
+  const header = csvFields(lines[0]!).map((h) => h.toUpperCase());
+  const col = (name: string) => header.indexOf(name);
+  const [symbol, name, isin] = [col("SYMBOL"), col("COMPANY NAME"), col("ISIN CODE")];
+  if (symbol < 0 || name < 0) return [];
+  const companies = new Map<string, ListedCompany>();
+  for (const line of lines.slice(1)) {
+    const f = csvFields(line);
+    const s = f[symbol]?.toUpperCase();
+    const n = f[name];
+    if (!s || !n) continue;
+    companies.set(s, { symbol: s, name: n, isin: (isin >= 0 && f[isin]) || null });
+  }
+  return [...companies.values()];
+}
+
+/**
+ * Makes `list` (the Nifty 500) the big companies: each is added if missing and marked, every other
+ * company unmarked. Their NSE and BSE filings are the ones discovery turns into stories.
+ */
+export async function importBigCompanies(list: readonly ListedCompany[]): Promise<number> {
+  for (let i = 0; i < list.length; i += 200) {
+    await db().$transaction(
+      list.slice(i, i + 200).map((c) =>
+        db().company.upsert({
+          where: { nseSymbol: c.symbol },
+          create: {
+            name: c.name,
+            normalized: normalizeCompany(c.name),
+            aliases: [],
+            nseSymbol: c.symbol,
+            isin: c.isin,
+            domains: [],
+            bigCompany: true,
+          },
+          update: { bigCompany: true },
+        }),
+      ),
+    );
+  }
+  await db().company.updateMany({
+    where: { bigCompany: true, nseSymbol: { notIn: list.map((c) => c.symbol) } },
+    data: { bigCompany: false },
+  });
+  return list.length;
+}
+
+/** The big companies (Nifty 500): their NSE symbols and normalised names. Empty until uploaded. */
+export async function bigCompanies(): Promise<{ symbols: Set<string>; names: string[] }> {
+  const rows = await db().company.findMany({
+    where: { bigCompany: true },
+    select: { nseSymbol: true, normalized: true, aliases: true },
+  });
+  return {
+    symbols: new Set(rows.flatMap((r) => (r.nseSymbol ? [r.nseSymbol] : []))),
+    names: [...new Set(rows.flatMap((r) => [r.normalized, ...r.aliases]).filter(Boolean))],
+  };
+}
+
 /** Adds or renames companies by NSE symbol; their validated domains are kept. Count of rows. */
 export async function importCompanies(list: readonly ListedCompany[]): Promise<number> {
   for (let i = 0; i < list.length; i += 200) {
@@ -147,10 +215,15 @@ export async function rememberCompanyDomain(name: string, domain: string): Promi
 }
 
 /** How many companies are listed, and when the list last changed (admin page). */
-export async function companyListStatus(): Promise<{ count: number; updatedAt: Date | null }> {
-  const [count, latest] = await Promise.all([
+export async function companyListStatus(): Promise<{
+  count: number;
+  big: number;
+  updatedAt: Date | null;
+}> {
+  const [count, big, latest] = await Promise.all([
     db().company.count(),
+    db().company.count({ where: { bigCompany: true } }),
     db().company.findFirst({ orderBy: { updatedAt: "desc" }, select: { updatedAt: true } }),
   ]);
-  return { count, updatedAt: latest?.updatedAt ?? null };
+  return { count, big, updatedAt: latest?.updatedAt ?? null };
 }

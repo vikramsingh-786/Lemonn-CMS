@@ -1,6 +1,7 @@
 import "server-only";
 import { workerEnv } from "@/lib/env";
 import { db } from "@/lib/db";
+import { bigCompanies, normalizeCompany } from "./companies";
 import { enabledFeeds, pollOfficialFeeds, type OfficialFeed } from "./official-index";
 import { classifyTopics } from "./topics";
 import type { DiscoveredItem, OffTopicItem, ResearchRun, SourceCoverage } from "./types";
@@ -48,14 +49,14 @@ export const OFFICIAL_SOURCES: readonly {
     source: "nse",
     name: "NSE",
     domain: "nseindia.com",
-    note: "Official: company announcements and results. Routine filings are skipped.",
+    note: "Official: company announcements and results of Nifty 500 companies (import the list below). Routine filings are skipped.",
   },
   {
     id: "official-bse",
     source: "bse",
     name: "BSE",
     domain: "bseindia.com",
-    note: "Official: company results (BSE's feed carries no other announcements).",
+    note: "Official: company results of Nifty 500 companies (BSE's feed carries no other announcements).",
   },
 ];
 
@@ -80,6 +81,25 @@ export function importantAnnouncement(source: OfficialFeed["source"], subject: s
   return !ROUTINE[source].test(subject);
 }
 
+/** The exchanges: only their big companies' filings become stories. */
+const EXCHANGES = new Set<OfficialFeed["source"]>(["nse", "bse"]);
+
+/**
+ * True when an exchange filing is a big company's (Nifty 500): its NSE symbol starts the
+ * attachment's file name (".../corporate/INFY_10122026.pdf"), or a big company's name is in its
+ * subject as whole words ("Infosys Limited - Outcome of Board Meeting").
+ */
+export function isBigCompanyFiling(
+  e: { subject: string; url: string },
+  big: { symbols: ReadonlySet<string>; names: readonly string[] },
+): boolean {
+  const file = decodeURIComponent(e.url.split("?")[0]!.split("/").pop() ?? "");
+  const symbol = file.match(/^([A-Za-z0-9&-]+)_/)?.[1]?.toUpperCase();
+  if (symbol && big.symbols.has(symbol)) return true;
+  const subject = ` ${normalizeCompany(e.subject)} `;
+  return big.names.some((n) => n.length >= 3 && subject.includes(` ${n} `));
+}
+
 type Entry = {
   source: OfficialFeed["source"];
   subject: string;
@@ -97,6 +117,8 @@ export function officialItems(
   entries: readonly Entry[],
   sources: readonly OfficialFeed["source"][],
   window: ResearchRun["window"],
+  /** Exchange filings must pass this (a big company's); the rest are counted as off-topic. */
+  isBig: (e: Entry) => boolean = () => true,
 ): { items: DiscoveredItem[]; dropped: OffTopicItem[]; coverage: SourceCoverage[] } {
   const start = Date.parse(window.start);
   const end = Date.parse(window.end);
@@ -126,6 +148,11 @@ export function officialItems(
       seen.add(e.url);
       c.inWindow++;
       const publishedAt = e.publishedAt.toISOString();
+      // A small company's filing: not listed for review (there are hundreds a day).
+      if (EXCHANGES.has(source) && !isBig(e)) {
+        c.offTopic++;
+        continue;
+      }
       if (!importantAnnouncement(source, e.subject)) {
         c.offTopic++;
         dropped.push({ url: e.url, title: e.subject, publisher, publishedAt });
@@ -167,9 +194,19 @@ export async function discoverOfficial(run: ResearchRun): Promise<OffTopicItem[]
       })
     ).map((r) => r.sourceId),
   );
-  const sources = [
+  let sources = [
     ...new Set(enabledFeeds(workerEnv().OFFICIAL_FEEDS_EXCHANGES).map((f) => f.source)),
   ].filter((source) => !off.has(`official-${source}`));
+  // Exchange filings become stories only for the big companies, so without their list, none do.
+  const big = sources.some((s) => EXCHANGES.has(s))
+    ? await bigCompanies()
+    : { symbols: new Set<string>(), names: [] };
+  if (sources.some((s) => EXCHANGES.has(s)) && big.symbols.size === 0) {
+    sources = sources.filter((s) => !EXCHANGES.has(s));
+    run.warnings.push(
+      "NSE and BSE filings skipped: import the Nifty 500 list on Sources (only big companies' filings become stories).",
+    );
+  }
   if (sources.length === 0) return [];
   const entries = await db().officialDocument.findMany({
     where: {
@@ -184,6 +221,7 @@ export async function discoverOfficial(run: ResearchRun): Promise<OffTopicItem[]
     entries.map((e) => ({ ...e, source: e.source as OfficialFeed["source"] })),
     sources,
     run.window,
+    (e) => isBigCompanyFiling(e, big),
   );
   for (const item of items)
     for (const topic of item.topics) run.topicCounts[topic] = (run.topicCounts[topic] ?? 0) + 1;
