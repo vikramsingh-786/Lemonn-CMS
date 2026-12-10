@@ -27,7 +27,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { formatIst } from "@/features/dashboard/format";
 import { SourceLink } from "@/features/dashboard/status";
-import { DRAFT_LIMITS } from "@/features/research/draft-limits";
+import { DRAFT_LIMITS, faqCount } from "@/features/research/draft-limits";
 import type { ClaimStatus, DraftCheck } from "@/features/research/types";
 import { cn } from "@/lib/utils";
 import { prefixLines, wrapSelection, type Edit } from "./editing";
@@ -317,6 +317,7 @@ export function ArticleEditor({
   }
 
   const words = wordCount(fields.body);
+  const faqs = faqCount(fields.body);
   const L = DRAFT_LIMITS;
 
   return (
@@ -633,15 +634,20 @@ export function ArticleEditor({
             <div className="flex flex-col gap-2">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <span className="text-sm font-medium">Body</span>
-                <span
-                  className={cn(
-                    "text-xs tabular-nums",
-                    words < L.bodyWordsMin || words > L.bodyWordsMax
-                      ? "text-warning"
-                      : "text-muted-foreground",
-                  )}
-                >
-                  {words} words · aim for {L.bodyWordsMin}–{L.bodyWordsMax}
+                <span className="text-xs tabular-nums">
+                  <span
+                    className={
+                      words < L.bodyWordsMin || words > L.bodyWordsMax
+                        ? "text-warning"
+                        : "text-muted-foreground"
+                    }
+                  >
+                    {words} words · aim for {L.bodyWordsMin}–{L.bodyWordsMax}
+                  </span>
+                  <span className="text-muted-foreground"> · </span>
+                  <span className={faqs < L.faqsMin ? "text-warning" : "text-muted-foreground"}>
+                    {faqs} FAQs · at least {L.faqsMin}
+                  </span>
                 </span>
               </div>
               <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-muted p-1">

@@ -229,11 +229,18 @@ describe("drafting with verification's warnings, claim basis and dates", () => {
       },
     ],
   });
-  const body =
-    "NHAI has issued a letter of intent to Larsen & Toubro for a Rs 2,500 crore project, the company told the exchanges in a filing. ".repeat(
-      // Inside the body's word range (DRAFT_LIMITS).
-      18,
-    );
+  const sentence =
+    "NHAI has issued a letter of intent to Larsen & Toubro for a Rs 2,500 crore project, the company told the exchanges in a filing.";
+  // Inside the body's word range (DRAFT_LIMITS), with the 5 FAQs the prompt asks for.
+  const body = `${`${sentence} `.repeat(14)}\n\n## FAQs\n\n${[
+    "What did NHAI issue?",
+    "Who received it?",
+    "How large is the project?",
+    "Where was this disclosed?",
+    "Is it a confirmed order?",
+  ]
+    .map((q) => `### ${q}\n\n${sentence}`)
+    .join("\n\n")}`;
 
   beforeEach(async () => {
     const store = await import("@/features/research/run-store");
