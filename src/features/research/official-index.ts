@@ -6,8 +6,8 @@ import { decodeEntities } from "./sitemaps";
 
 /**
  * Official feeds read into OfficialDocument: a lookup table for verification, and (their important
- * entries) stories for discovery (official-discovery.ts). SEBI and RBI are public regulator feeds. The exchange feeds stay off until OFFICIAL_FEEDS_EXCHANGES=1 (compliance OK on
- * the exchanges' terms); confirm their URLs before turning them on.
+ * entries) stories for discovery (official-discovery.ts): SEBI and RBI, and BSE and NSE unless
+ * OFFICIAL_FEEDS_EXCHANGES=0.
  */
 export type OfficialFeed = {
   id: string;

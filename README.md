@@ -73,7 +73,7 @@ See [.env.example](.env.example). All variables are server-only; never prefix se
 | `CRON_SECRET`                   | Worker mode                            | 16+ letters/digits; the tick's bearer secret           |
 | `RESEARCH_SCHEDULE`             | Optional, worker mode                  | IST times for scheduled runs, e.g. `08:30,12:30,16:00` |
 | `RESEARCH_SCHEDULE_MAX_PER_DAY` | Optional                               | Scheduled runs per day, 1–12 (default 4)               |
-| `OFFICIAL_FEEDS_EXCHANGES`      | Optional                               | `1`: also read BSE/NSE feeds (after a compliance OK)   |
+| `OFFICIAL_FEEDS_EXCHANGES`      | Optional                               | `0`: stop reading the BSE/NSE feeds (read by default)  |
 
 ## Deploying (Vercel)
 

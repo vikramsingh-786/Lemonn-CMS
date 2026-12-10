@@ -21,6 +21,44 @@ const DEFAULT_TOPIC: Record<OfficialFeed["source"], string> = {
   nse: "Company announcements",
 };
 
+/** The four official sources as admins see them on /admin/sources (each on unless switched off). */
+export const OFFICIAL_SOURCES: readonly {
+  id: string;
+  source: OfficialFeed["source"];
+  name: string;
+  domain: string;
+  note: string;
+}[] = [
+  {
+    id: "official-sebi",
+    source: "sebi",
+    name: "SEBI",
+    domain: "sebi.gov.in",
+    note: "Official: press releases, circulars and orders. Important ones become stories.",
+  },
+  {
+    id: "official-rbi",
+    source: "rbi",
+    name: "RBI",
+    domain: "rbi.org.in",
+    note: "Official: press releases on policy, rates and banks. Routine market operations are skipped.",
+  },
+  {
+    id: "official-nse",
+    source: "nse",
+    name: "NSE",
+    domain: "nseindia.com",
+    note: "Official: company announcements and results. Routine filings are skipped.",
+  },
+  {
+    id: "official-bse",
+    source: "bse",
+    name: "BSE",
+    domain: "bseindia.com",
+    note: "Official: company results (BSE's feed carries no other announcements).",
+  },
+];
+
 /** At most this many official stories per source per run (the busiest days: results season). */
 const MAX_PER_SOURCE = 100;
 
@@ -114,16 +152,25 @@ export function officialItems(
 }
 
 /**
- * Discovery from the official feeds (SEBI, RBI; BSE and NSE when OFFICIAL_FEEDS_EXCHANGES=1): the
+ * Discovery from the official feeds (SEBI, RBI, NSE, BSE; each unless an admin switched it off on
+ * /admin/sources, and the exchanges unless OFFICIAL_FEEDS_EXCHANGES=0): the
  * feeds are read (at most every 15 minutes), and their important entries in the run's window join
  * the news sites' stories, so a filing or decision can be found before any site reports it.
  * Returns the routine entries (as off-topic). A failure only means no official stories this run.
  */
 export async function discoverOfficial(run: ResearchRun): Promise<OffTopicItem[]> {
   await pollOfficialFeeds().catch((e: unknown) => console.error("official feed poll failed", e));
+  const off = new Set(
+    (
+      await db().sourceSetting.findMany({
+        where: { sourceId: { in: OFFICIAL_SOURCES.map((s) => s.id) }, enabled: false },
+      })
+    ).map((r) => r.sourceId),
+  );
   const sources = [
     ...new Set(enabledFeeds(workerEnv().OFFICIAL_FEEDS_EXCHANGES).map((f) => f.source)),
-  ];
+  ].filter((source) => !off.has(`official-${source}`));
+  if (sources.length === 0) return [];
   const entries = await db().officialDocument.findMany({
     where: {
       source: { in: sources },
