@@ -321,8 +321,8 @@ describe.skipIf(!hasDb)("article store (PostgreSQL)", () => {
 
     const page = await store.getTestPage(slugA);
     expect(page?.article.id).toBe(a.id);
-    expect(page?.sourceHtml).toContain("Source:");
-    expect(page?.disclaimer).toContain("not investment advice");
+    expect(page?.html).toContain("Source:");
+    expect(page?.html).toContain("not investment advice");
     expect((await store.listTestPages()).some((p) => p.slug === slugA)).toBe(true);
 
     const off = await store.setTestPage(a.id, false, userId);

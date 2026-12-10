@@ -69,7 +69,6 @@ import {
   scenePrompt,
 } from "./images";
 import { listView, needsSend } from "./list-view";
-import { readMinutes, splitFaqs } from "./news-format";
 import { bodyHtml, buildFields, buildPost, slugOf, sourceLine } from "./wordpress";
 import {
   pushPost,
@@ -977,12 +976,10 @@ export async function listTestPages() {
       summary: true,
       category: true,
       status: true,
-      body: true,
       image: { select: { createdAt: true } },
     },
   });
   return rows.map((r) => ({
-    readMinutes: readMinutes(`${r.summary} ${r.body}`),
     id: r.id,
     slug: r.testSlug!,
     publishedAt: r.testPublishedAt!.toISOString(),
@@ -1005,16 +1002,12 @@ export async function getTestPage(slug: string) {
   if (!article) return null;
   const context = await getArticleContext(article);
   const disclaimer = wordpressConfig()?.disclaimer ?? DEFAULT_DISCLAIMER;
-  // As the website shows it: the story, then the source credit and disclaimer, then the FAQs as
-  // an accordion. WordPress gets the same text (its theme does the accordion).
-  const { main, faqs } = splitFaqs(article.body);
-  return {
-    article,
-    html: bodyHtml(main),
-    sourceHtml: context ? sourceLine(context) : "",
-    disclaimer,
-    faqs: faqs.map((f) => ({ question: f.question, answerHtml: bodyHtml(f.answer) })),
-    readMinutes: readMinutes(`${article.summary} ${article.body}`),
-    wordpressSlug: slugOf(article.headline),
-  };
+  const escape = (t: string) =>
+    t.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  const html = [
+    bodyHtml(article.body),
+    context ? sourceLine(context) : "",
+    `<p><em>${escape(disclaimer)}</em></p>`,
+  ].join("\n");
+  return { article, html, wordpressSlug: slugOf(article.headline) };
 }
