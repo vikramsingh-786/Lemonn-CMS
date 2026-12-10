@@ -1,7 +1,8 @@
 import "server-only";
 import { workerEnv } from "@/lib/env";
 import { db } from "@/lib/db";
-import { bigCompanies, normalizeCompany } from "./companies";
+import { bigCompanies } from "./companies";
+import { normalizeCompany } from "./company-name";
 import { enabledFeeds, pollOfficialFeeds, type OfficialFeed } from "./official-index";
 import { classifyTopics } from "./topics";
 import type { DiscoveredItem, OffTopicItem, ResearchRun, SourceCoverage } from "./types";
@@ -215,7 +216,8 @@ export async function discoverOfficial(run: ResearchRun): Promise<OffTopicItem[]
     },
     select: { source: true, subject: true, summary: true, url: true, publishedAt: true },
     orderBy: { publishedAt: "desc" },
-    take: 2000,
+    // Results season: NSE alone can file thousands a day; small companies' are dropped below.
+    take: 10_000,
   });
   const { items, dropped, coverage } = officialItems(
     entries.map((e) => ({ ...e, source: e.source as OfficialFeed["source"] })),

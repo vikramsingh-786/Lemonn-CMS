@@ -40,9 +40,11 @@ function warnOnce(run: ResearchRun, message: string) {
  * Returns true when every queued story has been tried (a retry clears failures to try again).
  */
 export async function draftStep(run: ResearchRun, env: ServerEnv): Promise<boolean> {
+  // Up to DRAFT_TARGET drafts: a story whose draft failed is replaced by the next queued one (the
+  // queue holds DRAFT_BACKUPS more), so one failure no longer means one draft fewer.
   const todo = run.draftQueue
-    .slice(0, DRAFT_TARGET)
-    .filter((q) => !q.draftError && !run.drafts.some((d) => d.candidateId === q.candidateId));
+    .filter((q) => !q.draftError && !run.drafts.some((d) => d.candidateId === q.candidateId))
+    .slice(0, Math.max(0, DRAFT_TARGET - run.drafts.length));
   if (!env.GEMINI_API_KEY) {
     if (todo.length > 0) warnOnce(run, "Drafting skipped: GEMINI_API_KEY not set.");
     return finishDrafting(run);

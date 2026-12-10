@@ -157,6 +157,26 @@ describe("drafting steps with partially verified stories", () => {
   });
 });
 
+describe("backup stories in the draft queue", () => {
+  it("drafts the next queued story when one can't be drafted, up to 10 drafts", async () => {
+    const run = makeRun();
+    const ids = Array.from({ length: 12 }, (_, i) => `c${i + 1}`);
+    run.candidates = ids.map((id, i) => ({
+      ...newsOnly,
+      id,
+      claims:
+        i === 0
+          ? [{ ...newsOnly.claims[0]!, status: "unverified" }] // can't be drafted
+          : newsOnly.claims.map((a) => ({ ...a, id: `${id}-k1` })),
+    }));
+    run.draftQueue = ids.map((id, i) => ({ ...run.draftQueue[0]!, candidateId: id, rank: i + 1 }));
+    while (!(await draftStep(run, env)));
+    expect(run.drafts).toHaveLength(10);
+    expect(run.drafts.map((d) => d.candidateId)).toEqual(ids.slice(1, 11));
+    expect(run.draftQueue[11]!.draftError).toBeUndefined(); // the 12th wasn't needed
+  });
+});
+
 describe("drafting with verification's warnings, claim basis and dates", () => {
   const FILING =
     "LARSEN & TOUBRO LIMITED Disclosure under Regulation 30. The company has received a Letter of Intent from NHAI for a project worth Rs 2,500 crore. The company expects to sign the contract by March 2027.";

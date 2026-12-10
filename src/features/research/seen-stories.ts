@@ -14,14 +14,22 @@ const DAY_MS = 24 * 3_600_000;
 const TITLE_MATCH_MS = DAY_MS;
 const TITLE_MIN_WORDS = 5;
 
-/** Verification reached a decision. Failed or unfinished stories are not recorded: they are retried. */
+/**
+ * Verification reached a decision. Failed or unfinished stories are not recorded: they are retried.
+ * A verified or partially verified story is recorded only once it is drafted: one that missed the
+ * draft places is left for the next run to draft.
+ */
 const HANDLED: ReadonlySet<CandidateStatus> = new Set([
-  "verified",
-  "partially_verified",
   "conflicting_evidence",
   "unverified",
   "irrelevant",
 ]);
+
+/**
+ * An unverified story is skipped only this long: its official source may appear later (a filing
+ * made after the morning run), so a later run checks it again.
+ */
+export const UNVERIFIED_RETRY_MS = 6 * 3_600_000;
 
 /** The headline compared across runs: lower-case letters and digits ("Rs 1,219 cr" = "rs 1219 cr"). */
 export function titleKey(title: string): string {
@@ -60,6 +68,7 @@ export async function findSeen(
   });
   const lookup: SeenLookup = { byUrl: new Map(), byTitle: new Map() };
   for (const r of rows) {
+    if (r.status === "unverified" && r.seenAt.getTime() < now - UNVERIFIED_RETRY_MS) continue;
     const seen = { status: r.status, seenAt: r.seenAt };
     if (urls.includes(r.url)) lookup.byUrl.set(r.url, seen);
     if (keys.includes(r.titleKey) && r.seenAt.getTime() >= now - TITLE_MATCH_MS)
@@ -88,15 +97,16 @@ export function dropSeen(
 }
 
 /**
- * Records the run's stories that verification decided on (every report's canonical URL). Called
- * after each saved step; repeating it adds nothing (a URL keeps its first record).
+ * Records the run's stories that verification decided on, and the drafted ones (every report's
+ * canonical URL). Called after each saved step; repeating it adds nothing. A story an earlier run
+ * recorded and this run checked again (an unverified one, retried) is recorded as this run's.
  */
 export async function rememberHandled(
   run: ResearchRun,
   canonical: (url: string) => string,
 ): Promise<void> {
   const data = run.candidates
-    .filter((c) => HANDLED.has(c.status) || c.draftId)
+    .filter((c) => c.draftId || HANDLED.has(c.status))
     .flatMap((c) =>
       [{ url: c.url, title: c.headline }, ...c.otherReports].map((r) => ({
         url: canonical(r.url),
@@ -106,5 +116,15 @@ export async function rememberHandled(
         status: c.status,
       })),
     );
-  if (data.length > 0) await db().seenStory.createMany({ data, skipDuplicates: true });
+  if (data.length === 0) return;
+  await db().seenStory.createMany({ data, skipDuplicates: true });
+  // Rows from earlier runs (an unverified story checked again): this run's outcome and time, so
+  // the retry clock restarts instead of checking it again every run.
+  const byStatus = new Map<string, string[]>();
+  for (const d of data) byStatus.set(d.status, [...(byStatus.get(d.status) ?? []), d.url]);
+  for (const [status, urls] of byStatus)
+    await db().seenStory.updateMany({
+      where: { url: { in: urls }, runId: { not: run.runId } },
+      data: { runId: run.runId, status, seenAt: new Date() },
+    });
 }

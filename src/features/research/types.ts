@@ -4,6 +4,8 @@
  */
 
 export const DRAFT_TARGET = 10;
+/** Stories queued beyond DRAFT_TARGET: drafted only when a queued story's draft fails. */
+export const DRAFT_BACKUPS = 3;
 /** Drafts aimed for every run: verification continues, then the queue fills, to reach this. */
 export const DRAFT_MIN = 5;
 

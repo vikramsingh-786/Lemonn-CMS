@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { EvidenceLink, ExtractedClaim } from "@/features/research/gemini";
 import type { DomainCheck } from "@/features/research/official-domains";
-import { gate, independentPublishers } from "@/features/research/verify";
+import { gate, independentPublishers, pickForModel } from "@/features/research/verify";
 import { candidate, record } from "./fixtures";
 
 const FILING =
@@ -68,6 +68,15 @@ function run(
 }
 
 describe("gate (claim statuses decided by code)", () => {
+  it("drops a link to an id the matcher wasn't given instead of failing the story", () => {
+    const c = run([claim()], [{ text: FILING }], [{}, { evidenceId: "c1-e9" }]);
+    expect(c.claims[0]!.status).toBe("verified");
+    expect(c.status).toBe("verified");
+    // Only an answer with no usable link at all fails the story.
+    const bad = run([claim()], [{ text: FILING }], [{ evidenceId: "c1-e9" }]);
+    expect(bad.status).toBe("verification_failed");
+  });
+
   it("verifies when an authoritative filing supports it and contains every figure", () => {
     const c = run([claim()], [{ text: FILING }], [{}]);
     expect(c.claims[0]!.status).toBe("verified");
@@ -234,5 +243,30 @@ describe("independent corroboration", () => {
         "https://www.livemint.com/x",
       ),
     ).toBe(0);
+  });
+});
+
+describe("pickForModel: the evidence the matcher sees", () => {
+  const ev = (id: string, claimIds: string[], kind: "primary" | "secondary" = "primary") => ({
+    text: "",
+    claimIds: new Set(claimIds),
+    record: record({ id, kind, retrieval: "page", stale: false }),
+  });
+
+  it("gives every claim its own best evidence before a second item for any claim", () => {
+    // 12 official pages for claim 1, one for claim 2, one news report for claim 3.
+    const items = [
+      ...Array.from({ length: 12 }, (_, i) => ev(`k1-${i}`, ["k1"])),
+      ev("k2-0", ["k2"]),
+      ev("k3-0", ["k3"], "secondary"),
+    ];
+    const picked = pickForModel(items, [{ id: "k1" }, { id: "k2" }, { id: "k3" }]).map(
+      (e) => e.record.id,
+    );
+    expect(picked).toHaveLength(12);
+    expect(picked).toContain("k2-0");
+    expect(picked).toContain("k3-0");
+    // Official pages still come before the news report.
+    expect(picked.indexOf("k3-0")).toBe(picked.length - 1);
   });
 });

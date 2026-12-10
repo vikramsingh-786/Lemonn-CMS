@@ -37,6 +37,7 @@ import {
   pollOfficialFeeds,
   type OfficialFeed,
 } from "./official-index";
+import { normalizeCompany } from "./company-name";
 import { rememberCompanyDomain, resolveCompany } from "./companies";
 import { OFFICIAL_PUBLISHER } from "./official-discovery";
 import { passIdFor, type Ledger } from "./operations";
@@ -45,6 +46,7 @@ import { saveEvidence, saveRun, stepInterrupted } from "./run-store";
 import { billingMonth, runsLeftThisMonth, tavilyShare } from "./tavily-budget";
 import { searchOfficial, searchWeb, type TavilyAccess } from "./tavily";
 import {
+  DRAFT_BACKUPS,
   DRAFT_TARGET,
   type CandidateReport,
   type CandidateStatus,
@@ -73,7 +75,8 @@ const MAX_EXTRA = 28;
 const PAGES_PER_CLAIM = 3;
 const ATTEMPTS_PER_CLAIM = 6;
 const SNIPPETS_PER_CLAIM = 2;
-const EVIDENCE_TO_MODEL = 8;
+// Every claim gets its own best evidence first (pickForModel), so 12 covers 6 claims twice over.
+const EVIDENCE_TO_MODEL = 12;
 // Per document; claims share it turn by turn (see relevantExcerpt).
 const EXCERPT_CHARS = 6000;
 const DOC_TIMEOUT_MS = 20_000;
@@ -498,7 +501,8 @@ function summarise(run: ResearchRun) {
   run.counts.verified = processed.filter((c) => c.status === "verified").length;
   run.counts.held = processed.length - run.counts.verified;
   run.counts.notProcessed = run.candidates.filter((c) => c.status === "not_processed").length;
-  run.draftQueue = buildDraftQueue(run.candidates, DRAFT_TARGET);
+  // A few more than DRAFT_TARGET: a story whose draft fails is replaced by the next one.
+  run.draftQueue = buildDraftQueue(run.candidates, DRAFT_TARGET + DRAFT_BACKUPS);
 }
 
 function resetForVerification(c: CandidateReport) {
@@ -608,7 +612,7 @@ async function verifyCandidate(c: CandidateReport, ctx: Ctx): Promise<void> {
     }
 
     c.statusReason = "Matching claims to evidence.";
-    const toModel = pickForModel(items);
+    const toModel = pickForModel(items, material);
     const excerpts = new Map(
       items.map((e) => [
         e.record.id,
@@ -681,8 +685,16 @@ async function verifyCandidate(c: CandidateReport, ctx: Ctx): Promise<void> {
   }
 }
 
-/** Official pages first (fresh, then stale), then official snippets, then secondary; ≤8 items. */
-function pickForModel(items: readonly Evidence[]): Evidence[] {
+/**
+ * The evidence the matcher sees (at most EVIDENCE_TO_MODEL): every claim first gets its own best
+ * item, then its second best, and so on, so no claim is left without the evidence found for it
+ * (before, the first 8 by kind alone could all be one claim's pages). Best: official pages (fresh,
+ * then stale), then official snippets, then secondary reports. Returned best first.
+ */
+export function pickForModel(
+  items: readonly Evidence[],
+  claims: readonly { id: string }[],
+): Evidence[] {
   const priority = (e: Evidence) =>
     e.record.kind === "primary"
       ? e.record.retrieval === "page"
@@ -691,7 +703,25 @@ function pickForModel(items: readonly Evidence[]): Evidence[] {
           : 0
         : 2
       : 3;
-  return [...items].sort((a, b) => priority(a) - priority(b)).slice(0, EVIDENCE_TO_MODEL);
+  const sorted = [...items].sort((a, b) => priority(a) - priority(b));
+  const picked = new Set<Evidence>();
+  for (let round = 0; picked.size < EVIDENCE_TO_MODEL; round++) {
+    let added = false;
+    for (const cl of claims) {
+      if (picked.size >= EVIDENCE_TO_MODEL) break;
+      const next = sorted.filter((e) => e.claimIds.has(cl.id) && !picked.has(e))[0];
+      if (next) {
+        picked.add(next);
+        added = true;
+      }
+    }
+    if (!added) break;
+  }
+  for (const e of sorted) {
+    if (picked.size >= EVIDENCE_TO_MODEL) break;
+    picked.add(e);
+  }
+  return sorted.filter((e) => picked.has(e));
 }
 
 /**
@@ -899,14 +929,27 @@ async function lookupIndexed(
   if (sources.length === 0) return false;
   const label = `Official index (${sources.map((x) => x.toUpperCase()).join(", ")})`;
   const storyTime = c.publishedAt ? Date.parse(c.publishedAt) : Date.now();
+  const window = {
+    sources,
+    from: new Date(storyTime - INDEX_BEFORE_MS),
+    to: new Date(storyTime + INDEX_AFTER_MS),
+  };
+  // The exchanges file hundreds of announcements a day, so a company's filing is looked up by its
+  // name (its first distinctive word) as well as among the newest entries: the newest 50 alone
+  // seldom held it once NSE's announcements feed was indexed (11 Dec 2026).
+  const name =
+    cl.authorityKind === "company"
+      ? normalizeCompany(cl.parentName ?? cl.authority)
+          .split(" ")
+          .find((w) => w.length >= 3)
+      : undefined;
   let docs;
   try {
-    docs = await findOfficialDocuments({
-      sources,
-      from: new Date(storyTime - INDEX_BEFORE_MS),
-      to: new Date(storyTime + INDEX_AFTER_MS),
-      limit: 50,
-    });
+    const [byName, newest] = await Promise.all([
+      name ? findOfficialDocuments({ ...window, words: [name], limit: 50 }) : [],
+      findOfficialDocuments({ ...window, limit: 50 }),
+    ]);
+    docs = [...new Map([...byName, ...newest].map((d) => [d.id, d])).values()];
   } catch (e) {
     countError(ctx.run, "official-index", e);
     note(cl, label, "failed", "The index could not be read.");
@@ -1322,7 +1365,10 @@ export function gate(
 ) {
   const byId = new Map(items.map((e) => [e.record.id, e]));
   const claimIds = new Set(material.map((m) => m.id));
-  if (links.some((l) => !claimIds.has(l.claimId) || !byId.has(l.evidenceId))) {
+  // A link to a claim or evidence id the matcher wasn't given is dropped, not fatal: one wrong id
+  // used to fail the whole story. Only an answer with no usable link at all fails it.
+  const valid = links.filter((l) => claimIds.has(l.claimId) && byId.has(l.evidenceId));
+  if (links.length > 0 && valid.length === 0) {
     for (const a of c.claims) if (a.materiality !== "low") a.status = "verification_failed";
     c.claimCounts = countClaims(c.claims);
     c.status = "verification_failed";
@@ -1332,7 +1378,7 @@ export function gate(
 
   for (const cl of material) {
     const a = c.claims.find((x) => x.id === cl.id)!;
-    const mine = links.filter((l) => l.claimId === cl.id);
+    const mine = valid.filter((l) => l.claimId === cl.id);
     const authDomain = domains.get(cl.authority)?.domain ?? null;
     // A regulator's or exchange's own domain speaks for it; a company's group domain hosts its
     // subsidiaries too, so the page must name the company exactly.
