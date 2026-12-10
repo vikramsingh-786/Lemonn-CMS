@@ -5,7 +5,7 @@ import { randomUUID } from "node:crypto";
 import { afterAll, describe, expect, it } from "vitest";
 import { hasDb } from "./qa-db";
 
-const { titleKey, dropSeen, findSeen, rememberHandled, SEEN_DAYS } =
+const { titleKey, dropSeen, findSeen, rememberHandled, SEEN_DAYS, UNVERIFIED_RETRY_MS } =
   await import("@/features/research/seen-stories");
 const { canonicalUrl } = await import("@/features/research/rank");
 const { db } = await import("@/lib/db");
@@ -78,11 +78,12 @@ describe.skipIf(!hasDb)("seen stories (PostgreSQL)", () => {
     headline: string,
     status: string,
     others: [string, string][] = [],
+    draftId: string | null = status === "verified" || status === "partially_verified" ? "d" : null,
   ) => ({
     url,
     headline,
     status,
-    draftId: null,
+    draftId,
     otherReports: others.map(([u, t]) => ({
       url: u,
       title: t,
@@ -132,6 +133,31 @@ describe.skipIf(!hasDb)("seen stories (PostgreSQL)", () => {
 
     const twoDaysLater = await findSeen(randomUUID(), [], [title], Date.now() + 2 * 86_400_000);
     expect(twoDaysLater.byTitle.size).toBe(0);
+  });
+
+  it("leaves a verified story that wasn't drafted for the next run", async () => {
+    const story = u("undrafted");
+    await rememberHandled(
+      run([
+        candidate(story, "Infosys wins Rs 1,500 crore deal from a US bank", "verified", [], null),
+      ]),
+      canonicalUrl,
+    );
+    expect((await findSeen(randomUUID(), [canonicalUrl(story)], [])).byUrl.size).toBe(0);
+  });
+
+  it("checks an unverified story again after six hours, then restarts the clock", async () => {
+    const story = u("unverified");
+    const first = run([candidate(story, "Unconfirmed report on a bank merger", "unverified")]);
+    await rememberHandled(first, canonicalUrl);
+    const url = canonicalUrl(story);
+    expect((await findSeen(randomUUID(), [url], [])).byUrl.size).toBe(1); // skipped for now
+    const later = Date.now() + UNVERIFIED_RETRY_MS + 60_000;
+    expect((await findSeen(randomUUID(), [url], [], later)).byUrl.size).toBe(0); // checked again
+    // Checked again by another run, still unverified: skipped for another six hours.
+    const second = run([candidate(story, "Unconfirmed report on a bank merger", "unverified")]);
+    await rememberHandled(second, canonicalUrl);
+    expect((await findSeen(randomUUID(), [url], [])).byUrl.get(url)?.status).toBe("unverified");
   });
 
   it(`forgets stories after ${SEEN_DAYS} days`, async () => {

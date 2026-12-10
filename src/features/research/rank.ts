@@ -1,6 +1,7 @@
 import "server-only";
 import { FetchError } from "@/lib/safe-fetch";
 import { SCREEN_BATCH_SIZE, screenBatch, type ScreenVerdict } from "./gemini";
+import { normalizeCompany } from "./company-name";
 import { RANK_CONFIG as C } from "./rank-config";
 import { passIdFor } from "./operations";
 import { dropSeen, findSeen } from "./seen-stories";
@@ -83,6 +84,39 @@ function sameEvent(a: DatedItem, b: DatedItem): boolean {
   );
 }
 
+/** Exchange filings whose subject says little of the event ("Outcome of Board Meeting"). */
+const GENERIC_FILING =
+  /outcome of (?:the )?board meeting|board meeting|press release|media release|investor presentation|intimation|disclosure|announcement|update/i;
+
+/**
+ * The company an exchange filing is from: its subject's part before " - " or ":" ("Infosys
+ * Limited - Outcome of Board Meeting" → "infosys"). Null for news reports and other feeds.
+ */
+function filingCompany(item: DatedItem): string | null {
+  if (item.method !== "official" || (item.publisher !== "NSE" && item.publisher !== "BSE"))
+    return null;
+  const head = item.title.split(/\s[-–:|]\s/)[0] ?? "";
+  const name = normalizeCompany(head);
+  return name.length >= 3 && name.split(" ").length <= 6 ? name : null;
+}
+
+/**
+ * An exchange filing and a news report of it: the report names the filing's company, and both
+ * are the same kind of event (results, order, dividend…) or the filing's subject is a generic one
+ * ("Outcome of Board Meeting"). Their headlines rarely share words, so they would otherwise be
+ * two stories, verified twice.
+ */
+export function sameFiling(a: DatedItem, b: DatedItem): boolean {
+  const [filing, report] = a.method === "official" ? [a, b] : [b, a];
+  if (report.method === "official") return false;
+  const company = filingCompany(filing);
+  if (!company || !` ${normalizeCompany(report.title)} `.includes(` ${company} `)) return false;
+  return (
+    GENERIC_FILING.test(filing.title) ||
+    C.sameEvent.some((event) => event.test(filing.title) && event.test(report.title))
+  );
+}
+
 function jaccard(a: Set<string>, b: Set<string>): number {
   let shared = 0;
   for (const w of a) if (b.has(w)) shared++;
@@ -153,7 +187,9 @@ export function clean(items: readonly DiscoveredItem[], window: ResearchRun["win
         (member, i) =>
           member.canonical === item.canonical ||
           (Math.abs(Date.parse(member.publishedAt) - t) <= C.duplicateWindowMs &&
-            (jaccard(c.words[i]!, words) >= C.duplicateJaccard || sameEvent(member, item))),
+            (jaccard(c.words[i]!, words) >= C.duplicateJaccard ||
+              sameEvent(member, item) ||
+              sameFiling(member, item))),
       ),
     );
     if (match) {
@@ -166,6 +202,18 @@ export function clean(items: readonly DiscoveredItem[], window: ResearchRun["win
     } else {
       clusters.push({ lead: item, others: [], words: [words] });
     }
+  }
+  // A filing that news sites also reported leads with the earliest report: its headline says what
+  // happened ("announces buyback", not "Outcome of Board Meeting"), for the screen and the draft.
+  // The filing stays a member, and verification finds it in the official index.
+  for (const c of clusters) {
+    const i =
+      c.lead.method === "official" ? c.others.findIndex((o) => o.method !== "official") : -1;
+    if (i < 0) continue;
+    const report = c.others[i]!;
+    c.others[i] = c.lead;
+    c.lead = report;
+    [c.words[0], c.words[i + 1]] = [c.words[i + 1]!, c.words[0]!];
   }
   return { clusters, excluded, duplicatesRemoved };
 }

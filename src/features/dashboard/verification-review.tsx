@@ -113,8 +113,9 @@ export function VerificationReview({
         </h3>
         <p className="mt-1 text-xs text-muted-foreground">
           Best-evidenced stories first: verified stories, then partially verified ones. One story
-          per event; other reports of the same event are listed under it. Every draft needs human
-          review.
+          per event; other reports of the same event are listed under it. Stories past the first{" "}
+          {run.draftTarget} are backups, drafted only when one above can&apos;t be. Every draft
+          needs human review.
         </p>
         {draftQueue.length === 0 ? (
           <p className="mt-3 rounded-2xl bg-muted px-4 py-3 text-xs text-muted-foreground">
@@ -129,6 +130,11 @@ export function VerificationReview({
                 <Badge variant={d.readiness === "ready_for_review" ? "neutral" : "warning"}>
                   {d.readiness === "ready_for_review" ? "Ready for review" : "Needs recheck"}
                 </Badge>
+                {i >= run.draftTarget && (
+                  <Badge variant="neutral" title="Drafted only if a story above can't be">
+                    Backup
+                  </Badge>
+                )}
                 <button
                   type="button"
                   onClick={() => setOpenId(d.candidateId)}

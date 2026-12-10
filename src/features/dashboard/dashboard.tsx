@@ -186,6 +186,8 @@ export function Dashboard({
             opening={opening}
             pending={(run?.draftQueue ?? [])
               .filter((q) => !drafts.some((d) => d.candidateId === q.candidateId))
+              // Backup stories: listed only while they may still be drafted.
+              .filter((q) => q.draftError || drafts.length < (run?.draftTarget ?? 10))
               .map((q) => ({ headline: q.headline, reason: q.draftError ?? "Not drafted yet." }))}
             onRetryDrafts={() => void retry("draft")}
             busy={running}

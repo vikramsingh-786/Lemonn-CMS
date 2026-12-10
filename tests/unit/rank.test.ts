@@ -351,3 +351,45 @@ describe("ranking fixes from the 1 Nov 2026 live run", () => {
     expect(c!.score).toBe(6 + 5 + 5);
   });
 });
+
+describe("an exchange filing and the news reports of it", () => {
+  it("are one story, led by the news report's headline", () => {
+    const filing = item({
+      url: "https://nsearchives.nseindia.com/corporate/INFY_1.pdf",
+      title: "Infosys Limited - Outcome of Board Meeting",
+      publisher: "NSE",
+      sourceId: "official-nse",
+      method: "official",
+      publishedAt: new Date(now - 3 * 3_600_000).toISOString(),
+    });
+    const report = item({
+      url: "https://www.livemint.com/infosys-buyback",
+      title: "Infosys announces Rs 18,000 crore share buyback",
+      publishedAt: new Date(now - 2 * 3_600_000).toISOString(),
+    });
+    const other = item({
+      url: "https://www.livemint.com/tcs-order",
+      title: "TCS wins Rs 2,000 crore order from a UK bank",
+    });
+    const { clusters } = clean([filing, report, other], window);
+    expect(clusters).toHaveLength(2);
+    const infosys = clusters.find((c) => /Infosys/.test(c.lead.title))!;
+    expect(infosys.lead.title).toBe("Infosys announces Rs 18,000 crore share buyback");
+    expect(infosys.others.map((o) => o.publisher)).toEqual(["NSE"]);
+  });
+
+  it("stay apart when the report is about another company or another event", () => {
+    const filing = item({
+      url: "https://nsearchives.nseindia.com/corporate/INFY_2.pdf",
+      title: "Infosys Limited - Financial Results",
+      publisher: "NSE",
+      sourceId: "official-nse",
+      method: "official",
+    });
+    const order = item({
+      url: "https://www.livemint.com/infosys-order",
+      title: "Infosys bags Rs 1,500 crore order from European bank",
+    });
+    expect(clean([filing, order], window).clusters).toHaveLength(2);
+  });
+});
