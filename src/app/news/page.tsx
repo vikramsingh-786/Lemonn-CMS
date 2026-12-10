@@ -1,82 +1,99 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { Suspense } from "react";
-import { AppShell } from "@/components/layout/app-shell";
-import { Badge } from "@/components/ui/badge";
 import { listTestPages } from "@/features/articles/store";
-import { formatIst } from "@/features/dashboard/format";
+import { Banner, Crumbs, Meta, NewsFrame } from "@/features/articles/news-view";
 import { requireUser } from "@/lib/auth";
 
-export const metadata: Metadata = { title: "News (test) · Lemonn Newsroom" };
+export const metadata: Metadata = { title: "Lemonn News (test) · Lemonn Newsroom" };
 
-/** The test-published stories, newest first, laid out like a news listing. */
-async function NewsList() {
+type Story = Awaited<ReturnType<typeof listTestPages>>[number];
+
+/** The newest story, large on the left, as on the website. */
+function Featured({ s }: { s: Story }) {
+  return (
+    <Link
+      href={`/news/${s.slug}`}
+      className="group flex flex-col gap-4 lg:col-span-2 lg:row-span-2"
+    >
+      <Banner
+        id={s.id}
+        version={s.imageVersion}
+        alt={s.headline}
+        className="aspect-[16/10] w-full rounded-2xl"
+      />
+      <div className="flex flex-col gap-2">
+        <h2 className="text-2xl leading-snug font-bold tracking-tight group-hover:underline sm:text-[28px]">
+          {s.headline}
+        </h2>
+        <p className="line-clamp-2 text-[15px] leading-relaxed text-neutral-600">{s.summary}</p>
+        <Meta at={s.publishedAt} minutes={s.readMinutes} />
+      </div>
+    </Link>
+  );
+}
+
+/** A story card in the grid. */
+function Card({ s }: { s: Story }) {
+  return (
+    <Link href={`/news/${s.slug}`} className="group flex flex-col gap-3">
+      <Banner
+        id={s.id}
+        version={s.imageVersion}
+        alt={s.headline}
+        className="aspect-[16/10] w-full rounded-xl"
+      />
+      <h3 className="line-clamp-3 text-[17px] leading-snug font-semibold group-hover:underline">
+        {s.headline}
+      </h3>
+      <Meta at={s.publishedAt} minutes={s.readMinutes} />
+    </Link>
+  );
+}
+
+async function Stories() {
   await requireUser("/news");
   const stories = await listTestPages();
   if (stories.length === 0)
     return (
-      <p className="rounded-2xl bg-muted px-4 py-6 text-center text-sm text-muted-foreground">
-        Nothing here yet. Open an article and press <strong>Test publish</strong> to see how it will
-        look.
+      <p className="rounded-2xl bg-neutral-100 px-6 py-10 text-center text-sm text-neutral-600">
+        Nothing here yet. Open an article in the CMS and press <strong>Test publish</strong> to see
+        how it will look.
       </p>
     );
+  const [first, ...rest] = stories;
   return (
-    <ul className="grid gap-5 sm:grid-cols-2 xl:grid-cols-3">
-      {stories.map((s) => (
-        <li key={s.id}>
-          <Link
-            href={`/news/${s.slug}`}
-            className="surface-raised group flex h-full flex-col overflow-hidden rounded-lg border border-border bg-card transition-colors hover:bg-muted/50 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
-          >
-            {s.imageVersion ? (
-              // eslint-disable-next-line @next/next/no-img-element -- served by our own API, signed-in only
-              <img
-                src={`/api/articles/${s.id}/image?v=${encodeURIComponent(s.imageVersion)}`}
-                alt=""
-                className="aspect-[1200/630] w-full object-cover"
-              />
-            ) : (
-              <div className="grid aspect-[1200/630] w-full place-items-center bg-muted text-xs text-muted-foreground">
-                No banner image yet
-              </div>
-            )}
-            <div className="flex flex-1 flex-col gap-2 p-4">
-              <div className="flex flex-wrap items-center gap-2 text-xs">
-                <Badge variant="outline">{s.category}</Badge>
-                {s.status !== "ready" && <Badge variant="warning">Not approved</Badge>}
-              </div>
-              <h2 className="line-clamp-3 font-display text-lg leading-snug font-semibold tracking-tight group-hover:underline">
-                {s.headline}
-              </h2>
-              <p className="line-clamp-3 text-sm text-muted-foreground">{s.summary}</p>
-              <p className="mt-auto pt-2 text-xs text-muted-foreground">
-                Test published {formatIst(s.publishedAt)}
-              </p>
-            </div>
-          </Link>
-        </li>
-      ))}
-    </ul>
+    <div className="flex flex-col gap-12">
+      <div className="grid gap-x-6 gap-y-10 sm:grid-cols-2 lg:grid-cols-4">
+        <Featured s={first!} />
+        {rest.slice(0, 4).map((s) => (
+          <Card key={s.id} s={s} />
+        ))}
+      </div>
+      {rest.length > 4 && (
+        <div className="grid gap-x-6 gap-y-10 border-t border-neutral-200 pt-10 sm:grid-cols-2 lg:grid-cols-4">
+          {rest.slice(4).map((s) => (
+            <Card key={s.id} s={s} />
+          ))}
+        </div>
+      )}
+    </div>
   );
 }
 
 export default function NewsPage() {
   return (
-    <AppShell>
-      <div>
-        <Badge variant="warning">Test pages · only signed-in CMS users see these</Badge>
-        <h1 className="mt-3 font-display text-3xl font-semibold tracking-tight sm:text-4xl">
-          News
-        </h1>
-        <p className="mt-2 max-w-2xl text-sm text-muted-foreground sm:text-base">
-          How stories will look on the website, before anything goes to WordPress. Each page shows
-          the article&apos;s latest saved text and banner. Add or remove a story with Test publish
-          in the article editor.
-        </p>
+    <NewsFrame>
+      <Crumbs />
+      <h1 className="mt-4 text-4xl font-bold tracking-tight">Lemonn News</h1>
+      <p className="mt-3 text-[15px] text-neutral-600">
+        The latest updates from Lemonn, in reverse chronological order.
+      </p>
+      <div className="mt-10">
+        <Suspense fallback={<p className="text-sm text-neutral-500">Loading stories…</p>}>
+          <Stories />
+        </Suspense>
       </div>
-      <Suspense fallback={<p className="text-sm text-muted-foreground">Loading stories…</p>}>
-        <NewsList />
-      </Suspense>
-    </AppShell>
+    </NewsFrame>
   );
 }
