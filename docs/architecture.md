@@ -80,16 +80,17 @@ stale tab gets 409 instead of overwriting. Every change of text or status writes
 when, the version, and the reason or confirmations): the editor shows it as History, and
 `/articles` shows who approved each ready article.
 
-Accounts (`src/lib/auth.ts`, `roles.ts`): anyone can sign up at `/signup` with an email and a
-password (≥ 10 characters, scrypt-hashed, `password.ts`); new accounts get role `user`
-(read-only). Admins change roles on `/admin/users` (not their own, so an admin always remains): `admin` (everything),
+Accounts (`src/lib/auth.ts`, `roles.ts`): there is no self sign-up. Admins add accounts on
+`/admin/users` (Add user: name, email, role and a temporary password, ≥ 10 characters,
+scrypt-hashed, `password.ts`); the first admin of a new deployment is added with
+`node scripts/add-user.mjs`. Admins change roles on `/admin/users` (not their own, so an admin always remains): `admin` (everything),
 `team` (run, cancel and retry research; edit articles and mark them ready or rejected), `user`
 (view only; a read-only page polls a run instead of driving its steps, so it never spends API
 credits). A session is a random cookie token whose SHA-256 is the `Session` row id: 7 days idle
 (sliding), 30 days at most; signing out deletes the row, and changing the password ends the other
 sessions. `proxy.ts` only checks that the cookie exists; every page calls `requireUser` and every
 API route `requireApi(permission)` (401 when signed out, 403 when the role lacks the permission).
-Sign-in and sign-up attempts are limited per email and per IP (`LoginAttempt`). Runs record who
+Sign-in attempts are limited per email and per IP (`LoginAttempt`). Runs record who
 started them, articles who last saved them. Forgotten passwords: the app sends no email, so an admin
 sets a new password on `/admin/users` (`setPassword`, not their own) and tells the person; that
 ends all of the account's sessions. Someone left: an admin deactivates the account on `/admin/users` (`setActive`, never their own, never the last active admin): every session ends at once, sign-in says the account is deactivated (only after the right password), and runs and articles keep their name. Reactivating restores sign-in.
@@ -168,7 +169,7 @@ fold away under "Sources for this run"; scheduled runs always use the admin defa
 ```text
 src/
   app/            Next.js routes (App Router): dashboard, research, runs, articles, admin
-                  (users, sources), account, login/signup; API routes (api/research,
+                  (users, sources), account, login; API routes (api/research,
                   api/articles, api/sources)
   components/     Layout and shadcn/ui components (ui/)
   features/
@@ -189,6 +190,6 @@ tests/e2e/        Playwright
 - Secrets live only in server environment variables; never `NEXT_PUBLIC_`.
 - Validate all external input with Zod at server boundaries.
 - Every page and API route checks the session and the role on the server; the proxy is only a
-  fast redirect. Anyone with the URL can sign up (read-only), so read-only users can see drafts.
+  fast redirect. Only admins add accounts; read-only users can see drafts.
 - The worker must treat fetched web content as untrusted: domain allowlist, SSRF protection,
   timeouts and rate limits.

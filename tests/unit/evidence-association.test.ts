@@ -40,7 +40,6 @@ const env: ServerEnv = {
   GEMINI_MODEL_FAST: "f",
   GEMINI_MODEL_REASONING: "r",
   NEWS_RESEARCH_MAX_VERIFY: 1,
-  SIGNUP_ALLOWED_DOMAINS: undefined,
 };
 const CO = "Acme Motors";
 const FILING = "https://nsearchives.nseindia.com/corporate/ACME_05112026130154_Outcome.pdf";

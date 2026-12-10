@@ -42,7 +42,6 @@ const env: ServerEnv = {
   GEMINI_MODEL_FAST: "f",
   GEMINI_MODEL_REASONING: "r",
   NEWS_RESEARCH_MAX_VERIFY: 1,
-  SIGNUP_ALLOWED_DOMAINS: undefined,
 };
 
 const HEADLINE = "Jio Platforms Q2 profit at Rs 6,539 crore";
