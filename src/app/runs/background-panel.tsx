@@ -35,21 +35,22 @@ function Card({
   return (
     <section
       aria-label={title}
-      className="surface-raised rounded-lg border border-border bg-card p-4 sm:p-5"
+      className="surface-raised flex flex-col rounded-lg border border-border bg-card p-4 sm:p-5"
     >
       <h2 className="font-display text-base font-semibold tracking-tight">{title}</h2>
       <p className="mt-1 text-xs text-muted-foreground">{note}</p>
-      <div className="mt-3">{children}</div>
+      {/* Grows to the row's height (the cards sit side by side), so a short card has no empty foot. */}
+      <div className="mt-3 flex flex-1 flex-col">{children}</div>
     </section>
   );
 }
 
 function Row({ label, children }: { label: string; children: React.ReactNode }) {
   return (
-    <>
+    <div className="grid gap-1 py-4 sm:grid-cols-[11rem_1fr] sm:gap-4">
       <dt className="text-muted-foreground">{label}</dt>
-      <dd className="min-w-0">{children}</dd>
-    </>
+      <dd className="min-w-0 font-medium">{children}</dd>
+    </div>
   );
 }
 
@@ -62,7 +63,7 @@ export function BackgroundPanel({ status, usage }: { status: BackgroundStatus; u
         title="Background"
         note="Runs that continue with no page open, and the ones that start at set times."
       >
-        <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-2 text-sm">
+        <dl className="mb-4 divide-y divide-border text-sm sm:text-base">
           <Row label="Research runs">
             {status.worker ? (
               <Badge variant="success">Background worker</Badge>
@@ -131,7 +132,7 @@ export function BackgroundPanel({ status, usage }: { status: BackgroundStatus; u
         {status.tickStale && (
           <p
             role="alert"
-            className="mt-3 rounded-2xl bg-warning-soft px-4 py-3 text-sm text-warning"
+            className="mt-auto rounded-2xl bg-warning-soft px-4 py-3 text-sm text-warning"
           >
             The background trigger hasn&apos;t called in over 15 minutes, so runs only move while
             their page is open and scheduled runs won&apos;t start. On cron-job.org, check the job
@@ -139,7 +140,7 @@ export function BackgroundPanel({ status, usage }: { status: BackgroundStatus; u
           </p>
         )}
         {status.offHours && (
-          <p className="mt-3 rounded-2xl bg-muted px-4 py-3 text-sm text-muted-foreground">
+          <p className="mt-auto rounded-2xl bg-muted px-4 py-3 text-sm text-muted-foreground">
             The trigger calls only Monday to Friday, 08:00–20:55 IST, so the free database can sleep
             the rest of the time. Runs started now move only while their page is open.
           </p>
@@ -217,10 +218,20 @@ export function BackgroundPanel({ status, usage }: { status: BackgroundStatus; u
           </table>
         </div>
         <p className="mt-3 text-xs text-muted-foreground">
-          Money spent is estimated from list prices: Tavily $30 per 4,000 searches; Gemini 3.8 Flash
-          $0.75 / $3.75 per million tokens in / out until 31 Dec 2026 (then $1.50 / $7.50), 3.5
-          Flash-Lite $0.30 / $2.50; a banner picture about $0.034. Rupees at ₹{usage.usdInr} per
-          dollar (USD_INR). Google AI Studio and Tavily show the actual bill.
+          Counted from{" "}
+          <span className="font-medium text-foreground">
+            {new Date(`${usage.from}T00:00:00+05:30`).toLocaleDateString("en-IN", {
+              day: "numeric",
+              month: "short",
+              year: "numeric",
+              timeZone: "Asia/Kolkata",
+            })}
+          </span>
+          , when the current paid API keys started (API_USAGE_FROM). Money spent is estimated from
+          list prices: Tavily $30 per 4,000 searches; Gemini 3.8 Flash $0.75 / $3.75 per million
+          tokens in / out until 31 Dec 2026 (then $1.50 / $7.50), 3.5 Flash-Lite $0.30 / $2.50; a
+          banner picture about $0.034. Rupees at ₹{usage.usdInr} per dollar (USD_INR). Google AI
+          Studio and Tavily show the actual bill.
         </p>
         <p className="mt-3 text-xs text-muted-foreground">
           Tavily this month:{" "}

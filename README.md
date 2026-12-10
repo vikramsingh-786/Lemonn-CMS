@@ -68,6 +68,7 @@ See [.env.example](.env.example). All variables are server-only; never prefix se
 | `GEMINI_MODEL_REASONING`        | Optional                               | Default `gemini-3.8-flash`                             |
 | `NEWS_RESEARCH_MAX_VERIFY`      | Optional                               | Stories verified per run, 1–20 (default 12)            |
 | `USD_INR`                       | Optional                               | Rupees per dollar for the money spent (default 96)     |
+| `API_USAGE_FROM`                | Optional                               | Day the usage card counts from (default 2026-12-10)    |
 | `RESEARCH_DRIVER`               | Optional                               | `worker`: runs continue in the background (tick)       |
 | `CRON_SECRET`                   | Worker mode                            | 16+ letters/digits; the tick's bearer secret           |
 | `RESEARCH_SCHEDULE`             | Optional, worker mode                  | IST times for scheduled runs, e.g. `08:30,12:30,16:00` |

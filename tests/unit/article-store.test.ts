@@ -218,6 +218,7 @@ describe.skipIf(!hasDb)("article store (PostgreSQL)", () => {
       vi.fn(async () =>
         Response.json({
           candidates: [{ content: { parts: [{ text: JSON.stringify(fields) }] } }],
+          usageMetadata: { promptTokenCount: 1000, candidatesTokenCount: 200 },
         }),
       );
 
@@ -255,6 +256,16 @@ describe.skipIf(!hasDb)("article store (PostgreSQL)", () => {
         figures: ["52%", "Rs 1,377 crore"],
       });
       expect((await store.getArticle(a.id))!.version).toBe(1);
+      // Counted on the usage card, with what it cost.
+      const recorded = await db().operationResult.findFirst({
+        where: { runId: a.runId, stage: "fix" },
+      });
+      expect(recorded?.usage).toMatchObject({
+        promptTokenCount: 1000,
+        candidatesTokenCount: 200,
+        costMicroUsd: expect.any(Number),
+      });
+      expect((recorded?.usage as { costMicroUsd: number }).costMicroUsd).toBeGreaterThan(0);
     });
 
     it("tries once more when the fix still fails, and says what is left", async () => {

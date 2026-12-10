@@ -70,6 +70,7 @@ describe.skipIf(!hasDb)("background status and API usage (PostgreSQL)", () => {
   });
 
   it("counts paid calls (attempts) by provider for today, 7 and 30 days, and by step", async () => {
+    vi.stubEnv("API_USAGE_FROM", "2020-01-01");
     const run = newRun(DEFAULT_SOURCES.slice(0, 1), { start: "", end: "" }, "Test");
     run.stage = "completed";
     runIds.push(run.runId);
@@ -117,6 +118,7 @@ describe.skipIf(!hasDb)("background status and API usage (PostgreSQL)", () => {
 
   it("adds up money spent: Tavily per search, Gemini per call's cost or tokens, pictures", async () => {
     vi.stubEnv("GEMINI_MODEL_REASONING", "gemini-3.8-flash");
+    vi.stubEnv("API_USAGE_FROM", "2020-01-01");
     const run = newRun(DEFAULT_SOURCES.slice(0, 1), { start: "", end: "" }, "Test");
     run.stage = "completed";
     runIds.push(run.runId);
@@ -158,5 +160,34 @@ describe.skipIf(!hasDb)("background status and API usage (PostgreSQL)", () => {
     expect(added("gemini", "week")).toBeCloseTo(0.752);
     expect(added("images", "month")).toBeCloseTo(0.034);
     expect(after.usdInr).toBe(96);
+  });
+
+  it("counts nothing from before API_USAGE_FROM (calls made with earlier API keys)", async () => {
+    const run = newRun(DEFAULT_SOURCES.slice(0, 1), { start: "", end: "" }, "Test");
+    run.stage = "completed";
+    runIds.push(run.runId);
+    await store.createRun(run);
+    const now = new Date("2026-12-12T12:00:00+05:30");
+    const op = (createdAt: string) => ({
+      key: randomUUID(),
+      runId: run.runId,
+      passId: "p",
+      stage: "verify",
+      provider: "tavily",
+      inputHash: "h",
+      status: "completed",
+      attempts: 10,
+      createdAt: new Date(createdAt),
+    });
+    vi.stubEnv("API_USAGE_FROM", "2026-12-10");
+    const before = await apiUsage(now);
+    await db().operationResult.createMany({
+      data: [op("2026-12-09T23:59:00+05:30"), op("2026-12-10T08:30:00+05:30")],
+    });
+    const after = await apiUsage(now);
+    expect(after.totals.tavily.month - before.totals.tavily.month).toBe(10);
+    expect(after.totals.tavily.week - before.totals.tavily.week).toBe(10);
+    expect(after.spendUsd.tavily.month - before.spendUsd.tavily.month).toBeCloseTo(0.075);
+    expect(after.from).toBe("2026-12-10");
   });
 });

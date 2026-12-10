@@ -102,7 +102,23 @@ export type ApiUsage = {
   spendUsd: Record<"tavily" | "gemini" | "images", Record<UsageWindow, number>>;
   /** Rupees per dollar for showing `spendUsd` (USD_INR). */
   usdInr: number;
+  /** The IST day counting starts (API_USAGE_FROM): nothing before it is counted. */
+  from: string;
 };
+
+/** When the paid Gemini and Tavily keys started (API_USAGE_FROM's default). */
+const USAGE_FROM = "2026-12-10";
+
+/** API_USAGE_FROM's IST day (YYYY-MM-DD). */
+const usageFromDay = () => serverEnv().API_USAGE_FROM ?? USAGE_FROM;
+
+/** The start of API_USAGE_FROM's IST day: calls before it were made with earlier API keys. */
+function usageFrom(): Date {
+  return new Date(`${usageFromDay()}T00:00:00+05:30`);
+}
+
+/** The later of two dates. */
+const later = (a: Date, b: Date) => (a > b ? a : b);
 
 /**
  * Records one Gemini banner picture for the usage card (kept OPERATION_KEEP_DAYS, like calls), with
@@ -127,8 +143,14 @@ export async function recordImageCall(runId: string | null, model: string): Prom
 /** The usage-card step for "Fix with AI" in the article editor (Gemini, reasoning model). */
 export const FIX_STAGE = "fix";
 
-/** Records one "Fix with AI" Gemini call for the usage card (kept OPERATION_KEEP_DAYS, like calls). */
-export async function recordFixCall(runId: string | null): Promise<void> {
+/**
+ * Records one "Fix with AI" Gemini call for the usage card (kept OPERATION_KEEP_DAYS, like calls),
+ * with its token counts and cost when Gemini answered.
+ */
+export async function recordFixCall(
+  runId: string | null,
+  usage?: Record<string, number> | null,
+): Promise<void> {
   await db().operationResult.create({
     data: {
       key: `fix:${randomUUID()}`,
@@ -139,19 +161,24 @@ export async function recordFixCall(runId: string | null): Promise<void> {
       inputHash: "",
       status: "completed",
       attempts: 1,
+      ...(usage && { usage }),
     },
   });
 }
 
-/** Paid API calls from the operation journal: today (IST), the last 7 and the last 30 days. */
+/**
+ * Paid API calls from the operation journal: today (IST), the last 7 and the last 30 days, none
+ * before API_USAGE_FROM.
+ */
 export async function apiUsage(now = new Date()): Promise<ApiUsage> {
   const todayStart = new Date(
     Date.parse(`${new Date(now.getTime() + IST_MS).toISOString().slice(0, 10)}T00:00:00+05:30`),
   );
+  const from = usageFrom();
   const since = {
-    today: todayStart,
-    week: new Date(now.getTime() - 7 * DAY_MS),
-    month: new Date(now.getTime() - 30 * DAY_MS),
+    today: later(todayStart, from),
+    week: later(new Date(now.getTime() - 7 * DAY_MS), from),
+    month: later(new Date(now.getTime() - 30 * DAY_MS), from),
   };
   const sums = await Promise.all(
     (Object.keys(since) as UsageWindow[]).map(async (w) => ({
@@ -189,6 +216,7 @@ export async function apiUsage(now = new Date()): Promise<ApiUsage> {
   return {
     spendUsd: await spend(since, env),
     usdInr: env.USD_INR ?? 96,
+    from: usageFromDay(),
     totals,
     byStage: [...stages.values()].sort((a, b) => ORDER.indexOf(a.stage) - ORDER.indexOf(b.stage)),
     tavilyMonth: {
@@ -280,11 +308,12 @@ async function spend(
   return out;
 }
 
-/** Tavily searches (HTTP attempts) since the start of the calendar month, IST. */
+/** Tavily searches (HTTP attempts) since the start of the calendar month (IST) or API_USAGE_FROM. */
 export async function tavilyUsedThisMonth(now = new Date()): Promise<number> {
   const month = new Date(now.getTime() + IST_MS).toISOString().slice(0, 7);
+  const start = later(new Date(`${month}-01T00:00:00+05:30`), usageFrom());
   const rows = await db().operationResult.aggregate({
-    where: { provider: "tavily", createdAt: { gte: new Date(`${month}-01T00:00:00+05:30`) } },
+    where: { provider: "tavily", createdAt: { gte: start } },
     _sum: { attempts: true },
   });
   return rows._sum.attempts ?? 0;

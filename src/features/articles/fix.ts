@@ -110,10 +110,13 @@ export async function fixArticle(id: string, input: unknown): Promise<FixResult>
         }))
         .filter((t) => t.passage),
     }));
+  // The last answered call's token counts and cost, for the usage card.
+  let usage: Record<string, number> | null = null;
   const access: GeminiAccess = {
     apiKey: env.GEMINI_API_KEY,
     model: env.GEMINI_MODEL_REASONING,
     spendCall: () => {},
+    onUsage: (u) => (usage = u),
   };
 
   let current: ArticleFields = fields;
@@ -145,7 +148,10 @@ export async function fixArticle(id: string, input: unknown): Promise<FixResult>
       };
     } finally {
       // Paid from the Gemini credits: counted on the /runs usage card.
-      await recordFixCall(run.runId).catch((err) => console.error("recording the fix failed", err));
+      await recordFixCall(run.runId, usage).catch((err) =>
+        console.error("recording the fix failed", err),
+      );
+      usage = null;
     }
     current = {
       ...current,
