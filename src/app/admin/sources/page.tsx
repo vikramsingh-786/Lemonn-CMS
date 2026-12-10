@@ -1,10 +1,10 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
 import { AppShell } from "@/components/layout/app-shell";
-import { Badge } from "@/components/ui/badge";
 import { formatIst } from "@/features/dashboard/format";
 import { companyListStatus } from "@/features/research/companies";
-import { configuredSources } from "@/features/research/source-settings";
+import { configuredOfficialSources, configuredSources } from "@/features/research/source-settings";
+import type { ConfiguredSource } from "@/features/research/types";
 import { requireUser } from "@/lib/auth";
 import { can } from "@/lib/roles";
 import { AdminTabs } from "../admin-tabs";
@@ -21,19 +21,29 @@ async function SourcesList() {
         Only admins can change the default sources.
       </p>
     );
-  const sources = await configuredSources();
+  const [news, official] = await Promise.all([configuredSources(), configuredOfficialSources()]);
+  return (
+    <>
+      <SourceGroup title="News sites" sources={news} />
+      <SourceGroup title="Official sources" sources={official} />
+    </>
+  );
+}
+
+function SourceGroup({ title, sources }: { title: string; sources: ConfiguredSource[] }) {
   return (
     <section className="surface-raised rounded-lg border border-border bg-card">
+      <h2 className="border-b border-border px-5 py-3 text-sm font-medium sm:px-6">
+        {title}
+        <span className="ml-2 text-xs font-normal text-muted-foreground">
+          {sources.filter((s) => s.enabled).length} of {sources.length} on
+        </span>
+      </h2>
       <ul className="divide-y divide-border">
         {sources.map((s) => (
           <li key={s.id} className="flex items-start gap-4 px-5 py-4 sm:px-6">
             <div className="min-w-0 flex-1">
-              <p className="flex flex-wrap items-center gap-2 text-sm font-medium">
-                {s.name}
-                <Badge variant={s.paidSearch ? "warning" : "neutral"}>
-                  {s.paidSearch ? "Paid search" : "News sitemap · free"}
-                </Badge>
-              </p>
+              <p className="text-sm font-medium">{s.name}</p>
               <p className="mt-0.5 font-mono text-xs break-all text-muted-foreground">{s.domain}</p>
               {s.note && <p className="mt-1 text-xs text-muted-foreground">{s.note}</p>}
             </div>
@@ -74,8 +84,9 @@ export default function SourcesPage() {
       <div>
         <h1 className="font-display text-3xl font-semibold tracking-tight sm:text-4xl">Sources</h1>
         <p className="mt-2 max-w-2xl text-sm text-muted-foreground sm:text-base">
-          Which news sources are on when anyone opens the dashboard. Editors can still switch
-          sources for one run. Changes save at once.
+          Which sources research reads: eight news sites and four official sources. News sites
+          switched on here are on when anyone opens the dashboard, and editors can still switch them
+          for one run; official sources apply to every run. Changes save at once.
         </p>
       </div>
       <Suspense fallback={<p className="text-sm text-muted-foreground">Loading sources…</p>}>

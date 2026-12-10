@@ -95,7 +95,7 @@ describe.skipIf(!hasDb)("official feeds (PostgreSQL)", () => {
   };
   beforeEach(async () => {
     fetchMock.mockReset();
-    vi.stubEnv("OFFICIAL_FEEDS_EXCHANGES", "");
+    vi.stubEnv("OFFICIAL_FEEDS_EXCHANGES", "0");
     await cleanup();
   });
   afterEach(() => vi.unstubAllEnvs());

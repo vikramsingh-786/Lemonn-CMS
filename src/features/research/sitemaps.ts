@@ -20,7 +20,6 @@ export const NEWS_SITEMAPS: Readonly<Record<string, readonly string[]>> = {
     "https://www.livemint.com/sitemap/today.xml",
     "https://www.livemint.com/sitemap/yesterday.xml",
   ],
-  "bloomberg-markets": ["https://www.bloomberg.com/sitemaps/news/latest.xml"],
   // Not today.xml/yesterday.xml: those have no publication dates.
   "fe-markets": ["https://www.financialexpress.com/news-sitemap.xml"],
   // Listed in their robots.txt (checked 11 Dec 2026).

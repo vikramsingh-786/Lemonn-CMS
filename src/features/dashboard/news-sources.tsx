@@ -74,14 +74,7 @@ export function NewsSources({
                   {String(index + 1).padStart(2, "0")}
                 </span>
                 <div className="min-w-0 flex-1">
-                  <p className="flex items-center gap-2 text-sm font-medium">
-                    <span className="truncate">{source.name}</span>
-                    {source.paidSearch && (
-                      <Badge variant="warning" className="shrink-0">
-                        Paid search
-                      </Badge>
-                    )}
-                  </p>
+                  <p className="truncate text-sm font-medium">{source.name}</p>
                   <a
                     href={source.url}
                     target="_blank"

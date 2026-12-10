@@ -96,8 +96,8 @@ const workerSchema = z.object({
     (v) => v === undefined || /^[A-Za-z0-9]{16,}$/.test(v),
     "CRON_SECRET must be at least 16 letters or digits",
   ),
-  /** "1": also poll the BSE/NSE feeds into OfficialDocument (only after a compliance OK). */
-  OFFICIAL_FEEDS_EXCHANGES: optional.transform((v) => v === "1"),
+  /** BSE and NSE feeds (with SEBI and RBI) are read unless this is "0". */
+  OFFICIAL_FEEDS_EXCHANGES: optional.transform((v) => v !== "0"),
   /**
    * Times (IST, 24-hour) at which the tick starts a research run by itself in worker mode, e.g.
    * "08:30,12:30,16:00". Unset: no scheduled runs.

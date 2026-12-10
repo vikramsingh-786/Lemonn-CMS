@@ -42,7 +42,7 @@ pnpm dev                              # http://localhost:3000
 | `GEMINI_MODEL_FAST`             | Research ranking (Step 4)   | Optional. Default `gemini-3.5-flash-lite`; falls back to legacy `GEMINI_MODEL`.                    |
 | `GEMINI_MODEL_REASONING`        | Claim verification (Step 5) | Optional. Default `gemini-3.8-flash`; matches claims to evidence.                                  |
 | `NEWS_RESEARCH_MAX_VERIFY`      | Claim verification (Step 5) | Optional. Stories verified per run, 1–20 (default 12).                                             |
-| `TAVILY_API_KEY`                | Research discovery          | Tavily Search API. Needed for Reuters (off by default) and sitemap fallback. Spends credits.                |
+| `TAVILY_API_KEY`                | Research discovery          | Tavily Search API. Needed for Reuters (off by default) and sitemap fallback. Spends credits.       |
 | `RESEARCH_DRIVER`               | Research execution          | Optional. `browser` (default: the owner's open page drives runs) or `worker` (the cron tick does). |
 | `CRON_SECRET`                   | `GET /api/research/tick`    | Required for worker mode. 16+ letters/digits; the cron-job.org job sends it as a bearer token.     |
 | `RESEARCH_SCHEDULE`             | Scheduled runs              | Optional, worker mode. IST times a run starts by itself, e.g. `08:30,12:30,16:00`.                 |
