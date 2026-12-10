@@ -1,6 +1,6 @@
 // Integration test against the QA database (TEST_DATABASE_URL, see tests/setup); skipped without one.
 import { randomUUID } from "node:crypto";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import type { ResearchDraft, ResearchRun, StoryFlag } from "@/features/research/types";
 import { candidate, record } from "./fixtures";
 
@@ -8,6 +8,7 @@ import { hasDb } from "./qa-db";
 
 const runStore = await import("@/features/research/run-store");
 const store = await import("@/features/articles/store");
+const { fixArticle } = await import("@/features/articles/fix");
 const { db } = await import("@/lib/db");
 const runIds: string[] = [];
 let userId = "";
@@ -172,6 +173,126 @@ describe.skipIf(!hasDb)("article store (PostgreSQL)", () => {
       userId,
     );
     expect(ready).toMatchObject({ ok: false, status: 422 });
+  });
+
+  it("lets the reviewer allow a failing check (approve without fixing), recorded in history; never advice", async () => {
+    const a = (await store.articleForDraft(await makeRun(), "c1", userId))!;
+    const invented = {
+      ...fieldsOf(a),
+      body: a.body + " Analysts expect revenue of Rs 9,999 crore.",
+    };
+    expect(
+      await store.saveArticle(
+        a.id,
+        { ...invented, version: 1, status: "ready", allowChecks: ["no_copying"] },
+        userId,
+      ),
+    ).toMatchObject({ ok: false, status: 422, message: expect.stringContaining("Fix or allow") });
+    // Investment advice can't be allowed.
+    expect(
+      await store.saveArticle(
+        a.id,
+        { ...invented, version: 1, status: "ready", allowChecks: ["no_advice"] },
+        userId,
+      ),
+    ).toMatchObject({ ok: false, status: 400 });
+    const ready = await store.saveArticle(
+      a.id,
+      { ...invented, version: 1, status: "ready", allowChecks: ["figures"] },
+      userId,
+    );
+    expect(ready).toMatchObject({ ok: true, article: { status: "ready" } });
+    expect(ready.ok && ready.article.history.at(-1)).toMatchObject({
+      kind: "ready",
+      note: expect.stringContaining('Allowed the failing check "figures"'),
+    });
+  });
+
+  describe("Fix with AI", () => {
+    afterEach(() => {
+      vi.unstubAllGlobals();
+      vi.unstubAllEnvs();
+    });
+
+    const gemini = (fields: Record<string, string>) =>
+      vi.fn(async () =>
+        Response.json({
+          candidates: [{ content: { parts: [{ text: JSON.stringify(fields) }] } }],
+        }),
+      );
+
+    it("rewrites what the failing checks point at, re-checks it, and saves nothing", async () => {
+      vi.stubEnv("GEMINI_API_KEY", "test-key");
+      const a = (await store.articleForDraft(await makeRun(), "c1", userId))!;
+      const invented = {
+        ...fieldsOf(a),
+        body: a.body + " Analysts expect revenue of Rs 9,999 crore.",
+      };
+      const fetch = gemini({
+        headline: a.headline,
+        summary: a.summary,
+        body: a.body,
+        seoTitle: a.seoTitle,
+        seoDescription: a.seoDescription,
+      });
+      vi.stubGlobal("fetch", fetch);
+      const result = await fixArticle(a.id, { ...invented, checks: ["figures"] });
+      expect(result).toMatchObject({
+        ok: true,
+        fixed: ["figures"],
+        remaining: [],
+        fields: { body: a.body.trim(), category: a.category },
+      });
+      expect(result.ok && result.checks.find((c) => c.check === "figures")?.passed).toBe(true);
+      // The problem and the story's evidence went to Gemini.
+      const sent = JSON.parse(
+        JSON.parse((fetch.mock.calls[0] as unknown as [string, { body: string }])[1].body)
+          .contents[0].parts[0].text,
+      );
+      expect(sent.problems).toEqual([{ check: "figures", note: expect.stringContaining("9,999") }]);
+      expect(sent.claims[0]).toMatchObject({
+        status: "verified",
+        figures: ["52%", "Rs 1,377 crore"],
+      });
+      expect((await store.getArticle(a.id))!.version).toBe(1);
+    });
+
+    it("tries once more when the fix still fails, and says what is left", async () => {
+      vi.stubEnv("GEMINI_API_KEY", "test-key");
+      const a = (await store.articleForDraft(await makeRun(), "c1", userId))!;
+      const invented = {
+        ...fieldsOf(a),
+        body: a.body + " Analysts expect revenue of Rs 9,999 crore.",
+      };
+      const fetch = gemini({
+        headline: a.headline,
+        summary: a.summary,
+        body: invented.body,
+        seoTitle: a.seoTitle,
+        seoDescription: a.seoDescription,
+      });
+      vi.stubGlobal("fetch", fetch);
+      expect(await fixArticle(a.id, { ...invented, checks: ["figures"] })).toMatchObject({
+        ok: true,
+        fixed: [],
+        remaining: ["figures"],
+      });
+      expect(fetch).toHaveBeenCalledTimes(2);
+    });
+
+    it("refuses when nothing fails, without a key, and for an approved article", async () => {
+      const a = (await store.articleForDraft(await makeRun(), "c1", userId))!;
+      vi.stubEnv("GEMINI_API_KEY", "");
+      expect(await fixArticle(a.id, fieldsOf(a))).toMatchObject({ ok: false, status: 503 });
+      vi.stubEnv("GEMINI_API_KEY", "test-key");
+      expect(await fixArticle(a.id, { ...fieldsOf(a), checks: ["figures"] })).toMatchObject({
+        ok: false,
+        status: 422,
+        message: expect.stringContaining("Nothing to fix"),
+      });
+      await store.saveArticle(a.id, { ...fieldsOf(a), version: 1, status: "ready" }, userId);
+      expect(await fixArticle(a.id, fieldsOf(a))).toMatchObject({ ok: false, status: 422 });
+    });
   });
 
   it("marks a clean verified article ready, and sends it back to editing when its text changes", async () => {

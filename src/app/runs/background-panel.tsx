@@ -10,6 +10,7 @@ const STEP_LABEL: Record<string, string> = {
   rank: "Rank",
   verify: "Verify",
   draft: "Draft",
+  fix: "AI fixes in the editor",
 };
 
 function Card({

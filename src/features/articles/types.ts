@@ -126,6 +126,25 @@ export type ArticleSaveRequest = ArticleFields & {
   confirmWarnings?: boolean;
   /** Required when rejecting: why. */
   reason?: string;
+  /**
+   * Approving: the failing blocking checks the reviewer allows (approves without fixing). Only
+   * ALLOWABLE_CHECKS; recorded in the article's history.
+   */
+  allowChecks?: DraftCheck["check"][];
+};
+
+/** "Fix with AI": the editor's current text and, optionally, which failing checks to fix. */
+export type ArticleFixRequest = ArticleFields & { checks?: DraftCheck["check"][] };
+
+/** The AI's fixed text, not saved: the editor reviews it and saves. */
+export type ArticleFixResponse = {
+  fields: ArticleFields;
+  /** The checks on the fixed text. */
+  checks: DraftCheck[];
+  /** Checks that failed before and pass now. */
+  fixed: DraftCheck["check"][];
+  /** Checks that were to be fixed and still fail. */
+  remaining: DraftCheck["check"][];
 };
 
 /** Checks that block "ready": facts and compliance. Lengths are editorial advice only. */
@@ -133,6 +152,16 @@ export const BLOCKING_CHECKS: readonly DraftCheck["check"][] = [
   "figures",
   "no_copying",
   "no_advice",
+  "no_hype",
+];
+
+/**
+ * Blocking checks a reviewer may allow: approve without fixing, when the check is wrong for this
+ * article (say a copied list of names). Investment advice always has to be fixed (SEBI).
+ */
+export const ALLOWABLE_CHECKS: readonly DraftCheck["check"][] = [
+  "figures",
+  "no_copying",
   "no_hype",
 ];
 
