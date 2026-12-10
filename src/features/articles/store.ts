@@ -852,7 +852,7 @@ export async function generateArticleImage(id: string, userId: string): Promise<
       picture = await generateGeminiImage(prompt, gemini, fetch, Math.min(60_000, left));
       // Paid from the Gemini credits: counted on the /runs usage card. A failed count never
       // loses the picture.
-      await recordImageCall(article.runId).catch((err) =>
+      await recordImageCall(article.runId, gemini.model).catch((err) =>
         console.error("recording the image call failed", err),
       );
     } catch (e) {

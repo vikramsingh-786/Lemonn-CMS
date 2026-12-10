@@ -3,6 +3,7 @@ import { z } from "zod";
 import { FetchError } from "@/lib/safe-fetch";
 import { DRAFT_LIMITS } from "./draft-limits";
 import { runOperation, type Ledger } from "./operations";
+import { geminiCallUsd } from "./pricing";
 import { TOPICS } from "./topics";
 
 const TIMEOUT_MS = 45_000;
@@ -144,7 +145,15 @@ async function geminiJson<T>(opts: {
           }
           throw new FetchError("bad_response", "Gemini returned invalid JSON");
         }
-        return { value: parsed.data, usage: tokenUsage(data?.usageMetadata) };
+        const usage = tokenUsage(data?.usageMetadata);
+        return {
+          value: parsed.data,
+          // What the call cost (millionths of a dollar), at this model's price today.
+          usage: usage && {
+            ...usage,
+            costMicroUsd: Math.round(geminiCallUsd(access.model, usage, new Date()) * 1_000_000),
+          },
+        };
       }
 
       const retryable = res.status === 429 || res.status >= 500;

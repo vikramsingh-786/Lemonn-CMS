@@ -114,4 +114,49 @@ describe.skipIf(!hasDb)("background status and API usage (PostgreSQL)", () => {
       ),
     );
   });
+
+  it("adds up money spent: Tavily per search, Gemini per call's cost or tokens, pictures", async () => {
+    vi.stubEnv("GEMINI_MODEL_REASONING", "gemini-3.8-flash");
+    const run = newRun(DEFAULT_SOURCES.slice(0, 1), { start: "", end: "" }, "Test");
+    run.stage = "completed";
+    runIds.push(run.runId);
+    await store.createRun(run);
+    const now = new Date("2026-12-10T12:00:00+05:30");
+    const op = (
+      provider: string,
+      stage: string,
+      attempts: number,
+      daysAgo: number,
+      usage?: Record<string, number>,
+    ) => ({
+      key: randomUUID(),
+      runId: run.runId,
+      passId: "p",
+      stage,
+      provider,
+      inputHash: "h",
+      status: "completed",
+      attempts,
+      createdAt: new Date(now.getTime() - daysAgo * 24 * 60 * MIN),
+      ...(usage && { usage }),
+    });
+    const before = await apiUsage(now);
+    await db().operationResult.createMany({
+      data: [
+        op("tavily", "verify", 4, 0), // 4 × $30/4000 = $0.03
+        op("gemini", "verify", 1, 0, { promptTokenCount: 10, costMicroUsd: 2_000 }), // $0.002
+        // Recorded before costs were: 1M prompt tokens at the reasoning model's $0.75.
+        op("gemini", "draft", 1, 3, { promptTokenCount: 1_000_000, thoughtsTokenCount: 0 }),
+        op("gemini", "image", 1, 0, { costMicroUsd: 34_000 }), // $0.034
+      ],
+    });
+    const after = await apiUsage(now);
+    const added = (p: "tavily" | "gemini" | "images", w: "today" | "week" | "month") =>
+      after.spendUsd[p][w] - before.spendUsd[p][w];
+    expect(added("tavily", "today")).toBeCloseTo(0.03);
+    expect(added("gemini", "today")).toBeCloseTo(0.002);
+    expect(added("gemini", "week")).toBeCloseTo(0.752);
+    expect(added("images", "month")).toBeCloseTo(0.034);
+    expect(after.usdInr).toBe(96);
+  });
 });
