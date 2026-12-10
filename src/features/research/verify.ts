@@ -57,9 +57,11 @@ import {
 
 const CONCURRENCY = 3;
 /** Per verification pass (a retry gets a fresh allowance). */
-// Sized for NEWS_RESEARCH_MAX_VERIFY stories plus up to MAX_EXTRA more (about 5 searches and 2.5
-// Gemini calls a story), so a pass can check up to 40 stories to fill the draft queue.
-const MAX_TAVILY_CALLS = 200;
+// Sized for NEWS_RESEARCH_MAX_VERIFY stories plus up to MAX_EXTRA more (about 6.5 searches and 2.5
+// Gemini calls a story since the deeper search of Dec 2026), so a pass can still check up to 40
+// stories to reach DRAFT_MIN..DRAFT_TARGET drafts. The monthly share (TAVILY_MONTHLY_LIMIT) still
+// applies on top.
+const MAX_TAVILY_CALLS = 260;
 const MAX_GEMINI_CALLS = 100;
 const TIME_LIMIT_MS = 25 * 60_000;
 /** Extra stories verified (in the same order) while the draft queue has fewer than DRAFT_TARGET. */
