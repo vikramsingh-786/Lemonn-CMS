@@ -83,6 +83,13 @@ test("there is no sign-up page; an added account signs in read-only", async ({ p
 
   await page.goto("/admin/users");
   await expect(page.getByText("Only admins can see and manage accounts.")).toBeVisible();
+
+  // An address that doesn't exist: a 404 page with the way back.
+  const missing = await page.goto("/no-such-page");
+  expect(missing?.status()).toBe(404);
+  await expect(page.getByRole("heading", { name: "Page not found" })).toBeVisible();
+  await page.getByRole("link", { name: "Dashboard" }).click();
+  await expect(page.getByRole("heading", { name: "News Research Dashboard" })).toBeVisible();
 });
 
 test("signs in with the right password only, and signs out", async ({ page }) => {
