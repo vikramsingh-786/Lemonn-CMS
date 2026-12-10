@@ -41,7 +41,7 @@ import { rememberCompanyDomain, resolveCompany } from "./companies";
 import { passIdFor, type Ledger } from "./operations";
 import { tavilyUsedThisMonth } from "./background";
 import { saveEvidence, saveRun, stepInterrupted } from "./run-store";
-import { runsLeftThisMonth, tavilyShare } from "./tavily-budget";
+import { billingMonth, runsLeftThisMonth, tavilyShare } from "./tavily-budget";
 import { searchOfficial, searchWeb, type TavilyAccess } from "./tavily";
 import {
   DRAFT_TARGET,
@@ -353,10 +353,16 @@ export async function verifyStep(run: ResearchRun, env: ServerEnv): Promise<bool
     } catch {
       // A bad schedule is reported by the tick; the share then assumes one run a day.
     }
-    const share = tavilyShare(env.TAVILY_MONTHLY_LIMIT, used, runsLeftThisMonth(new Date(), times));
+    // The billing month (the plan renews on the day it started, API_USAGE_FROM), not the calendar one.
+    const cycle = billingMonth(new Date(), env.API_USAGE_FROM);
+    const share = tavilyShare(
+      env.TAVILY_MONTHLY_LIMIT,
+      used,
+      runsLeftThisMonth(new Date(), times, undefined, cycle.end),
+    );
     pass.tavilyCap = run.counts.searchesUsed + share;
     if (share === 0)
-      pass.tavilyOut = `this month's Tavily budget (${env.TAVILY_MONTHLY_LIMIT} searches, TAVILY_MONTHLY_LIMIT) is used up; it resets on the 1st`;
+      pass.tavilyOut = `this month's Tavily budget (${env.TAVILY_MONTHLY_LIMIT} searches, TAVILY_MONTHLY_LIMIT) is used up; it renews on ${cycle.end}`;
   }
   const started = Date.now();
   const limit = env.NEWS_RESEARCH_MAX_VERIFY;

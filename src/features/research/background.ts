@@ -8,6 +8,7 @@ import { db } from "@/lib/db";
 import { serverEnv, workerEnv } from "@/lib/env";
 import { geminiCallUsd, imageUsd, TAVILY_SEARCH_USD } from "./pricing";
 import { nextSlot } from "./schedule";
+import { billingMonth, USAGE_FROM } from "./tavily-budget";
 
 /** The trigger calls every 5 minutes; this long without a call means it has probably stopped. */
 export const TICK_STALE_MS = 15 * 60_000;
@@ -97,7 +98,7 @@ export type ApiUsage = {
   /** Last 30 days by pipeline step (research steps only). */
   byStage: { stage: string; tavily: number; gemini: number }[];
   /** Tavily searches this calendar month (IST) and TAVILY_MONTHLY_LIMIT (null: no limit set). */
-  tavilyMonth: { used: number; limit: number | null };
+  tavilyMonth: { used: number; limit: number | null; start: string; end: string };
   /** Money spent (USD, estimated from list prices), same windows as `totals`. */
   spendUsd: Record<"tavily" | "gemini" | "images", Record<UsageWindow, number>>;
   /** Rupees per dollar for showing `spendUsd` (USD_INR). */
@@ -105,9 +106,6 @@ export type ApiUsage = {
   /** The IST day counting starts (API_USAGE_FROM): nothing before it is counted. */
   from: string;
 };
-
-/** When the paid Gemini and Tavily keys started (API_USAGE_FROM's default). */
-const USAGE_FROM = "2026-12-10";
 
 /** API_USAGE_FROM's IST day (YYYY-MM-DD). */
 const usageFromDay = () => serverEnv().API_USAGE_FROM ?? USAGE_FROM;
@@ -221,6 +219,7 @@ export async function apiUsage(now = new Date()): Promise<ApiUsage> {
     byStage: [...stages.values()].sort((a, b) => ORDER.indexOf(a.stage) - ORDER.indexOf(b.stage)),
     tavilyMonth: {
       used: await tavilyUsedThisMonth(now),
+      ...billingMonth(now, usageFromDay()),
       limit: env.TAVILY_MONTHLY_LIMIT ?? null,
     },
   };
@@ -308,10 +307,13 @@ async function spend(
   return out;
 }
 
-/** Tavily searches (HTTP attempts) since the start of the calendar month (IST) or API_USAGE_FROM. */
+/**
+ * Tavily searches (HTTP attempts) this billing month: since the plan last renewed (it renews on
+ * API_USAGE_FROM's day of the month, e.g. the 10th), and never before API_USAGE_FROM.
+ */
 export async function tavilyUsedThisMonth(now = new Date()): Promise<number> {
-  const month = new Date(now.getTime() + IST_MS).toISOString().slice(0, 7);
-  const start = later(new Date(`${month}-01T00:00:00+05:30`), usageFrom());
+  const cycle = billingMonth(now, usageFromDay());
+  const start = later(new Date(`${cycle.start}T00:00:00+05:30`), usageFrom());
   const rows = await db().operationResult.aggregate({
     where: { provider: "tavily", createdAt: { gte: start } },
     _sum: { attempts: true },
