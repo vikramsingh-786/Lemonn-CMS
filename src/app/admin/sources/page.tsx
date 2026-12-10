@@ -84,7 +84,7 @@ export default function SourcesPage() {
       <div>
         <h1 className="font-display text-3xl font-semibold tracking-tight sm:text-4xl">Sources</h1>
         <p className="mt-2 max-w-2xl text-sm text-muted-foreground sm:text-base">
-          Which sources research reads: six news sites and four official sources. News sites
+          Which sources research reads: eight news sites and four official sources. News sites
           switched on here are on when anyone opens the dashboard, and editors can still switch them
           for one run; official sources apply to every run. Changes save at once.
         </p>

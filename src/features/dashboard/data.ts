@@ -14,7 +14,7 @@ export function sourceDomain(source: Pick<NewsSource, "url">): string {
   return new URL(source.url).hostname.replace(/^www\./, "");
 }
 
-// The six news sites research reads (and four official sources: official-discovery.ts). Admins
+// The eight news sites research reads (and four official sources: official-discovery.ts). Admins
 // switch any on or off on /admin/sources (a choice there overrides `enabled`).
 // Discovery reads a source's news sitemap and searches it with Tavily only when it has none or the
 // sitemap fails (each run's source coverage says which). Regulators' and exchanges' own feeds are
@@ -49,6 +49,18 @@ export const DEFAULT_SOURCES: readonly NewsSource[] = [
     id: "fe-markets",
     name: "Financial Express Markets",
     url: "https://www.financialexpress.com/market/",
+    enabled: true,
+  },
+  {
+    id: "business-today",
+    name: "Business Today",
+    url: "https://www.businesstoday.in/markets",
+    enabled: true,
+  },
+  {
+    id: "zee-business",
+    name: "Zee Business",
+    url: "https://www.zeebiz.com/markets",
     enabled: true,
   },
 ];

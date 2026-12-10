@@ -17,7 +17,7 @@ afterAll(async () => {
 describe.skipIf(!hasDb)("source defaults (PostgreSQL)", () => {
   it("uses the code default until an admin chooses, then the admin's choice", async () => {
     await db().sourceSetting.deleteMany();
-    // Six news sites and four official sources, all on; every news site has a free sitemap.
+    // Eight news sites and four official sources, all on; every news site has a free sitemap.
     const news = await configuredSources();
     expect(news.map((s) => s.id)).toEqual([
       "moneycontrol",
@@ -26,6 +26,8 @@ describe.skipIf(!hasDb)("source defaults (PostgreSQL)", () => {
       "cnbctv18",
       "mint-markets",
       "fe-markets",
+      "business-today",
+      "zee-business",
     ]);
     expect(news.every((s) => s.enabled && !s.paidSearch)).toBe(true);
     const official = await configuredOfficialSources();
