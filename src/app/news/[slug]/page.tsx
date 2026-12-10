@@ -1,161 +1,117 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { ArrowRight, ChevronDown } from "lucide-react";
-import { getTestPage, listTestPages } from "@/features/articles/store";
-import { Banner, Crumbs, Meta, NewsFrame } from "@/features/articles/news-view";
+import { ArrowLeft, PenLine } from "lucide-react";
+import { AppShell } from "@/components/layout/app-shell";
+import { Badge } from "@/components/ui/badge";
+import { getTestPage } from "@/features/articles/store";
+import { formatIst } from "@/features/dashboard/format";
 import { requireUser } from "@/lib/auth";
 import { can } from "@/lib/roles";
 
-export const metadata: Metadata = { title: "Lemonn News (test) · Lemonn Newsroom" };
+export const metadata: Metadata = { title: "News (test) · Lemonn Newsroom" };
 
 /** Blocking route: an unknown slug answers with a real 404 before anything is streamed. */
 export const instant = false;
 
-/** The article body (the same HTML WordPress gets), styled like the website. */
+/** The article's body as WordPress gets it, styled like a news page. */
 const BODY =
-  "text-[17px] leading-[1.75] text-neutral-800 [&_a]:text-blue-700 [&_a]:underline [&_blockquote]:my-6 [&_blockquote]:border-l-4 [&_blockquote]:border-neutral-200 [&_blockquote]:pl-5 [&_blockquote]:text-neutral-600 [&_h2]:mt-10 [&_h2]:mb-4 [&_h2]:text-2xl [&_h2]:font-bold [&_h2]:tracking-tight [&_h2]:text-neutral-900 [&_h3]:mt-7 [&_h3]:mb-3 [&_h3]:text-xl [&_h3]:font-semibold [&_h3]:text-neutral-900 [&_li]:my-2 [&_li]:pl-1 [&_ol]:my-5 [&_ol]:list-decimal [&_ol]:pl-6 [&_p]:my-5 [&_strong]:font-semibold [&_strong]:text-neutral-900 [&_ul]:my-5 [&_ul]:list-disc [&_ul]:pl-6";
+  "text-[15px] leading-7 text-foreground [&_a]:underline [&_blockquote]:my-4 [&_blockquote]:border-l-2 [&_blockquote]:border-border [&_blockquote]:pl-4 [&_h2]:mt-8 [&_h2]:mb-3 [&_h2]:font-display [&_h2]:text-xl [&_h2]:font-semibold [&_h2]:tracking-tight [&_h3]:mt-5 [&_h3]:mb-1.5 [&_h3]:text-base [&_h3]:font-semibold [&_li]:my-1 [&_ol]:my-4 [&_ol]:list-decimal [&_ol]:pl-6 [&_p]:my-4 [&_ul]:my-4 [&_ul]:list-disc [&_ul]:pl-6 [&_p:has(em:only-child)]:text-sm [&_p:has(em:only-child)]:text-muted-foreground";
 
 export default async function NewsStoryPage({ params }: PageProps<"/news/[slug]">) {
   const { slug } = await params;
   const user = await requireUser(`/news/${slug}`);
   const page = await getTestPage(slug);
   if (!page) notFound();
-  const { article, html, sourceHtml, disclaimer, faqs, readMinutes, wordpressSlug } = page;
-  const more = (await listTestPages()).filter((s) => s.id !== article.id).slice(0, 5);
-  const at = article.testPage?.publishedAt ?? article.updatedAt;
+  const { article, html, wordpressSlug } = page;
 
   return (
-    <NewsFrame editHref={can(user.role, "articles:edit") ? `/articles/${article.id}` : undefined}>
-      <div className="grid gap-14 lg:grid-cols-[minmax(0,1fr)_320px]">
-        <article className="min-w-0">
-          <Crumbs current={article.headline} />
-          <div className="mt-6 flex flex-wrap items-center gap-3">
-            <span className="rounded-full bg-blue-50 px-3 py-1 text-xs font-medium text-blue-700">
-              Lemonn News
+    <AppShell>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <Link
+          href="/news"
+          className="inline-flex items-center gap-1.5 rounded text-sm text-muted-foreground hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+        >
+          <ArrowLeft aria-hidden className="size-4" />
+          News
+        </Link>
+        {can(user.role, "articles:edit") && (
+          <Link
+            href={`/articles/${article.id}`}
+            className="inline-flex items-center gap-1.5 rounded text-sm font-medium hover:underline focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+          >
+            <PenLine aria-hidden className="size-4" />
+            Edit article
+          </Link>
+        )}
+      </div>
+
+      <p className="rounded-2xl bg-warning-soft px-4 py-3 text-sm text-warning">
+        Test page: only signed-in CMS users can see it. Nothing here is on lemonn.co.in or in
+        WordPress{article.status !== "ready" ? ", and the article is not approved yet" : ""}.
+      </p>
+
+      <article className="mx-auto flex w-full max-w-3xl flex-col gap-5">
+        <header className="flex flex-col gap-3">
+          <div className="flex flex-wrap items-center gap-2 text-xs">
+            <Badge variant="outline">{article.category}</Badge>
+            <span className="text-muted-foreground">
+              Test published {formatIst(article.testPage?.publishedAt ?? null)}
             </span>
-            <Meta at={at} minutes={readMinutes} className="text-sm text-neutral-500" />
-            {article.status !== "ready" && (
-              <span className="rounded-full bg-amber-100 px-3 py-1 text-xs font-medium text-amber-800">
-                Not approved yet
-              </span>
-            )}
           </div>
-          <h1 className="mt-5 text-3xl leading-[1.15] font-bold tracking-tight sm:text-[42px]">
+          <h1 className="font-display text-3xl leading-tight font-semibold tracking-tight sm:text-4xl">
             {article.headline}
           </h1>
-          <p className="mt-5 text-lg leading-relaxed text-neutral-600 sm:text-xl">
-            {article.summary}
-          </p>
-          <Banner
-            id={article.id}
-            version={article.image?.createdAt ?? null}
+          <p className="text-base text-muted-foreground sm:text-lg">{article.summary}</p>
+        </header>
+
+        {article.image ? (
+          // eslint-disable-next-line @next/next/no-img-element -- served by our own API, signed-in only
+          <img
+            src={`/api/articles/${article.id}/image?v=${encodeURIComponent(article.image.createdAt)}`}
             alt={article.headline}
-            className="mt-8 aspect-[1200/630] w-full rounded-2xl"
+            className="aspect-[1200/630] w-full rounded-lg object-cover"
           />
-
-          <div className={`mt-6 ${BODY}`} dangerouslySetInnerHTML={{ __html: html }} />
-
-          <div className="mt-10 border-y border-neutral-200 py-6 text-sm leading-relaxed text-neutral-500">
-            {/* Built from verification's records and escaped: never raw input. */}
-            <div
-              className="[&_a]:text-blue-700 [&_a]:underline [&_em]:not-italic"
-              dangerouslySetInnerHTML={{ __html: sourceHtml }}
-            />
-            <p className="mt-3">{disclaimer}</p>
+        ) : (
+          <div className="grid aspect-[1200/630] w-full place-items-center rounded-lg bg-muted text-sm text-muted-foreground">
+            No banner image yet: approve the article and press Generate image.
           </div>
+        )}
 
-          {faqs.length > 0 && (
-            <section aria-labelledby="faqs" className="mt-10">
-              <h2 id="faqs" className="text-2xl font-bold tracking-tight">
-                FAQs
-              </h2>
-              <div className="mt-5 flex flex-col gap-3">
-                {faqs.map((f) => (
-                  <details key={f.question} className="group rounded-xl bg-neutral-100">
-                    <summary className="flex cursor-pointer list-none items-center justify-between gap-4 px-6 py-5 text-[17px] font-semibold [&::-webkit-details-marker]:hidden">
-                      {f.question}
-                      <ChevronDown
-                        aria-hidden
-                        className="size-5 shrink-0 transition-transform group-open:rotate-180"
-                      />
-                    </summary>
-                    <div
-                      className="px-6 pb-5 text-[16px] leading-relaxed text-neutral-700 [&_p]:my-2"
-                      dangerouslySetInnerHTML={{ __html: f.answerHtml }}
-                    />
-                  </details>
-                ))}
-              </div>
-            </section>
-          )}
+        {/* The same HTML WordPress receives: built from the escaped Markdown subset, never raw input. */}
+        <div className={BODY} dangerouslySetInnerHTML={{ __html: html }} />
 
-          {article.tags.length > 0 && (
-            <div className="mt-10 flex flex-wrap gap-2">
-              {article.tags.map((t) => (
-                <span
-                  key={t}
-                  className="rounded-full border border-neutral-200 px-3 py-1 text-xs text-neutral-600"
-                >
-                  {t}
-                </span>
-              ))}
-            </div>
-          )}
+        {article.tags.length > 0 && (
+          <div className="flex flex-wrap gap-2 border-t border-border pt-4">
+            {article.tags.map((t) => (
+              <Badge key={t} variant="neutral">
+                {t}
+              </Badge>
+            ))}
+          </div>
+        )}
+      </article>
 
-          <section className="mt-12 rounded-2xl border border-neutral-200 p-6">
-            <h2 className="text-sm font-semibold text-neutral-500">
-              How it shows in Google search
-            </h2>
-            <p className="mt-3 truncate text-xs text-neutral-500">
-              lemonn.co.in › news › {wordpressSlug}
-            </p>
-            <p className="mt-1 text-lg leading-snug text-[#1a0dab]">
-              {article.seoTitle || article.headline}
-            </p>
-            <p className="mt-1 text-sm text-neutral-600">{article.seoDescription}</p>
-          </section>
-        </article>
-
-        <aside className="lg:pt-1">
-          <h2 className="text-xl font-bold tracking-tight">More News</h2>
-          {more.length === 0 ? (
-            <p className="mt-4 text-sm text-neutral-500">No other test stories yet.</p>
-          ) : (
-            <ul className="mt-5 flex flex-col gap-5">
-              {more.map((s) => (
-                <li key={s.id}>
-                  <Link href={`/news/${s.slug}`} className="group flex gap-3">
-                    <Banner
-                      id={s.id}
-                      version={s.imageVersion}
-                      alt=""
-                      className="aspect-[3/2] w-24 shrink-0 rounded-lg"
-                    />
-                    <div className="min-w-0">
-                      <p className="line-clamp-2 text-sm leading-snug font-semibold group-hover:underline">
-                        {s.headline}
-                      </p>
-                      <Meta
-                        at={s.publishedAt}
-                        minutes={s.readMinutes}
-                        className="mt-1.5 text-xs text-neutral-500"
-                      />
-                    </div>
-                  </Link>
-                </li>
-              ))}
-            </ul>
-          )}
-          <Link
-            href="/news"
-            className="mt-6 inline-flex items-center gap-1 text-sm font-semibold text-blue-700 hover:underline"
-          >
-            View all news
-            <ArrowRight aria-hidden className="size-4" />
-          </Link>
-        </aside>
-      </div>
-    </NewsFrame>
+      <section
+        aria-labelledby="seo-heading"
+        className="mx-auto w-full max-w-3xl rounded-lg border border-border bg-card p-5"
+      >
+        <h2 id="seo-heading" className="text-sm font-semibold">
+          How it shows in Google search
+        </h2>
+        <div className="mt-3 flex flex-col gap-1">
+          <p className="truncate text-xs text-muted-foreground">
+            lemonn.co.in › news › {wordpressSlug}
+          </p>
+          <p className="text-lg leading-snug text-[#1a0dab] dark:text-[#8ab4f8]">
+            {article.seoTitle || article.headline}
+          </p>
+          <p className="text-sm text-muted-foreground">{article.seoDescription}</p>
+        </div>
+        <p className="mt-3 text-xs text-muted-foreground">
+          The website address shown is an example; WordPress sets the real one from the headline.
+        </p>
+      </section>
+    </AppShell>
   );
 }
