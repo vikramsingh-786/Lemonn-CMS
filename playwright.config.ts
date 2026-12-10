@@ -1,8 +1,8 @@
 import { defineConfig, devices } from "@playwright/test";
 
 /**
- * End-to-end smoke tests (tests/e2e) in a real browser against the app. The app under test writes
- * accounts to its database, so it only ever runs on the QA database (TEST_DATABASE_URL, a name
+ * End-to-end smoke tests (tests/e2e) in a real browser against the app. The tests add an account to
+ * the database, so it only ever runs on the QA database (TEST_DATABASE_URL, a name
  * ending in "_qa"), never DATABASE_URL. Locally it starts `next dev`; in CI it starts the production
  * build (`next start`) that the build step made.
  */
@@ -41,8 +41,7 @@ export default defineConfig({
     timeout: 120_000,
     env: {
       DATABASE_URL: qa,
-      // Any email may sign up in tests; runs are driven by the page (no tick).
-      SIGNUP_ALLOWED_DOMAINS: "",
+      // Runs are driven by the page (no tick).
       RESEARCH_DRIVER: "browser",
     },
   },

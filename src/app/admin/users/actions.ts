@@ -132,3 +132,46 @@ export async function setActive(userId: string, active: boolean): Promise<RoleCh
   revalidatePath("/admin/users");
   return { error: null };
 }
+
+const newUserSchema = z.object({
+  name: z.string().trim().min(1, "Enter their name.").max(80, "Use at most 80 characters."),
+  email: z.string().trim().toLowerCase().email("Enter a valid email address.").max(200),
+  role: z.enum(ROLES, "Pick a role."),
+  password: z
+    .string()
+    .min(PASSWORD_MIN, `Use at least ${PASSWORD_MIN} characters.`)
+    .max(200, "Use at most 200 characters."),
+});
+
+/**
+ * Adds an account (there is no self sign-up: only admins add people). The admin tells them the
+ * email and temporary password; they change it on their Account page.
+ */
+export async function createUser(input: {
+  name: string;
+  email: string;
+  role: string;
+  password: string;
+}): Promise<RoleChangeResult> {
+  const me = await getCurrentUser();
+  if (!me) return { error: "Your session has ended. Sign in again." };
+  if (!can(me.role, "users:manage")) return { error: "Only admins can add accounts." };
+  const parsed = newUserSchema.safeParse(input);
+  if (!parsed.success) return { error: parsed.error.issues[0]?.message ?? "Check the form." };
+  const { name, email, role, password } = parsed.data;
+  if (password.toLowerCase().includes(email.split("@")[0]!.toLowerCase()))
+    return { error: "Don't use their email name in the password." };
+  if (await db().user.findUnique({ where: { email }, select: { id: true } }))
+    return { error: "An account with this email already exists." };
+  try {
+    await db().user.create({
+      data: { name, email, role, passwordHash: await hashPassword(password) },
+    });
+  } catch (e) {
+    if ((e as { code?: string }).code === "P2002")
+      return { error: "An account with this email already exists." };
+    throw e;
+  }
+  revalidatePath("/admin/users");
+  return { error: null };
+}

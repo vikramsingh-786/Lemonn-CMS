@@ -67,7 +67,6 @@ See [.env.example](.env.example). All variables are server-only; never prefix se
 | `GEMINI_MODEL_FAST`             | Optional                               | Default `gemini-3.5-flash-lite`                        |
 | `GEMINI_MODEL_REASONING`        | Optional                               | Default `gemini-3.8-flash`                             |
 | `NEWS_RESEARCH_MAX_VERIFY`      | Optional                               | Stories verified per run, 1–20 (default 12)            |
-| `SIGNUP_ALLOWED_DOMAINS`        | Optional                               | Email domains that may sign up (e.g. `lemonn.co.in`)   |
 | `RESEARCH_DRIVER`               | Optional                               | `worker`: runs continue in the background (tick)       |
 | `CRON_SECRET`                   | Worker mode                            | 16+ letters/digits; the tick's bearer secret           |
 | `RESEARCH_SCHEDULE`             | Optional, worker mode                  | IST times for scheduled runs, e.g. `08:30,12:30,16:00` |

@@ -1,7 +1,6 @@
 "use client";
 
 import { useActionState } from "react";
-import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { login, type AuthFormState } from "./actions";
@@ -48,16 +47,7 @@ export function LoginForm() {
         </Button>
       </form>
       <p className="mt-5 text-center text-sm text-muted-foreground">
-        New here?{" "}
-        <Link
-          href={`/signup?next=${encodeURIComponent(next)}`}
-          className="font-medium text-foreground underline-offset-4 hover:underline"
-        >
-          Create an account
-        </Link>
-      </p>
-      <p className="mt-2 text-center text-xs text-muted-foreground">
-        Forgot your password? Ask an admin to set a new one.
+        No account yet, or forgot your password? Ask an admin: they add accounts and set passwords.
       </p>
     </>
   );

@@ -24,15 +24,6 @@ const schema = z
     GEMINI_MODEL: optional,
     GEMINI_MODEL_FAST: optional,
     GEMINI_MODEL_REASONING: modelId("GEMINI_MODEL_REASONING", "gemini-3.8-flash"),
-    /** Comma-separated email domains allowed to sign up (e.g. "lemonn.co.in"); unset = anyone. */
-    SIGNUP_ALLOWED_DOMAINS: optional.transform((v) =>
-      v
-        ? v
-            .split(",")
-            .map((d) => d.trim().toLowerCase().replace(/^@/, ""))
-            .filter(Boolean)
-        : undefined,
-    ),
     /**
      * Tavily searches allowed per calendar month (IST), e.g. 1000 on the free plan: each
      * verification pass gets an equal share of what is left for the month's remaining scheduled

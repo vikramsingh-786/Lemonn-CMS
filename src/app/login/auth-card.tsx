@@ -3,7 +3,7 @@ import { BrandMark } from "@/components/layout/brand";
 import { ThemeToggle } from "@/components/layout/theme-toggle";
 import { getCurrentUser, safeNextPath } from "@/lib/auth";
 
-/** Layout shared by /login and /signup. */
+/** Layout of the sign-in page. */
 export function AuthCard({
   title,
   intro,

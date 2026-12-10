@@ -170,8 +170,6 @@ export const LIMITS = {
   email: { max: 20, windowMs: 15 * 60_000 },
   /** Sign-ins from one network address (any email). */
   ip: { max: 30, windowMs: 15 * 60_000 },
-  /** New accounts (and attempts at them) from one network address. */
-  signup: { max: 5, windowMs: 60 * 60_000 },
 } as const;
 
 /**

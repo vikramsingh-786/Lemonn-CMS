@@ -60,9 +60,9 @@ All variables are server-only. Validate new ones with Zod on the server and add 
 - After editing the schema: `pnpm db:migrate` (needs a local database), then commit the migration.
 - Deployed databases: run `pnpm db:deploy` (`prisma migrate deploy`) against them before or during
   each deploy; it applies committed migrations only.
-- First admin: sign up at `/signup`, then in the database run
-  `UPDATE "User" SET role = 'admin' WHERE email = 'you@example.com';`. After that, admins change roles on
-  `/admin/users`.
+- First admin: `node scripts/add-user.mjs you@example.com "Your Name" admin` (uses `DATABASE_URL`,
+  asks for the password). There is no self sign-up: after that, admins add people and change
+  roles on `/admin/users`.
   Role changes apply on the next request; no sign-out needed.
 - The generated client lives in `src/generated/prisma` and is not committed.
 

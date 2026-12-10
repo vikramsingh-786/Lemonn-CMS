@@ -45,7 +45,6 @@ const env: ServerEnv = {
   GEMINI_MODEL_FAST: "fast",
   GEMINI_MODEL_REASONING: "reason",
   NEWS_RESEARCH_MAX_VERIFY: 3,
-  SIGNUP_ALLOWED_DOMAINS: undefined,
 };
 
 const COMPANIES = { c1: "TVS Motor Company", c2: "Meesho", c3: "Info Edge" } as const;

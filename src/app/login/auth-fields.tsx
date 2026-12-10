@@ -6,7 +6,7 @@ import { Eye, EyeOff } from "lucide-react";
 const INPUT =
   "h-10 w-full rounded-md border border-input bg-card px-3 text-sm font-normal focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none";
 
-/** A labelled text/email input for the sign-in and sign-up forms. */
+/** A labelled text/email input for the sign-in form. */
 export function TextField({
   name,
   label,

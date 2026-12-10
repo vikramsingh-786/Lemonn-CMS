@@ -28,8 +28,8 @@ export function proxy(request: NextRequest) {
 }
 
 export const config = {
-  // Everything except exactly /login and /signup, Next's assets and static files.
+  // Everything except exactly /login, Next's assets and static files.
   matcher: [
-    "/((?!(?:login|signup)(?:/|$)|_next/static|_next/image|favicon\\.ico|.*\\.(?:svg|png|jpg|jpeg|gif|webp|ico)$).*)",
+    "/((?!login(?:/|$)|_next/static|_next/image|favicon\\.ico|.*\\.(?:svg|png|jpg|jpeg|gif|webp|ico)$).*)",
   ],
 };

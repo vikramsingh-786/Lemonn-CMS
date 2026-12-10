@@ -203,7 +203,7 @@ model Session {
   @@index([userId])
 }
 
-/// Failed sign-ins and sign-ups, for attempt limiting ("ip:<address>" or "email:<address>").
+/// Failed sign-ins, for attempt limiting ("ip:<address>" or "email:<address>").
 model LoginAttempt {
   id        String   @id @default(uuid()) @db.Uuid
   key       String

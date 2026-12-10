@@ -28,9 +28,8 @@ const { hashPassword, verifyPassword, DUMMY_HASH } = await import("@/lib/passwor
 const { can, toRole } = await import("@/lib/roles");
 const auth = await import("@/lib/auth");
 const { login } = await import("@/app/login/actions");
-const { signup } = await import("@/app/signup/actions");
 const { changePassword } = await import("@/app/account/actions");
-const { setRole, setPassword, setActive } = await import("@/app/admin/users/actions");
+const { setRole, setPassword, setActive, createUser } = await import("@/app/admin/users/actions");
 const { db } = await import("@/lib/db");
 const { SESSION_COOKIE } = await import("@/lib/session-cookie");
 
@@ -52,6 +51,15 @@ const redirectOf = async (p: Promise<unknown>) => {
     return { redirect: (e as Error).message.replace("REDIRECT ", "") };
   }
 };
+
+/** An account as an admin adds it (there is no self sign-up), signed in on this device (the jar). */
+async function signUp(name: string, email: string, password: string) {
+  const user = await db().user.create({
+    data: { name, email, passwordHash: await hashPassword(password) },
+  });
+  await auth.createSession(user.id);
+  return user;
+}
 
 beforeEach(() => {
   jar.clear();
@@ -88,15 +96,9 @@ describe("roles", () => {
 });
 
 describe.skipIf(!hasDb)("accounts and sessions (PostgreSQL)", () => {
-  it("signs up as read-only, signs in, and ends the session for real on sign-out", async () => {
+  it("an added account is read-only by default, and sign-out ends the session for real", async () => {
     const email = newEmail();
-    const up = await redirectOf(
-      signup(
-        { error: null },
-        form({ name: "Asha Rao", email, password: "a long passphrase here", next: "/articles" }),
-      ),
-    );
-    expect(up.redirect).toBe("/articles");
+    await signUp("Asha Rao", email, "a long passphrase here");
     expect(await auth.getCurrentUser()).toMatchObject({ email, name: "Asha Rao", role: "user" });
 
     const token = jar.get(SESSION_COOKIE)!;
@@ -108,9 +110,7 @@ describe.skipIf(!hasDb)("accounts and sessions (PostgreSQL)", () => {
 
   it("applies a role change in the database on the very next request", async () => {
     const email = newEmail();
-    await redirectOf(
-      signup({ error: null }, form({ name: "Dev", email, password: "another long passphrase" })),
-    );
+    await redirectOf(signUp("Dev", email, "another long passphrase"));
     expect((await auth.getCurrentUser())?.role).toBe("user");
     await db().user.update({ where: { email }, data: { role: "team" } });
     expect((await auth.getCurrentUser())?.role).toBe("team");
@@ -118,18 +118,11 @@ describe.skipIf(!hasDb)("accounts and sessions (PostgreSQL)", () => {
 
   it("lets only admins change roles, never their own, and only to a known role", async () => {
     const other = newEmail();
-    await redirectOf(
-      signup(
-        { error: null },
-        form({ name: "Other", email: other, password: "other long passphrase" }),
-      ),
-    );
+    await redirectOf(signUp("Other", other, "other long passphrase"));
     const otherId = (await auth.getCurrentUser())!.id;
     jar.clear();
     const email = newEmail();
-    await redirectOf(
-      signup({ error: null }, form({ name: "Boss", email, password: "boss long passphrase" })),
-    );
+    await redirectOf(signUp("Boss", email, "boss long passphrase"));
     const me = (await auth.getCurrentUser())!;
 
     expect((await setRole(otherId, "team")).error).toContain("Only admins");
@@ -147,9 +140,7 @@ describe.skipIf(!hasDb)("accounts and sessions (PostgreSQL)", () => {
   it("answers 401 without a session and 403 when the role lacks the permission", async () => {
     expect((await auth.requireApi()).denied?.status).toBe(401);
     const email = newEmail();
-    await redirectOf(
-      signup({ error: null }, form({ name: "Reader", email, password: "reader passphrase 123" })),
-    );
+    await redirectOf(signUp("Reader", email, "reader passphrase 123"));
     const denied = (await auth.requireApi("research:run")).denied!;
     expect(denied.status).toBe(403);
     expect((await denied.json()).error.message).toContain("Read-only");
@@ -158,9 +149,7 @@ describe.skipIf(!hasDb)("accounts and sessions (PostgreSQL)", () => {
 
   it("ends expired sessions", async () => {
     const email = newEmail();
-    await redirectOf(
-      signup({ error: null }, form({ name: "Old", email, password: "expiring passphrase" })),
-    );
+    await redirectOf(signUp("Old", email, "expiring passphrase"));
     const user = await db().user.findUniqueOrThrow({ where: { email } });
     await db().session.updateMany({
       where: { userId: user.id },
@@ -172,9 +161,7 @@ describe.skipIf(!hasDb)("accounts and sessions (PostgreSQL)", () => {
 
   it("rejects wrong passwords and unknown emails alike, then limits attempts per email", async () => {
     const email = newEmail();
-    await redirectOf(
-      signup({ error: null }, form({ name: "Target", email, password: "target passphrase 1" })),
-    );
+    await redirectOf(signUp("Target", email, "target passphrase 1"));
     jar.clear();
     expect((await login({ error: null }, form({ email: newEmail(), password: "x" }))).error).toBe(
       "Wrong email or password.",
@@ -193,9 +180,7 @@ describe.skipIf(!hasDb)("accounts and sessions (PostgreSQL)", () => {
 
   it("signs in with the right password and returns to the requested page", async () => {
     const email = newEmail();
-    await redirectOf(
-      signup({ error: null }, form({ name: "Back", email, password: "come back passphrase" })),
-    );
+    await redirectOf(signUp("Back", email, "come back passphrase"));
     jar.clear();
     const res = await redirectOf(
       login(
@@ -216,9 +201,7 @@ describe.skipIf(!hasDb)("accounts and sessions (PostgreSQL)", () => {
 
   it("changing the password signs out the account's other devices but keeps this one", async () => {
     const email = newEmail();
-    await redirectOf(
-      signup({ error: null }, form({ name: "Two Devices", email, password: "first passphrase 1" })),
-    );
+    await redirectOf(signUp("Two Devices", email, "first passphrase 1"));
     const laptop = jar.get(SESSION_COOKIE)!;
     jar.clear();
     await redirectOf(login({ error: null }, form({ email, password: "first passphrase 1" })));
@@ -248,17 +231,10 @@ describe.skipIf(!hasDb)("accounts and sessions (PostgreSQL)", () => {
 
   it("lets an admin set another account's password, signing that account out everywhere", async () => {
     const email = newEmail();
-    await redirectOf(
-      signup({ error: null }, form({ name: "Locked", email, password: "forgotten passphrase" })),
-    );
+    await redirectOf(signUp("Locked", email, "forgotten passphrase"));
     const userId = (await auth.getCurrentUser())!.id;
     jar.clear();
-    await redirectOf(
-      signup(
-        { error: null },
-        form({ name: "Admin", email: newEmail(), password: "admin long passphrase" }),
-      ),
-    );
+    await redirectOf(signUp("Admin", newEmail(), "admin long passphrase"));
     const me = (await auth.getCurrentUser())!;
 
     expect((await setPassword(userId, "a brand new passphrase")).error).toContain("Only admins");
@@ -277,18 +253,11 @@ describe.skipIf(!hasDb)("accounts and sessions (PostgreSQL)", () => {
 
   it("deactivates an account: sessions end, sign-in is refused, history stays; then reactivates", async () => {
     const email = newEmail();
-    await redirectOf(
-      signup({ error: null }, form({ name: "Leaver", email, password: "leaving passphrase 1" })),
-    );
+    await redirectOf(signUp("Leaver", email, "leaving passphrase 1"));
     const leaverId = (await auth.getCurrentUser())!.id;
     const leaverToken = jar.get(SESSION_COOKIE)!;
     jar.clear();
-    await redirectOf(
-      signup(
-        { error: null },
-        form({ name: "Admin", email: newEmail(), password: "admin long passphrase" }),
-      ),
-    );
+    await redirectOf(signUp("Admin", newEmail(), "admin long passphrase"));
     const me = (await auth.getCurrentUser())!;
 
     expect((await setActive(leaverId, false)).error).toContain("Only admins");
@@ -328,21 +297,11 @@ describe.skipIf(!hasDb)("accounts and sessions (PostgreSQL)", () => {
   });
 
   it("a deactivated admin loses admin powers at once", async () => {
-    await redirectOf(
-      signup(
-        { error: null },
-        form({ name: "Old admin", email: newEmail(), password: "old admin passphrase" }),
-      ),
-    );
+    await redirectOf(signUp("Old admin", newEmail(), "old admin passphrase"));
     const old = (await auth.getCurrentUser())!;
     const oldToken = jar.get(SESSION_COOKIE)!;
     jar.clear();
-    await redirectOf(
-      signup(
-        { error: null },
-        form({ name: "New admin", email: newEmail(), password: "new admin passphrase" }),
-      ),
-    );
+    await redirectOf(signUp("New admin", newEmail(), "new admin passphrase"));
     const me = (await auth.getCurrentUser())!;
     await db().user.updateMany({ where: { id: { in: [old.id, me.id] } }, data: { role: "admin" } });
 
@@ -354,23 +313,35 @@ describe.skipIf(!hasDb)("accounts and sessions (PostgreSQL)", () => {
     expect((await db().user.findUnique({ where: { id: me.id } }))?.role).toBe("admin");
   });
 
-  it("refuses duplicate emails and weak passwords at sign-up", async () => {
+  it("lets only admins add accounts, refusing duplicate emails and weak passwords", async () => {
     const email = newEmail();
-    await redirectOf(
-      signup({ error: null }, form({ name: "Once", email, password: "unique passphrase" })),
-    );
+    const me = await signUp("Adder", email, "adder long passphrase");
+    const input = {
+      name: "New Person",
+      email: newEmail(),
+      role: "team",
+      password: "a new long passphrase",
+    };
+    expect((await createUser(input)).error).toContain("Only admins");
+    await db().user.update({ where: { id: me.id }, data: { role: "admin" } });
+    expect(await createUser(input)).toEqual({ error: null });
+    const added = await db().user.findUnique({ where: { email: input.email } });
+    expect(added).toMatchObject({ name: "New Person", role: "team" });
+    expect(added!.passwordHash).not.toContain("passphrase");
+    // The new person signs in with the temporary password.
     jar.clear();
-    expect(
-      (
-        await signup(
-          { error: null },
-          form({ name: "Twice", email, password: "another passphrase" }),
-        )
-      ).error,
-    ).toMatch(/couldn't create an account/); // never says the email has one
-    expect(
-      (await signup({ error: null }, form({ name: "Short", email: newEmail(), password: "short" })))
-        .error,
-    ).toMatch(/at least 10/);
+    const signedIn = await redirectOf(
+      login({ error: null }, form({ email: input.email, password: input.password, next: "/" })),
+    );
+    expect(signedIn.redirect).toBe("/");
+    expect((await auth.getCurrentUser())?.email).toBe(input.email);
+
+    jar.clear();
+    await auth.createSession(me.id);
+    expect((await createUser({ ...input, name: "Twice" })).error).toMatch(/already exists/);
+    expect((await createUser({ ...input, email: newEmail(), password: "short" })).error).toMatch(
+      /at least 10/,
+    );
+    expect((await createUser({ ...input, email: newEmail(), role: "owner" })).error).toBeTruthy();
   });
 });

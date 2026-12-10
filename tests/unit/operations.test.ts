@@ -26,7 +26,6 @@ const env: ServerEnv = {
   GEMINI_MODEL_FAST: "f",
   GEMINI_MODEL_REASONING: "r",
   NEWS_RESEARCH_MAX_VERIFY: 12,
-  SIGNUP_ALLOWED_DOMAINS: undefined,
 };
 
 // ---------- fake providers ----------
