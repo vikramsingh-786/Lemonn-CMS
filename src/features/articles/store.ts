@@ -46,7 +46,7 @@ const WITH_EDITOR = {
 /** A rejection needs at least this much of a reason. */
 const MIN_REASON = 3;
 import { db } from "@/lib/db";
-import { imageConfig, wordpressConfig } from "@/lib/env";
+import { DEFAULT_DISCLAIMER, imageConfig, wordpressConfig } from "@/lib/env";
 import {
   BLOCKING_CHECKS,
   type Article,
@@ -69,7 +69,7 @@ import {
   scenePrompt,
 } from "./images";
 import { listView, needsSend } from "./list-view";
-import { buildFields, buildPost, slugOf } from "./wordpress";
+import { bodyHtml, buildFields, buildPost, slugOf, sourceLine } from "./wordpress";
 import {
   pushPost,
   trashPost,
@@ -137,6 +137,10 @@ function toArticle(row: Row): Article {
             status: row.wpStatus ?? "",
             sentAt: (row.wpSentAt ?? row.updatedAt).toISOString(),
           }
+        : null,
+    testPage:
+      row.testSlug && row.testPublishedAt
+        ? { slug: row.testSlug, publishedAt: row.testPublishedAt.toISOString() }
         : null,
     image: row.image
       ? {
@@ -905,4 +909,105 @@ export async function getArticleImage(
     select: { data: true, mimeType: true, wpMediaId: true },
   });
   return row ? { data: row.data, mimeType: row.mimeType, wpMediaId: row.wpMediaId } : null;
+}
+
+/** A slug for the test page: the headline's, with -2, -3 … when another article has it. */
+async function freeTestSlug(id: string, headline: string): Promise<string> {
+  const base = slugOf(headline) || "article";
+  for (let n = 1; n < 50; n++) {
+    const slug = n === 1 ? base : `${base}-${n}`;
+    const taken = await db().article.findUnique({
+      where: { testSlug: slug },
+      select: { id: true },
+    });
+    if (!taken || taken.id === id) return slug;
+  }
+  return `${base}-${id.slice(0, 8)}`;
+}
+
+export type TestPageResult =
+  { ok: true; article: Article } | { ok: false; status: 404 | 422; message: string };
+
+/**
+ * Shows an article on the CMS's test pages (/news, /news/<slug>) or takes it off: how the story
+ * will look on the website, before anything goes to WordPress. Its slug stays while it is on, even
+ * if the headline changes (like a published post's address). Rejected articles can't be shown.
+ */
+export async function setTestPage(
+  id: string,
+  on: boolean,
+  userId: string,
+): Promise<TestPageResult> {
+  const article = await getArticle(id);
+  if (!article) return { ok: false, status: 404, message: "Article not found." };
+  if (on && article.status === "rejected")
+    return { ok: false, status: 422, message: "Restore the article before test publishing it." };
+  const slug = on ? (article.testPage?.slug ?? (await freeTestSlug(id, article.headline))) : null;
+  const row = await db().article.update({
+    where: { id },
+    data: {
+      testSlug: slug,
+      testPublishedAt: on ? new Date() : null,
+      events: {
+        create: {
+          kind: on ? "test_published" : "test_unpublished",
+          note: on ? `/news/${slug}` : "",
+          version: article.version,
+          userId,
+        },
+      },
+    },
+    include: WITH_EDITOR,
+  });
+  return { ok: true, article: toArticle(row) };
+}
+
+/** Articles on the test pages, newest first (the /news list). */
+export async function listTestPages() {
+  const rows = await db().article.findMany({
+    where: { testSlug: { not: null } },
+    orderBy: { testPublishedAt: "desc" },
+    take: 100,
+    select: {
+      id: true,
+      testSlug: true,
+      testPublishedAt: true,
+      headline: true,
+      summary: true,
+      category: true,
+      status: true,
+      image: { select: { createdAt: true } },
+    },
+  });
+  return rows.map((r) => ({
+    id: r.id,
+    slug: r.testSlug!,
+    publishedAt: r.testPublishedAt!.toISOString(),
+    headline: r.headline,
+    summary: r.summary,
+    category: r.category,
+    status: r.status as ArticleStatus,
+    imageVersion: r.image?.createdAt.toISOString() ?? null,
+  }));
+}
+
+/**
+ * One test page: the article as it stands now, and its content as WordPress would get it (the
+ * body, the source credit from verification, the disclaimer). Null when no article has the slug.
+ */
+export async function getTestPage(slug: string) {
+  if (!/^[a-z0-9-]{1,100}$/.test(slug)) return null;
+  const found = await db().article.findUnique({ where: { testSlug: slug }, select: { id: true } });
+  const article = found && (await getArticle(found.id));
+  if (!article) return null;
+  const context = await getArticleContext(article);
+  const disclaimer = wordpressConfig()?.disclaimer ?? DEFAULT_DISCLAIMER;
+  const escape = (t: string) =>
+    t.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  const html = [
+    bodyHtml(article.body),
+    context ? sourceLine(context) : "",
+    `<p><em>${escape(disclaimer)}</em></p>`,
+  ].join("\n");
+  return { article, html, wordpressSlug: slugOf(article.headline) };
 }

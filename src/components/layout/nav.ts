@@ -1,4 +1,11 @@
-import { FileText, LayoutDashboard, ListChecks, Settings, type LucideIcon } from "lucide-react";
+import {
+  FileText,
+  LayoutDashboard,
+  ListChecks,
+  Newspaper,
+  Settings,
+  type LucideIcon,
+} from "lucide-react";
 import { can, type Permission, type Role } from "@/lib/roles";
 
 export type NavItem = { label: string; href: string; icon: LucideIcon; requires?: Permission };
@@ -7,6 +14,8 @@ export type NavItem = { label: string; href: string; icon: LucideIcon; requires?
 export const NAV_ITEMS: NavItem[] = [
   { label: "Dashboard", href: "/", icon: LayoutDashboard },
   { label: "Articles", href: "/articles", icon: FileText },
+  /** Test pages: how stories will look before WordPress. */
+  { label: "News", href: "/news", icon: Newspaper },
   { label: "Runs", href: "/runs", icon: ListChecks, requires: "research:run" },
   { label: "Admin", href: "/admin/users", icon: Settings, requires: "users:manage" },
 ];
