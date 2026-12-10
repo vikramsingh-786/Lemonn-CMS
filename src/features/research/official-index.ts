@@ -5,9 +5,8 @@ import { FetchError, fetchApproved } from "@/lib/safe-fetch";
 import { decodeEntities } from "./sitemaps";
 
 /**
- * Official feeds read into OfficialDocument, a lookup table for verification (never news stories:
- * exchanges and regulators are evidence sources, not discovery sources). SEBI and RBI are public
- * regulator feeds. The exchange feeds stay off until OFFICIAL_FEEDS_EXCHANGES=1 (compliance OK on
+ * Official feeds read into OfficialDocument: a lookup table for verification, and (their important
+ * entries) stories for discovery (official-discovery.ts). SEBI and RBI are public regulator feeds. The exchange feeds stay off until OFFICIAL_FEEDS_EXCHANGES=1 (compliance OK on
  * the exchanges' terms); confirm their URLs before turning them on.
  */
 export type OfficialFeed = {
@@ -43,6 +42,14 @@ export const OFFICIAL_FEEDS: readonly OfficialFeed[] = [
     label: "BSE financial results",
     url: "https://www.bseindia.com/Data/XML/FinancialResultsFeed.aspx",
     domain: "bseindia.com",
+    exchange: true,
+  },
+  {
+    id: "nse-announcements",
+    source: "nse",
+    label: "NSE corporate announcements",
+    url: "https://nsearchives.nseindia.com/content/RSS/Online_announcements.xml",
+    domain: "nseindia.com",
     exchange: true,
   },
   {

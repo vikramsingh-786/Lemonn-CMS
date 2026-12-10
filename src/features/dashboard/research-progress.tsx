@@ -129,7 +129,7 @@ export function ResearchProgress({ run }: { run: ResearchRun }) {
                 <span className="ml-auto text-xs text-muted-foreground tabular-nums">
                   {c.status === "failed"
                     ? (c.message ?? "discovery failed")
-                    : `${c.method === "sitemap" ? "Sitemap" : "Tavily"} · ${c.kept} kept · ${c.offTopic} off-topic · ${c.inWindow} in window`}
+                    : `${c.method === "sitemap" ? "Sitemap" : c.method === "official" ? "Official feed" : "Tavily"} · ${c.kept} kept · ${c.offTopic} off-topic · ${c.inWindow} in window`}
                 </span>
               </li>
             ))}

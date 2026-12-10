@@ -1,6 +1,6 @@
 "use client";
 
-import { Clock, ExternalLink, Newspaper, Search, ShieldCheck } from "lucide-react";
+import { Clock, ExternalLink, Landmark, Newspaper, Search, ShieldCheck } from "lucide-react";
 import { useState } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -170,7 +170,8 @@ function StoryCard({
   onVerify?: (candidateId: string) => void;
   busy: boolean;
 }) {
-  const MethodIcon = story.method === "tavily" ? Search : Newspaper;
+  const MethodIcon =
+    story.method === "tavily" ? Search : story.method === "official" ? Landmark : Newspaper;
   const { ranked } = story;
   const verifyLabel = ranked && onVerify ? VERIFY_LABEL[ranked.status] : undefined;
   return (
@@ -235,7 +236,12 @@ function StoryCard({
       <div className="mt-auto flex items-center justify-between gap-2 border-t border-border pt-3 text-xs">
         <span className="flex items-center gap-1.5 text-muted-foreground">
           <MethodIcon aria-hidden className="size-3.5" />
-          via {story.method === "tavily" ? "Tavily" : "news sitemap"}
+          via{" "}
+          {story.method === "tavily"
+            ? "Tavily"
+            : story.method === "official"
+              ? "official feed"
+              : "news sitemap"}
         </span>
         <a
           href={story.url}

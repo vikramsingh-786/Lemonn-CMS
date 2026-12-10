@@ -75,9 +75,9 @@ describe("official feeds (pure)", () => {
     expect(
       idx
         .enabledFeeds(true)
-        .map((f) => f.source)
+        .map((f) => f.id)
         .sort(),
-    ).toEqual(["bse", "nse", "rbi", "sebi"]);
+    ).toEqual(["bse-results", "nse-announcements", "nse-results", "rbi-press", "sebi"]);
   });
 });
 

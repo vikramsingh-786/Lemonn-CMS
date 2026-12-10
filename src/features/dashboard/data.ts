@@ -19,8 +19,9 @@ export function sourceDomain(source: Pick<NewsSource, "url">): string {
   return new URL(source.url).hostname.replace(/^www\./, "");
 }
 
-// All sources are on by default; admins switch any off on /admin/sources. "Paid search" marks the
-// ones discovery reaches through Tavily (no sitemap, or a sitemap that refuses our server).
+// Admins switch any source on or off on /admin/sources (a choice there overrides `enabled`). "Paid
+// search" marks the ones discovery reaches through Tavily (no sitemap, or a sitemap that refuses
+// our server). Regulators' and exchanges' own feeds are read as well (official-discovery.ts).
 export const DEFAULT_SOURCES: readonly NewsSource[] = [
   {
     id: "moneycontrol",
@@ -55,21 +56,35 @@ export const DEFAULT_SOURCES: readonly NewsSource[] = [
     id: "reuters-markets",
     name: "Reuters Markets",
     url: "https://www.reuters.com/markets/",
-    enabled: true,
-    note: "No news sitemap: every run spends a paid Tavily search on it, and undated results are dropped.",
+    enabled: false,
+    note: "Off by default: no news sitemap, so every run spends a paid Tavily search on it for about 20 results, mostly global news (5 of 20 kept on 10 Dec 2026).",
   },
   {
     id: "bloomberg-markets",
     name: "Bloomberg Markets",
     url: "https://www.bloomberg.com/markets",
-    enabled: true,
-    note: "Global news, so few stories are about Indian markets (2 of 52 on 1 Nov 2026), and it is paywalled, so verification can't read its articles.",
+    enabled: false,
+    note: "Off by default: global news, so most stories are off-topic (218 of 266 on 10 Dec 2026), and it is paywalled, so verification can't read its articles.",
   },
   {
     id: "fe-markets",
     name: "Financial Express Markets",
     url: "https://www.financialexpress.com/market/",
     enabled: true,
+  },
+  {
+    id: "business-today",
+    name: "Business Today",
+    url: "https://www.businesstoday.in/markets",
+    enabled: false,
+    note: "Off by default: a free news sitemap; turn it on for more company and markets stories.",
+  },
+  {
+    id: "zee-business",
+    name: "Zee Business",
+    url: "https://www.zeebiz.com/markets",
+    enabled: false,
+    note: "Off by default: a free news sitemap with stock news for retail investors; turn it on for more.",
   },
 ];
 
