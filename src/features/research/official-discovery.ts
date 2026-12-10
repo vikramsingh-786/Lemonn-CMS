@@ -1,0 +1,147 @@
+import "server-only";
+import { workerEnv } from "@/lib/env";
+import { db } from "@/lib/db";
+import { enabledFeeds, pollOfficialFeeds, type OfficialFeed } from "./official-index";
+import { classifyTopics } from "./topics";
+import type { DiscoveredItem, OffTopicItem, ResearchRun, SourceCoverage } from "./types";
+
+/** How a regulator or exchange is named as a story's publisher. */
+export const OFFICIAL_PUBLISHER: Record<OfficialFeed["source"], string> = {
+  sebi: "SEBI",
+  rbi: "RBI",
+  bse: "BSE",
+  nse: "NSE",
+};
+
+/** The topic an official story gets when its wording matches none (they are all on-topic). */
+const DEFAULT_TOPIC: Record<OfficialFeed["source"], string> = {
+  sebi: "Regulatory news",
+  rbi: "Regulatory news",
+  bse: "Company announcements",
+  nse: "Company announcements",
+};
+
+/** At most this many official stories per source per run (the busiest days: results season). */
+const MAX_PER_SOURCE = 100;
+
+/**
+ * Routine filings and notices that are not news: a story only when the subject is none of these.
+ * Exchanges: trading windows, compliance certificates, newspaper copies, share transfers, ESOP
+ * allotments… RBI: daily market operations, auctions and statistics, co-operative bank penalties.
+ * SEBI: orders against individuals and small entities, recovery and demand notices.
+ */
+const ROUTINE: Record<OfficialFeed["source"], RegExp> = {
+  bse: /trading window|certificate|newspaper|publication|share transfer|loss of share|duplicate share|esop|esos|employee stock|intimation of (?:agm|egm|record date)|closure of|compliance|investor (?:complaints|meet|presentation)|analyst|earnings call|transcript|audio recording|reg(?:ulation)?\.? ?(?:7|39|40|74)\b|shareholding pattern|voting results|scrutini[sz]er|change of (?:address|registrar)|sast|disclosure under/i,
+  nse: /trading window|certificate|newspaper|publication|share transfer|loss of share|duplicate share|esop|esos|employee stock|intimation of (?:agm|egm|record date)|closure of|compliance|investor (?:complaints|meet|presentation)|analyst|earnings call|transcript|audio recording|reg(?:ulation)?\.? ?(?:7|39|40|74)\b|shareholding pattern|voting results|scrutini[sz]er|change of (?:address|registrar)|sast|disclosure under/i,
+  rbi: /money market operations|auction|treasury bill|t-bills?|weekly statistical|reserve money|state government securities|cut-off|underwriting|variable rate (?:repo|reverse repo)|liquidity adjustment|co-?operative bank|lending and deposit rates|directions? under section 35 ?a .*co-?operative|sale of government|conversion\/switch/i,
+  sebi: /adjudication order|settlement order|order in the matter|in respect of (?:mr|ms|shri|smt)|recovery|notice of demand|summons|attachment|exemption order|revocation order|corrigendum/i,
+};
+
+/** True when an official entry is news (results, orders, deals, policy…), not a routine filing. */
+export function importantAnnouncement(source: OfficialFeed["source"], subject: string): boolean {
+  return !ROUTINE[source].test(subject);
+}
+
+type Entry = {
+  source: OfficialFeed["source"];
+  subject: string;
+  summary: string;
+  url: string;
+  publishedAt: Date;
+};
+
+/**
+ * Official entries published inside the run's window as stories: important ones kept (topics from
+ * their wording, else the source's own topic), routine ones listed as off-topic for editors to
+ * check. Newest first, at most MAX_PER_SOURCE per source.
+ */
+export function officialItems(
+  entries: readonly Entry[],
+  sources: readonly OfficialFeed["source"][],
+  window: ResearchRun["window"],
+): { items: DiscoveredItem[]; dropped: OffTopicItem[]; coverage: SourceCoverage[] } {
+  const start = Date.parse(window.start);
+  const end = Date.parse(window.end);
+  const items: DiscoveredItem[] = [];
+  const dropped: OffTopicItem[] = [];
+  const coverage: SourceCoverage[] = [];
+  for (const source of sources) {
+    const publisher = OFFICIAL_PUBLISHER[source];
+    const feed = enabledFeeds(true).find((f) => f.source === source)!;
+    const c: SourceCoverage = {
+      sourceId: `official-${source}`,
+      name: `${publisher} (official)`,
+      domain: feed.domain,
+      status: "no_results",
+      method: "official",
+      inWindow: 0,
+      offTopic: 0,
+      kept: 0,
+    };
+    const mine = entries
+      .filter((e) => e.source === source)
+      .filter((e) => e.publishedAt.getTime() >= start && e.publishedAt.getTime() <= end)
+      .sort((a, b) => b.publishedAt.getTime() - a.publishedAt.getTime());
+    const seen = new Set<string>();
+    for (const e of mine) {
+      if (seen.has(e.url)) continue;
+      seen.add(e.url);
+      c.inWindow++;
+      const publishedAt = e.publishedAt.toISOString();
+      if (!importantAnnouncement(source, e.subject)) {
+        c.offTopic++;
+        dropped.push({ url: e.url, title: e.subject, publisher, publishedAt });
+        continue;
+      }
+      if (c.kept >= MAX_PER_SOURCE) continue;
+      const topics = classifyTopics(e.subject, e.summary, e.url);
+      items.push({
+        url: e.url,
+        title: e.subject,
+        snippet: e.summary.slice(0, 500),
+        publishedAt,
+        sourceId: c.sourceId,
+        publisher,
+        method: "official",
+        topics: topics.length > 0 ? topics : [DEFAULT_TOPIC[source]],
+      });
+      c.kept++;
+    }
+    c.status = c.kept > 0 ? "ok" : "no_results";
+    coverage.push(c);
+  }
+  return { items, dropped: dropped.slice(0, 100 * sources.length), coverage };
+}
+
+/**
+ * Discovery from the official feeds (SEBI, RBI; BSE and NSE when OFFICIAL_FEEDS_EXCHANGES=1): the
+ * feeds are read (at most every 15 minutes), and their important entries in the run's window join
+ * the news sites' stories, so a filing or decision can be found before any site reports it.
+ * Returns the routine entries (as off-topic). A failure only means no official stories this run.
+ */
+export async function discoverOfficial(run: ResearchRun): Promise<OffTopicItem[]> {
+  await pollOfficialFeeds().catch((e: unknown) => console.error("official feed poll failed", e));
+  const sources = [
+    ...new Set(enabledFeeds(workerEnv().OFFICIAL_FEEDS_EXCHANGES).map((f) => f.source)),
+  ];
+  const entries = await db().officialDocument.findMany({
+    where: {
+      source: { in: sources },
+      publishedAt: { gte: new Date(run.window.start), lte: new Date(run.window.end) },
+    },
+    select: { source: true, subject: true, summary: true, url: true, publishedAt: true },
+    orderBy: { publishedAt: "desc" },
+    take: 2000,
+  });
+  const { items, dropped, coverage } = officialItems(
+    entries.map((e) => ({ ...e, source: e.source as OfficialFeed["source"] })),
+    sources,
+    run.window,
+  );
+  for (const item of items)
+    for (const topic of item.topics) run.topicCounts[topic] = (run.topicCounts[topic] ?? 0) + 1;
+  run.items.push(...items);
+  run.counts.resultsFound += coverage.reduce((n, c) => n + c.inWindow, 0);
+  run.coverage.push(...coverage);
+  return dropped;
+}

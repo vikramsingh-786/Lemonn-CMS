@@ -38,6 +38,7 @@ import {
   type OfficialFeed,
 } from "./official-index";
 import { rememberCompanyDomain, resolveCompany } from "./companies";
+import { OFFICIAL_PUBLISHER } from "./official-discovery";
 import { passIdFor, type Ledger } from "./operations";
 import { tavilyUsedThisMonth } from "./background";
 import { saveEvidence, saveRun, stepInterrupted } from "./run-store";
@@ -106,6 +107,8 @@ const TIME_BOUND = new Set([
 ]);
 /** Major publishers for independent corroboration (secondary evidence only). */
 const NEWS_DOMAINS = DEFAULT_SOURCES.map(sourceDomain);
+/** Stories found in a regulator's or exchange's own feed (official discovery), by publisher. */
+const OFFICIAL_PUBLISHERS = new Set(Object.values(OFFICIAL_PUBLISHER));
 
 const MUTUAL_FUND = /mutual fund|\bnav\b|\bamc\b|\bscheme\b|\bsip\b|\bnfo\b|\betf\b/i;
 const INDIAN = /₹|\brs\.?\s|\binr\b|crore|lakh|\bindia|\bsebi\b|\brbi\b|\bnse\b|\bbse\b/i;
@@ -687,9 +690,17 @@ function pickForModel(items: readonly Evidence[]): Evidence[] {
   return [...items].sort((a, b) => priority(a) - priority(b)).slice(0, EVIDENCE_TO_MODEL);
 }
 
-/** Lead article text from the publisher's own domain; headline (+ other titles) if unavailable. */
+/**
+ * Lead article text from the publisher's own domain; headline (+ other titles) if unavailable. A
+ * regulator's or exchange's own announcement (official discovery) is read as a document: often a
+ * PDF, and its text is the story itself.
+ */
 async function readArticle(c: CandidateReport, ctx: Ctx): Promise<string> {
   const fallback = [c.headline, ...c.otherReports.map((r) => r.title)].join("\n");
+  if (OFFICIAL_PUBLISHERS.has(c.publisher)) {
+    const doc = await fetchPage(c.url, [host(c.url)], ctx, ["html", "pdf", "text"], c);
+    return doc && doc.trim().length > 0 ? `${c.headline}\n${doc.slice(0, 20_000)}` : fallback;
+  }
   const page = await fetchPage(c.url, [host(c.url)], ctx, ["html"], c);
   if (page === null) return fallback;
   const { text } = articleText(page);

@@ -23,6 +23,9 @@ export const NEWS_SITEMAPS: Readonly<Record<string, readonly string[]>> = {
   "bloomberg-markets": ["https://www.bloomberg.com/sitemaps/news/latest.xml"],
   // Not today.xml/yesterday.xml: those have no publication dates.
   "fe-markets": ["https://www.financialexpress.com/news-sitemap.xml"],
+  // Listed in their robots.txt (checked 11 Dec 2026).
+  "business-today": ["https://www.businesstoday.in/rssfeeds/news-sitemap.xml"],
+  "zee-business": ["https://www.zeebiz.com/news-sitemap.xml"],
 };
 
 const ENTITIES: Record<string, string> = {

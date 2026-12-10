@@ -125,7 +125,11 @@ export function clean(items: readonly DiscoveredItem[], window: ResearchRun["win
       continue;
     }
     const path = new URL(item.url).pathname;
-    if (C.nonArticle.path.test(path) || C.nonArticle.title.test(item.title)) {
+    // An official announcement is often a PDF: it is the story itself, not a file beside one.
+    if (
+      item.method !== "official" &&
+      (C.nonArticle.path.test(path) || C.nonArticle.title.test(item.title))
+    ) {
       excluded.push(exclude(item, "not_an_article", "File, live price or company profile page"));
       continue;
     }

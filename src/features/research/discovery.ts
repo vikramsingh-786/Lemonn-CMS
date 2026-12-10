@@ -4,6 +4,7 @@ import { DEFAULT_SOURCES, sourceDomain, type NewsSource } from "@/features/dashb
 import { pool } from "@/lib/pool";
 import { FetchError, isWithinDomain } from "@/lib/safe-fetch";
 import type { ServerEnv } from "@/lib/env";
+import { discoverOfficial } from "./official-discovery";
 import { passIdFor } from "./operations";
 import { saveOffTopic } from "./run-store";
 import { NEWS_SITEMAPS, readNewsSitemaps, type RawItem } from "./sitemaps";
@@ -91,6 +92,13 @@ export async function discoverStep(run: ResearchRun, env: ServerEnv): Promise<vo
     offTopic.push(...(await discoverSource(run, source, env.TAVILY_API_KEY)));
     run.stageDetail = `Discovering: ${++done} of ${sources.length} sources done`;
   });
+  // Regulators' and exchanges' own announcements: the news before the sites report it.
+  try {
+    offTopic.push(...(await discoverOfficial(run)));
+  } catch (e) {
+    console.error("official discovery failed", run.runId, e);
+    run.warnings.push("Official feeds (SEBI, RBI…) couldn't be read; only news sites were used.");
+  }
   run.items.sort(newestFirst);
   await saveOffTopic(run.runId, offTopic.sort(newestFirst));
   run.timings.push({ stage: "discovery_total", ms: Date.now() - started });

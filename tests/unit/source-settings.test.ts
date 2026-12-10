@@ -18,8 +18,15 @@ describe.skipIf(!hasDb)("source defaults (PostgreSQL)", () => {
     await db().sourceSetting.deleteMany();
     const initial = new Map((await configuredSources()).map((s) => [s.id, s]));
     expect(initial.get("mint-markets")?.enabled).toBe(true);
-    // Every source starts on; paid search = no sitemap (Reuters) or a sitemap that refuses us.
-    expect([...initial.values()].every((s) => s.enabled)).toBe(true);
+    // Off until an admin turns them on: Reuters (paid search, mostly global news), Bloomberg
+    // (global, paywalled), and the two extra free sitemaps. Paid search = no sitemap (Reuters) or a
+    // sitemap that refuses us.
+    expect(
+      [...initial.values()]
+        .filter((s) => !s.enabled)
+        .map((s) => s.id)
+        .sort(),
+    ).toEqual(["bloomberg-markets", "business-today", "reuters-markets", "zee-business"]);
     expect(initial.get("reuters-markets")?.paidSearch).toBe(true);
     expect(initial.get("moneycontrol")?.paidSearch).toBe(true);
     expect(initial.get("bs-markets")?.paidSearch).toBe(true);

@@ -301,7 +301,8 @@ export type DraftCheck = {
   items?: string[];
 };
 
-export type DiscoveryMethod = "sitemap" | "tavily";
+/** official: a regulator's or exchange's own feed (official-discovery.ts). */
+export type DiscoveryMethod = "sitemap" | "tavily" | "official";
 
 /** A story discovery dropped as off-topic (no topic matched). Untrusted text: render as plain text. */
 export type OffTopicItem = {
