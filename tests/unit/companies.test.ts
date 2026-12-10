@@ -13,6 +13,11 @@ ZZTESTMM,"Zztest Mahindra & Mahindra Limited",EQ,17-NOV-1995,5,1,INE00ZZ01027,5
 ZZTESTINFY,Zztest Infosys Limited,EQ,08-FEB-1995,5,1,INE00ZZ01019,5
 `;
 
+const INDEX = `Company Name,Industry,Symbol,Series,ISIN Code
+Zztest Infosys Ltd.,Information Technology,ZZTESTINFY,EQ,INE00ZZ01019
+Zztest New Co Ltd.,Financial Services,ZZTESTNEW,EQ,INE00ZZ01043
+`;
+
 describe("company list (pure)", () => {
   it("normalises names: case, suffixes, '&', punctuation and a leading 'The'", () => {
     expect(co.normalizeCompany("Infosys Limited")).toBe("infosys");
@@ -60,5 +65,23 @@ describe.skipIf(!hasDb)("company list (PostgreSQL)", () => {
       "zztest-infosys.com",
     ]);
     expect((await co.companyListStatus()).count).toBeGreaterThanOrEqual(2);
+  });
+
+  it("marks the Nifty 500 as the big companies, adding missing ones and unmarking the rest", async () => {
+    await db().company.deleteMany({ where: { nseSymbol: { startsWith: "ZZTEST" } } });
+    await co.importCompanies(co.parseNseList(CSV));
+    expect(co.parseNseList(INDEX)).toEqual([]); // the importer tells the two files apart
+    expect(await co.importBigCompanies(co.parseIndexList(INDEX))).toBe(2);
+    let big = await co.bigCompanies();
+    expect(big.symbols.has("ZZTESTINFY")).toBe(true);
+    expect(big.symbols.has("ZZTESTNEW")).toBe(true); // not in EQUITY_L: added
+    expect(big.symbols.has("ZZTESTMM")).toBe(false);
+    expect(big.names).toContain("zztest new co");
+
+    await co.importBigCompanies(co.parseIndexList(INDEX).slice(1)); // left the index
+    big = await co.bigCompanies();
+    expect(big.symbols.has("ZZTESTINFY")).toBe(false);
+    expect((await co.companyListStatus()).big).toBeGreaterThanOrEqual(1);
+    await db().company.updateMany({ where: { bigCompany: true }, data: { bigCompany: false } });
   });
 });

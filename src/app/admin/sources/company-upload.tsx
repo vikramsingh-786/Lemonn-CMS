@@ -4,7 +4,7 @@ import { useActionState } from "react";
 import { Button } from "@/components/ui/button";
 import { importCompanyList, type ImportState } from "./actions";
 
-/** Uploads NSE's EQUITY_L.csv into the company list. */
+/** Uploads NSE's EQUITY_L.csv into the company list, or the Nifty 500 list (the big companies). */
 export function CompanyUpload() {
   const [state, action, pending] = useActionState<ImportState, FormData>(importCompanyList, {
     error: null,
@@ -17,7 +17,7 @@ export function CompanyUpload() {
         name="file"
         accept=".csv,text/csv"
         required
-        aria-label="NSE company list (EQUITY_L.csv)"
+        aria-label="NSE company list (EQUITY_L.csv) or Nifty 500 list (ind_nifty500list.csv)"
         className="text-sm"
       />
       <Button type="submit" size="sm" disabled={pending}>

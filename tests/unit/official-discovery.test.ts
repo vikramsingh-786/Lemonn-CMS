@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { importantAnnouncement, officialItems } from "@/features/research/official-discovery";
+import {
+  importantAnnouncement,
+  isBigCompanyFiling,
+  officialItems,
+} from "@/features/research/official-discovery";
 
 const window = { start: "2026-12-10T03:00:00.000Z", end: "2026-12-11T03:00:00.000Z" };
 const entry = (
@@ -79,5 +83,61 @@ describe("officialItems", () => {
     );
     expect(items).toHaveLength(1);
     expect(items[0]).toMatchObject({ publisher: "NSE", url, topics: expect.any(Array) });
+  });
+});
+
+describe("big companies only, for the exchanges", () => {
+  const big = { symbols: new Set(["INFY", "M&M"]), names: ["infosys", "mahindra and mahindra"] };
+
+  it("knows a big company's filing by its symbol in the file name, or its name in the subject", () => {
+    expect(
+      isBigCompanyFiling(
+        {
+          subject: "Outcome of Board Meeting",
+          url: "https://nsearchives.nseindia.com/corporate/INFY_10122026.pdf",
+        },
+        big,
+      ),
+    ).toBe(true);
+    expect(
+      isBigCompanyFiling(
+        { subject: "Mahindra & Mahindra Limited - Allotment", url: "https://x/y.pdf" },
+        big,
+      ),
+    ).toBe(true);
+    expect(
+      isBigCompanyFiling(
+        {
+          subject: "Tiny Infra Ltd - Bagging of orders",
+          url: "https://nsearchives.nseindia.com/corporate/TINYINFRA_1.pdf",
+        },
+        big,
+      ),
+    ).toBe(false);
+    // A name inside another word doesn't count ("infosysx").
+    expect(
+      isBigCompanyFiling({ subject: "Infosysx Tech - Results", url: "https://x/y.pdf" }, big),
+    ).toBe(false);
+  });
+
+  it("keeps only big companies' exchange filings; SEBI and RBI are not filtered", () => {
+    const { items, coverage } = officialItems(
+      [
+        entry("nse", "Infosys Limited - Financial Results"),
+        entry("nse", "Tiny Infra Ltd - Bagging of orders"),
+        entry("rbi", "Monetary Policy Statement, 2026-27"),
+      ],
+      ["rbi", "nse"],
+      window,
+      (e) => isBigCompanyFiling(e, big),
+    );
+    expect(items.map((i) => i.title)).toEqual([
+      "Monetary Policy Statement, 2026-27",
+      "Infosys Limited - Financial Results",
+    ]);
+    expect(coverage.find((c) => c.sourceId === "official-nse")).toMatchObject({
+      kept: 1,
+      offTopic: 1,
+    });
   });
 });
