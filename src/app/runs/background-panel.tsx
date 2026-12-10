@@ -5,6 +5,16 @@ import { STAGE_LABEL } from "@/features/dashboard/research-progress";
 import type { ApiUsage, BackgroundStatus } from "@/features/research/background";
 import type { RunStage } from "@/features/research/types";
 
+/** Rupees, with the dollars it was worked out from: "₹1,234 ($12.85)". */
+function money(usd: number, usdInr: number): string {
+  const inr = usd * usdInr;
+  const rupees = inr.toLocaleString("en-IN", {
+    maximumFractionDigits: inr < 100 ? 2 : 0,
+    minimumFractionDigits: inr > 0 && inr < 100 ? 2 : 0,
+  });
+  return `₹${rupees} ($${usd.toFixed(2)})`;
+}
+
 const STEP_LABEL: Record<string, string> = {
   discover: "Discover",
   rank: "Rank",
@@ -168,9 +178,50 @@ export function BackgroundPanel({ status, usage }: { status: BackgroundStatus; u
                   <td className="px-3 py-2">{usage.totals[key].month}</td>
                 </tr>
               ))}
+              <tr className="bg-muted">
+                <th
+                  scope="colgroup"
+                  colSpan={4}
+                  className="px-3 py-2 text-xs font-medium text-muted-foreground"
+                >
+                  Money spent (estimate)
+                </th>
+              </tr>
+              {(
+                [
+                  ["tavily", "Tavily"],
+                  ["gemini", "Gemini text"],
+                  ["images", "Gemini images"],
+                  ["total", "Total"],
+                ] as const
+              ).map(([key, label]) => (
+                <tr key={`spend-${key}`} className={key === "total" ? "font-semibold" : undefined}>
+                  <th scope="row" className="px-3 py-2 font-medium">
+                    {label}
+                  </th>
+                  {(["today", "week", "month"] as const).map((w) => (
+                    <td key={w} className="px-3 py-2">
+                      {money(
+                        key === "total"
+                          ? usage.spendUsd.tavily[w] +
+                              usage.spendUsd.gemini[w] +
+                              usage.spendUsd.images[w]
+                          : usage.spendUsd[key][w],
+                        usage.usdInr,
+                      )}
+                    </td>
+                  ))}
+                </tr>
+              ))}
             </tbody>
           </table>
         </div>
+        <p className="mt-3 text-xs text-muted-foreground">
+          Money spent is estimated from list prices: Tavily $30 per 4,000 searches; Gemini 3.8 Flash
+          $0.75 / $3.75 per million tokens in / out until 31 Dec 2026 (then $1.50 / $7.50), 3.5
+          Flash-Lite $0.30 / $2.50; a banner picture about $0.034. Rupees at ₹{usage.usdInr} per
+          dollar (USD_INR). Google AI Studio and Tavily show the actual bill.
+        </p>
         <p className="mt-3 text-xs text-muted-foreground">
           Tavily this month:{" "}
           <span className="font-medium text-foreground tabular-nums">

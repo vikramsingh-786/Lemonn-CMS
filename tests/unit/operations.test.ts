@@ -380,6 +380,8 @@ describe.skipIf(!hasDb)("operation journal (PostgreSQL)", () => {
       promptTokenCount: 900,
       candidatesTokenCount: 300,
       totalTokenCount: 1200,
+      // What it cost: an unknown model "r" at $1.50 / $7.50 per 1M tokens in / out.
+      costMicroUsd: 900 * 1.5 + 300 * 7.5,
     });
     expect(JSON.stringify(row)).not.toContain("fake"); // the API key is never stored
   });

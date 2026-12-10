@@ -38,6 +38,15 @@ const schema = z
           .min(0, "TAVILY_MONTHLY_LIMIT must be a whole number of searches, e.g. 1000")
           .optional(),
       ),
+    /** Rupees per US dollar, for the money spent on the usage card (an estimate). Unset: 96. */
+    USD_INR: optional
+      .transform((v) => (v === undefined ? undefined : Number(v)))
+      .pipe(
+        z
+          .number("USD_INR must be a number, e.g. 96")
+          .positive("USD_INR must be above 0")
+          .optional(),
+      ),
     NEWS_RESEARCH_MAX_VERIFY: optional
       .transform((v) => (v === undefined ? 12 : Number(v)))
       .pipe(

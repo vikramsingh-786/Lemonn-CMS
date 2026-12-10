@@ -6,6 +6,7 @@ import { randomUUID } from "node:crypto";
  */
 import { db } from "@/lib/db";
 import { serverEnv, workerEnv } from "@/lib/env";
+import { geminiCallUsd, imageUsd, TAVILY_SEARCH_USD } from "./pricing";
 import { nextSlot } from "./schedule";
 
 /** The trigger calls every 5 minutes; this long without a call means it has probably stopped. */
@@ -97,10 +98,17 @@ export type ApiUsage = {
   byStage: { stage: string; tavily: number; gemini: number }[];
   /** Tavily searches this calendar month (IST) and TAVILY_MONTHLY_LIMIT (null: no limit set). */
   tavilyMonth: { used: number; limit: number | null };
+  /** Money spent (USD, estimated from list prices), same windows as `totals`. */
+  spendUsd: Record<"tavily" | "gemini" | "images", Record<UsageWindow, number>>;
+  /** Rupees per dollar for showing `spendUsd` (USD_INR). */
+  usdInr: number;
 };
 
-/** Records one Gemini banner picture for the usage card (kept OPERATION_KEEP_DAYS, like calls). */
-export async function recordImageCall(runId: string | null): Promise<void> {
+/**
+ * Records one Gemini banner picture for the usage card (kept OPERATION_KEEP_DAYS, like calls), with
+ * what it cost at `model`'s price.
+ */
+export async function recordImageCall(runId: string | null, model: string): Promise<void> {
   await db().operationResult.create({
     data: {
       key: `image:${randomUUID()}`,
@@ -111,6 +119,7 @@ export async function recordImageCall(runId: string | null): Promise<void> {
       inputHash: "",
       status: "completed",
       attempts: 1,
+      usage: { costMicroUsd: Math.round(imageUsd(model) * 1_000_000) },
     },
   });
 }
@@ -176,14 +185,99 @@ export async function apiUsage(now = new Date()): Promise<ApiUsage> {
       }
     }
   const ORDER = ["discover", "rank", "verify", "draft", FIX_STAGE];
+  const env = serverEnv();
   return {
+    spendUsd: await spend(since, env),
+    usdInr: env.USD_INR ?? 96,
     totals,
     byStage: [...stages.values()].sort((a, b) => ORDER.indexOf(a.stage) - ORDER.indexOf(b.stage)),
     tavilyMonth: {
       used: await tavilyUsedThisMonth(now),
-      limit: serverEnv().TAVILY_MONTHLY_LIMIT ?? null,
+      limit: env.TAVILY_MONTHLY_LIMIT ?? null,
     },
   };
+}
+
+/**
+ * Money spent per window (USD): Tavily searches at the plan's price per credit; Gemini calls at
+ * what each cost when made (costMicroUsd); pictures at their price. Calls recorded before costs
+ * were (10 Dec 2026) are priced from their token counts: ranking at the fast model, drafting at
+ * the reasoning model, verification by what the call returned (claims: fast; matches: reasoning).
+ */
+async function spend(
+  since: Record<UsageWindow, Date>,
+  env: Pick<ReturnType<typeof serverEnv>, "GEMINI_MODEL_FAST" | "GEMINI_MODEL_REASONING">,
+): Promise<ApiUsage["spendUsd"]> {
+  const rows = await db().operationResult.findMany({
+    where: { createdAt: { gte: since.month }, provider: { in: ["tavily", "gemini"] } },
+    select: {
+      key: true,
+      provider: true,
+      stage: true,
+      attempts: true,
+      usage: true,
+      createdAt: true,
+    },
+  });
+  const usageOf = (u: unknown) =>
+    u && typeof u === "object" && !Array.isArray(u) ? (u as Record<string, unknown>) : null;
+  // Older verification calls: which model made them, from what they returned.
+  const legacyVerify = rows
+    .filter((r) => r.provider === "gemini" && r.stage === "verify")
+    .filter((r) => {
+      const u = usageOf(r.usage);
+      return u !== null && typeof u.costMicroUsd !== "number";
+    })
+    .map((r) => r.key);
+  const matched = new Set(
+    legacyVerify.length === 0
+      ? []
+      : (
+          await db().operationResult.findMany({
+            where: { key: { in: legacyVerify } },
+            select: { key: true, result: true },
+          })
+        )
+          .filter((r) => {
+            const out = usageOf(r.result);
+            return out !== null && "links" in out;
+          })
+          .map((r) => r.key),
+  );
+
+  const out: ApiUsage["spendUsd"] = {
+    tavily: { today: 0, week: 0, month: 0 },
+    gemini: { today: 0, week: 0, month: 0 },
+    images: { today: 0, week: 0, month: 0 },
+  };
+  for (const r of rows) {
+    const u = usageOf(r.usage);
+    let usd: number;
+    let kind: keyof ApiUsage["spendUsd"];
+    if (r.provider === "tavily") {
+      kind = "tavily";
+      usd = r.attempts * TAVILY_SEARCH_USD;
+    } else if (r.stage === IMAGE_STAGE) {
+      kind = "images";
+      usd =
+        typeof u?.costMicroUsd === "number"
+          ? u.costMicroUsd / 1_000_000
+          : imageUsd("gemini-nano-banana-2.1") * r.attempts;
+    } else {
+      kind = "gemini";
+      if (typeof u?.costMicroUsd === "number") usd = u.costMicroUsd / 1_000_000;
+      else {
+        const model =
+          r.stage === "rank" || (r.stage === "verify" && !matched.has(r.key))
+            ? env.GEMINI_MODEL_FAST
+            : env.GEMINI_MODEL_REASONING;
+        usd = geminiCallUsd(model, u, r.createdAt);
+      }
+    }
+    for (const w of Object.keys(since) as UsageWindow[])
+      if (r.createdAt >= since[w]) out[kind][w] += usd;
+  }
+  return out;
 }
 
 /** Tavily searches (HTTP attempts) since the start of the calendar month, IST. */
