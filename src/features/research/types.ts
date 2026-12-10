@@ -469,6 +469,6 @@ export type ConfiguredSource = {
   domain: string;
   enabled: boolean;
   note?: string;
-  /** Discovery spends a paid Tavily search on it: no news sitemap, or one that refuses our server. */
+  /** No news sitemap: discovery spends a paid Tavily search on it (scheduled runs need a Tavily key). */
   paidSearch: boolean;
 };

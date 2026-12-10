@@ -7,11 +7,6 @@ export type NewsSource = {
   enabled: boolean;
   /** Why an editor might leave it off, shown beside the switch. */
   note?: string;
-  /**
-   * It has a news sitemap, but the publisher refuses our server (403 from Vercel's data-centre
-   * IPs), so discovery falls back to a paid Tavily search every run. Shown as "Paid search".
-   */
-  sitemapBlocked?: true;
 };
 
 /** Domain used for Tavily's include_domains filter, e.g. "economictimes.indiatimes.com". */
@@ -19,17 +14,16 @@ export function sourceDomain(source: Pick<NewsSource, "url">): string {
   return new URL(source.url).hostname.replace(/^www\./, "");
 }
 
-// Admins switch any source on or off on /admin/sources (a choice there overrides `enabled`). "Paid
-// search" marks the ones discovery reaches through Tavily (no sitemap, or a sitemap that refuses
-// our server). Regulators' and exchanges' own feeds are read as well (official-discovery.ts).
+// Admins switch any source on or off on /admin/sources (a choice there overrides `enabled`).
+// Discovery reads a source's news sitemap and searches it with Tavily only when it has none or the
+// sitemap fails (each run's source coverage says which). Regulators' and exchanges' own feeds are
+// read as well (official-discovery.ts).
 export const DEFAULT_SOURCES: readonly NewsSource[] = [
   {
     id: "moneycontrol",
     name: "Moneycontrol",
     url: "https://www.moneycontrol.com/",
     enabled: true,
-    sitemapBlocked: true,
-    note: "Its news sitemap refuses our server (403), so every run spends a paid Tavily search on it.",
   },
   {
     id: "et-markets",
@@ -42,8 +36,6 @@ export const DEFAULT_SOURCES: readonly NewsSource[] = [
     name: "Business Standard Markets",
     url: "https://www.business-standard.com/markets",
     enabled: true,
-    sitemapBlocked: true,
-    note: "Its news sitemap refuses our server (403), so every run spends a paid Tavily search on it.",
   },
   { id: "cnbctv18", name: "CNBC TV18", url: "https://www.cnbctv18.com/market/", enabled: true },
   {

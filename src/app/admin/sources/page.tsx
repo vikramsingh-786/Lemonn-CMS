@@ -1,7 +1,6 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
 import { AppShell } from "@/components/layout/app-shell";
-import { Badge } from "@/components/ui/badge";
 import { formatIst } from "@/features/dashboard/format";
 import { companyListStatus } from "@/features/research/companies";
 import { configuredSources } from "@/features/research/source-settings";
@@ -28,12 +27,7 @@ async function SourcesList() {
         {sources.map((s) => (
           <li key={s.id} className="flex items-start gap-4 px-5 py-4 sm:px-6">
             <div className="min-w-0 flex-1">
-              <p className="flex flex-wrap items-center gap-2 text-sm font-medium">
-                {s.name}
-                <Badge variant={s.paidSearch ? "warning" : "neutral"}>
-                  {s.paidSearch ? "Paid search" : "News sitemap · free"}
-                </Badge>
-              </p>
+              <p className="text-sm font-medium">{s.name}</p>
               <p className="mt-0.5 font-mono text-xs break-all text-muted-foreground">{s.domain}</p>
               {s.note && <p className="mt-1 text-xs text-muted-foreground">{s.note}</p>}
             </div>

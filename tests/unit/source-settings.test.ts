@@ -28,8 +28,8 @@ describe.skipIf(!hasDb)("source defaults (PostgreSQL)", () => {
         .sort(),
     ).toEqual(["bloomberg-markets", "business-today", "reuters-markets", "zee-business"]);
     expect(initial.get("reuters-markets")?.paidSearch).toBe(true);
-    expect(initial.get("moneycontrol")?.paidSearch).toBe(true);
-    expect(initial.get("bs-markets")?.paidSearch).toBe(true);
+    expect(initial.get("moneycontrol")?.paidSearch).toBe(false);
+    expect(initial.get("bs-markets")?.paidSearch).toBe(false);
     expect(initial.get("et-markets")?.paidSearch).toBe(false);
     expect(initial.get("bloomberg-markets")?.paidSearch).toBe(false);
 
