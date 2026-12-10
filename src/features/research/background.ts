@@ -143,8 +143,14 @@ export async function recordImageCall(runId: string | null, model: string): Prom
 /** The usage-card step for "Fix with AI" in the article editor (Gemini, reasoning model). */
 export const FIX_STAGE = "fix";
 
-/** Records one "Fix with AI" Gemini call for the usage card (kept OPERATION_KEEP_DAYS, like calls). */
-export async function recordFixCall(runId: string | null): Promise<void> {
+/**
+ * Records one "Fix with AI" Gemini call for the usage card (kept OPERATION_KEEP_DAYS, like calls),
+ * with its token counts and cost when Gemini answered.
+ */
+export async function recordFixCall(
+  runId: string | null,
+  usage?: Record<string, number> | null,
+): Promise<void> {
   await db().operationResult.create({
     data: {
       key: `fix:${randomUUID()}`,
@@ -155,6 +161,7 @@ export async function recordFixCall(runId: string | null): Promise<void> {
       inputHash: "",
       status: "completed",
       attempts: 1,
+      ...(usage && { usage }),
     },
   });
 }

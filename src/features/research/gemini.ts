@@ -21,6 +21,11 @@ export type GeminiAccess = {
   model: string;
   spendCall: () => void;
   ledger?: Ledger;
+  /**
+   * Gets each answered call's token counts and cost (costMicroUsd), also without a ledger: what a
+   * caller outside the research journal (Fix with AI) records for the usage card.
+   */
+  onUsage?: (usage: Record<string, number>) => void;
 };
 
 const UNTRUSTED =
@@ -145,15 +150,14 @@ async function geminiJson<T>(opts: {
           }
           throw new FetchError("bad_response", "Gemini returned invalid JSON");
         }
-        const usage = tokenUsage(data?.usageMetadata);
-        return {
-          value: parsed.data,
-          // What the call cost (millionths of a dollar), at this model's price today.
-          usage: usage && {
-            ...usage,
-            costMicroUsd: Math.round(geminiCallUsd(access.model, usage, new Date()) * 1_000_000),
-          },
+        const tokens = tokenUsage(data?.usageMetadata);
+        // What the call cost (millionths of a dollar), at this model's price today.
+        const usage = tokens && {
+          ...tokens,
+          costMicroUsd: Math.round(geminiCallUsd(access.model, tokens, new Date()) * 1_000_000),
         };
+        if (usage) access.onUsage?.(usage);
+        return { value: parsed.data, usage };
       }
 
       const retryable = res.status === 429 || res.status >= 500;
