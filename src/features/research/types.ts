@@ -293,6 +293,12 @@ export type DraftCheck = {
     | "lengths";
   passed: boolean;
   note: string;
+  /**
+   * What failed, word for word, so the editor can find it in the text: the figures, the copied
+   * words (lower case, punctuation dropped), the advice or hype words, the whole sentences. Only on
+   * a failed check; absent on checks saved before it existed (the editor then reads the note).
+   */
+  items?: string[];
 };
 
 export type DiscoveryMethod = "sitemap" | "tavily";
