@@ -115,6 +115,25 @@ export async function recordImageCall(runId: string | null): Promise<void> {
   });
 }
 
+/** The usage-card step for "Fix with AI" in the article editor (Gemini, reasoning model). */
+export const FIX_STAGE = "fix";
+
+/** Records one "Fix with AI" Gemini call for the usage card (kept OPERATION_KEEP_DAYS, like calls). */
+export async function recordFixCall(runId: string | null): Promise<void> {
+  await db().operationResult.create({
+    data: {
+      key: `fix:${randomUUID()}`,
+      runId,
+      passId: FIX_STAGE,
+      stage: FIX_STAGE,
+      provider: "gemini",
+      inputHash: "",
+      status: "completed",
+      attempts: 1,
+    },
+  });
+}
+
 /** Paid API calls from the operation journal: today (IST), the last 7 and the last 30 days. */
 export async function apiUsage(now = new Date()): Promise<ApiUsage> {
   const todayStart = new Date(
@@ -156,7 +175,7 @@ export async function apiUsage(now = new Date()): Promise<ApiUsage> {
         stages.set(r.stage, s);
       }
     }
-  const ORDER = ["discover", "rank", "verify", "draft"];
+  const ORDER = ["discover", "rank", "verify", "draft", FIX_STAGE];
   return {
     totals,
     byStage: [...stages.values()].sort((a, b) => ORDER.indexOf(a.stage) - ORDER.indexOf(b.stage)),

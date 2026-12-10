@@ -48,6 +48,7 @@ const MIN_REASON = 3;
 import { db } from "@/lib/db";
 import { imageConfig, wordpressConfig } from "@/lib/env";
 import {
+  ALLOWABLE_CHECKS,
   BLOCKING_CHECKS,
   type Article,
   type ArticleContext,
@@ -101,6 +102,10 @@ export const saveSchema = z
     confirmPartial: z.boolean().optional(),
     confirmWarnings: z.boolean().optional(),
     reason: z.string().trim().max(500).optional(),
+    allowChecks: z
+      .array(z.enum(ALLOWABLE_CHECKS as [string, ...string[]]))
+      .max(8)
+      .optional(),
   })
   .strict();
 
@@ -417,7 +422,8 @@ export async function saveArticle(id: string, input: unknown, userId: string): P
     return { ok: false, status: 400, message: "Invalid article: check every field." };
   const current = await getArticle(id);
   if (!current) return { ok: false, status: 404, message: "Article not found." };
-  const { version, status, confirmPartial, confirmWarnings, reason, ...fields } = parsed.data;
+  const { version, status, confirmPartial, confirmWarnings, reason, allowChecks, ...fields } =
+    parsed.data;
   if (version !== current.version)
     return {
       ok: false,
@@ -446,13 +452,19 @@ export async function saveArticle(id: string, input: unknown, userId: string): P
     return { ok: false, status: 422, message: "Give a reason for rejecting this article." };
   const warnings = warningsOf(run, current.candidateId);
   let partial = false;
+  let allowed: DraftCheck[] = [];
   if (next === "ready") {
     const failing = checks.filter((c) => !c.passed && BLOCKING_CHECKS.includes(c.check));
-    if (failing.length > 0)
+    // The reviewer may allow some (approve without fixing); advice always has to be fixed.
+    allowed = failing.filter((c) => allowChecks?.includes(c.check));
+    const unfixed = failing.filter((c) => !allowed.includes(c));
+    if (unfixed.length > 0)
       return {
         ok: false,
         status: 422,
-        message: `Fix the failing checks first: ${failing.map((c) => c.check.replace("_", " ")).join(", ")}.`,
+        message: unfixed.every((c) => ALLOWABLE_CHECKS.includes(c.check))
+          ? `Fix or allow the failing checks first: ${unfixed.map((c) => c.check.replace("_", " ")).join(", ")}.`
+          : `Fix the failing checks first: ${unfixed.map((c) => c.check.replace("_", " ")).join(", ")}.`,
       };
     const draft = run.drafts.find((d) => d.candidateId === current.candidateId);
     partial = draft?.verificationStatus !== "verified";
@@ -477,6 +489,9 @@ export async function saveArticle(id: string, input: unknown, userId: string): P
     if (next === "ready") {
       kind = "ready";
       note = [
+        ...allowed.map(
+          (c) => `Allowed the failing check "${c.check.replace("_", " ")}": ${c.note}`,
+        ),
         partial && "Confirmed the partially verified claims.",
         warnings.length > 0 &&
           `Confirmed ${warnings.length} verification warning${warnings.length === 1 ? "" : "s"}.`,

@@ -20,6 +20,7 @@ import {
   ListOrdered,
   Quote,
   Send,
+  Sparkles,
   TriangleAlert,
   X,
 } from "lucide-react";
@@ -35,12 +36,14 @@ import { ArticleBody } from "./markdown";
 import { saveWordPressLogin, type WordPressLogin } from "./wordpress-login";
 import { sendArticle } from "./wordpress-send";
 import {
+  ALLOWABLE_CHECKS,
   BLOCKING_CHECKS,
   STATUS_LABEL,
   type Article,
   type ArticleContext,
   type ArticleEvent,
   type ArticleFields,
+  type ArticleFixResponse,
   type ArticleSaveRequest,
   type ArticleStatus,
 } from "./types";
@@ -146,6 +149,12 @@ export function ArticleEditor({
   // Rejecting asks for a reason first.
   const [rejecting, setRejecting] = useState(false);
   const [reason, setReason] = useState("");
+  // Failing blocking checks the reviewer allows: approve without fixing (recorded in history).
+  const [allowed, setAllowed] = useState<DraftCheck["check"][]>([]);
+  // "Fix with AI": which check it is fixing ("all": every failing one), and the checks on the AI's
+  // text while that text is still what the editor shows.
+  const [fixing, setFixing] = useState<DraftCheck["check"] | "all" | null>(null);
+  const [aiFix, setAiFix] = useState<{ text: string; checks: DraftCheck[] } | null>(null);
   const body = useRef<HTMLTextAreaElement>(null);
   const router = useRouter();
 
@@ -154,7 +163,11 @@ export function ArticleEditor({
     [fields, saved],
   );
   const partial = context.draft.verificationStatus !== "verified";
-  const failing = saved.checks.filter((c) => !c.passed && BLOCKING_CHECKS.includes(c.check));
+  // The checks shown: on the AI's fixed text while it is unchanged, else on the last save.
+  const shownChecks = aiFix && aiFix.text === JSON.stringify(fields) ? aiFix.checks : saved.checks;
+  const failing = shownChecks.filter((c) => !c.passed && BLOCKING_CHECKS.includes(c.check));
+  const mustFix = failing.filter((c) => !allowed.includes(c.check));
+  const anyFailing = shownChecks.some((c) => !c.passed);
   const set = <K extends keyof ArticleFields>(key: K, value: ArticleFields[K]) =>
     setFields((f) => ({ ...f, [key]: value }));
 
@@ -167,7 +180,11 @@ export function ArticleEditor({
           ...fields,
           version: saved.version,
           ...(status && { status }),
-          ...(status === "ready" && { confirmPartial, confirmWarnings }),
+          ...(status === "ready" && {
+            confirmPartial,
+            confirmWarnings,
+            ...(allowed.length > 0 && { allowChecks: allowed }),
+          }),
           ...(status === "rejected" && { reason: reason.trim() }),
         };
         const response = await fetch(`/api/articles/${saved.id}`, {
@@ -207,7 +224,57 @@ export function ArticleEditor({
         setSaving(false);
       }
     },
-    [fields, saved.id, saved.version, confirmPartial, confirmWarnings, reason, router],
+    [fields, saved.id, saved.version, confirmPartial, confirmWarnings, allowed, reason, router],
+  );
+
+  /** "Fix with AI": the AI rewrites what the failing checks point at; the editor reviews and saves. */
+  const fixWithAi = useCallback(
+    async (check: DraftCheck["check"] | "all") => {
+      setFixing(check);
+      setMessage(null);
+      try {
+        const response = await fetch(`/api/articles/${saved.id}/fix`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ ...fields, ...(check !== "all" && { checks: [check] }) }),
+        });
+        if (response.status === 401) {
+          setMessage({
+            kind: "error",
+            text: "Your session ended. Save your text, then sign in again.",
+          });
+          return;
+        }
+        const data = (await response.json().catch(() => null)) as
+          (ArticleFixResponse & { error?: undefined }) | { error: { message: string } } | null;
+        if (!response.ok || !data || data.error) {
+          setMessage({
+            kind: "error",
+            text: data?.error?.message ?? `Could not fix it (${response.status}). Try again.`,
+          });
+          return;
+        }
+        setFields(data.fields);
+        setAiFix({ text: JSON.stringify(data.fields), checks: data.checks });
+        const names = (cs: DraftCheck["check"][]) => cs.map((c) => CHECK_LABEL[c]).join(", ");
+        setMessage({
+          kind: data.remaining.length > 0 ? "error" : "info",
+          text: [
+            data.fixed.length > 0 && `Fixed by AI: ${names(data.fixed)}.`,
+            data.remaining.length > 0 &&
+              `Still failing: ${names(data.remaining)}. Edit it by hand${data.remaining.some((c) => ALLOWABLE_CHECKS.includes(c)) ? " or allow it" : ""}.`,
+            "Read the changes, then Save.",
+          ]
+            .filter(Boolean)
+            .join(" "),
+        });
+      } catch {
+        setMessage({ kind: "error", text: "Could not reach the server. Your text is unchanged." });
+      } finally {
+        setFixing(null);
+      }
+    },
+    [fields, saved.id],
   );
 
   const sendToWordPress = useCallback(
@@ -717,13 +784,15 @@ export function ArticleEditor({
             <Panel
               title="Checks"
               note={
-                dirty
-                  ? "Showing the last save; unsaved edits are checked when you save."
-                  : "Re-checked on every save."
+                aiFix && aiFix.text === JSON.stringify(fields)
+                  ? "Checks on the AI's fixed text. Save to keep it."
+                  : dirty
+                    ? "Showing the last save; unsaved edits are checked when you save."
+                    : "Re-checked on every save."
               }
             >
               <ul className="space-y-1.5 text-sm">
-                {saved.checks.map((c) => (
+                {shownChecks.map((c) => (
                   <li key={c.check} className="flex items-start gap-2">
                     {c.passed ? (
                       <CircleCheck aria-hidden className="mt-0.5 size-4 shrink-0 text-success" />
@@ -737,19 +806,69 @@ export function ArticleEditor({
                       {c.note && (
                         <span className="block text-xs text-muted-foreground">{c.note}</span>
                       )}
+                      {!c.passed && canEdit && saved.status === "draft" && (
+                        <span className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
+                          <button
+                            type="button"
+                            onClick={() => void fixWithAi(c.check)}
+                            disabled={fixing !== null || saving}
+                            className="inline-flex items-center gap-1 rounded font-medium text-primary hover:underline focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none disabled:opacity-50"
+                          >
+                            <Sparkles aria-hidden className="size-3" />
+                            {fixing === c.check ? "Fixing…" : "Fix with AI"}
+                          </button>
+                          {ALLOWABLE_CHECKS.includes(c.check) && (
+                            <label className="inline-flex items-center gap-1 text-muted-foreground">
+                              <input
+                                type="checkbox"
+                                checked={allowed.includes(c.check)}
+                                onChange={(e) =>
+                                  setAllowed((a) =>
+                                    e.target.checked
+                                      ? [...a, c.check]
+                                      : a.filter((x) => x !== c.check),
+                                  )
+                                }
+                                className="size-3.5 accent-[var(--primary)]"
+                              />
+                              Allow: approve without fixing
+                            </label>
+                          )}
+                        </span>
+                      )}
                     </span>
                   </li>
                 ))}
               </ul>
               {saved.status === "draft" && (
                 <div className="mt-4 border-t border-border pt-3 text-xs text-muted-foreground">
-                  {failing.length > 0 ? (
+                  {mustFix.length > 0 ? (
                     <p>
-                      Fix the failed checks (red) before marking this article ready. Amber ones are
-                      advice.
+                      Fix the failed checks (red) before approving: by hand, or with &ldquo;Fix with
+                      AI&rdquo;.
+                      {mustFix.some((c) => ALLOWABLE_CHECKS.includes(c.check)) &&
+                        " If a check is wrong for this article, tick Allow to approve it anyway."}{" "}
+                      Amber ones are advice.
+                    </p>
+                  ) : failing.length > 0 ? (
+                    <p>
+                      Allowed: {failing.map((c) => CHECK_LABEL[c.check]).join(", ")}. Approving
+                      records that you allowed it.
                     </p>
                   ) : (
                     <p>No blocking issues. Approve it once you have read it in full.</p>
+                  )}
+                  {canEdit && anyFailing && (
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      className="mt-2"
+                      onClick={() => void fixWithAi("all")}
+                      disabled={fixing !== null || saving}
+                    >
+                      <Sparkles aria-hidden />
+                      {fixing === "all" ? "Fixing… (up to a minute)" : "Fix all with AI"}
+                    </Button>
                   )}
                   {partial && (
                     <label className="mt-2 flex items-start gap-2 text-foreground">
