@@ -6,6 +6,10 @@ import { useRouter } from "next/navigation";
 import {
   ArrowLeft,
   Bold,
+  ChevronDown,
+  ChevronUp,
+  LocateFixed,
+  PencilLine,
   ExternalLink,
   Eye,
   EyeOff,
@@ -32,6 +36,7 @@ import { DRAFT_LIMITS, faqCount } from "@/features/research/draft-limits";
 import type { ClaimStatus, DraftCheck } from "@/features/research/types";
 import { cn } from "@/lib/utils";
 import { prefixLines, wrapSelection, type Edit } from "./editing";
+import { locateIssue, type IssueField, type IssueSpot } from "./locate";
 import { ArticleBody } from "./markdown";
 import { saveWordPressLogin, type WordPressLogin } from "./wordpress-login";
 import { sendArticle } from "./wordpress-send";
@@ -98,6 +103,59 @@ const fieldsOf = (a: ArticleFields): ArticleFields => ({
 const wordCount = (s: string) => (s.match(/[\p{L}\p{N}]+/gu) ?? []).length;
 const sentenceCount = (s: string) =>
   s.split(/(?<=[.!?])\s+(?=[A-Z"'“‘])/).filter((x) => x.trim()).length;
+/** The editor's element for each field a check can point at. */
+const FIELD_ELEMENT: Record<IssueField, string> = {
+  headline: "field-headline",
+  summary: "field-summary",
+  body: "field-body",
+  seoTitle: "field-seo-title",
+  seoDescription: "field-seo-description",
+};
+
+/**
+ * Scrolls a textarea so that `at` is in view: measures the text before it in a hidden copy with the
+ * same width and font (a textarea has no API for a character's position).
+ */
+function scrollTextareaTo(el: HTMLTextAreaElement, at: number) {
+  const style = getComputedStyle(el);
+  const mirror = document.createElement("div");
+  for (const p of [
+    "boxSizing",
+    "width",
+    "paddingTop",
+    "paddingRight",
+    "paddingBottom",
+    "paddingLeft",
+    "borderTopWidth",
+    "borderRightWidth",
+    "borderBottomWidth",
+    "borderLeftWidth",
+    "fontFamily",
+    "fontSize",
+    "fontWeight",
+    "lineHeight",
+    "letterSpacing",
+    "tabSize",
+  ] as const)
+    mirror.style[p] = style[p];
+  Object.assign(mirror.style, {
+    position: "absolute",
+    visibility: "hidden",
+    whiteSpace: "pre-wrap",
+    overflowWrap: "break-word",
+    top: "0",
+    left: "-9999px",
+  });
+  mirror.textContent = el.value.slice(0, at);
+  const marker = document.createElement("span");
+  marker.textContent = "\u200b";
+  mirror.appendChild(marker);
+  document.body.appendChild(mirror);
+  const y = marker.offsetTop;
+  mirror.remove();
+  el.scrollTop = Math.max(0, y - el.clientHeight / 3);
+}
+
 const slug = (s: string) =>
   s
     .toLowerCase()
@@ -155,6 +213,8 @@ export function ArticleEditor({
   // text while that text is still what the editor shows.
   const [fixing, setFixing] = useState<DraftCheck["check"] | "all" | null>(null);
   const [aiFix, setAiFix] = useState<{ text: string; checks: DraftCheck[] } | null>(null);
+  // The failed check being shown in the article, and which of its places.
+  const [issue, setIssue] = useState<{ check: DraftCheck["check"]; index: number } | null>(null);
   const body = useRef<HTMLTextAreaElement>(null);
   const router = useRouter();
 
@@ -167,6 +227,15 @@ export function ArticleEditor({
   const shownChecks = aiFix && aiFix.text === JSON.stringify(fields) ? aiFix.checks : saved.checks;
   const failing = shownChecks.filter((c) => !c.passed && BLOCKING_CHECKS.includes(c.check));
   const mustFix = failing.filter((c) => !allowed.includes(c.check));
+  const issueCheck = issue
+    ? shownChecks.find((c) => c.check === issue.check && !c.passed)
+    : undefined;
+  // Found in the current text, so edits since the last save move them along.
+  const issueSpots = useMemo(
+    () => (issueCheck ? locateIssue(issueCheck, fields) : []),
+    [issueCheck, fields],
+  );
+  const issueIndex = issue ? Math.min(issue.index, Math.max(0, issueSpots.length - 1)) : 0;
   const anyFailing = shownChecks.some((c) => !c.passed);
   const set = <K extends keyof ArticleFields>(key: K, value: ArticleFields[K]) =>
     setFields((f) => ({ ...f, [key]: value }));
@@ -225,6 +294,31 @@ export function ArticleEditor({
       }
     },
     [fields, saved.id, saved.version, confirmPartial, confirmWarnings, allowed, reason, router],
+  );
+
+  /** Scrolls to a place in the article and selects it (the write view, where it can be edited). */
+  const goTo = useCallback((spot: IssueSpot | undefined) => {
+    if (!spot) return;
+    setMode("write");
+    // After the write view renders (it may have been on preview).
+    requestAnimationFrame(() => {
+      const el = document.getElementById(FIELD_ELEMENT[spot.field]) as
+        HTMLTextAreaElement | HTMLInputElement | null;
+      if (!el) return;
+      el.scrollIntoView({ behavior: "smooth", block: "center" });
+      el.focus({ preventScroll: true });
+      el.setSelectionRange(spot.start, spot.end);
+      if (el instanceof HTMLTextAreaElement) scrollTextareaTo(el, spot.start);
+    });
+  }, []);
+
+  /** Shows a failed check's first place in the article, with the bar to fix it. */
+  const showIssue = useCallback(
+    (check: DraftCheck) => {
+      setIssue({ check: check.check, index: 0 });
+      goTo(locateIssue(check, fields)[0]);
+    },
+    [fields, goTo],
   );
 
   /** "Fix with AI": the AI rewrites what the failing checks point at; the editor reviews and saves. */
@@ -388,7 +482,87 @@ export function ArticleEditor({
   const L = DRAFT_LIMITS;
 
   return (
-    <div className="flex flex-col gap-5">
+    <div className={cn("flex flex-col gap-5", issueCheck && "pb-28")}>
+      {/* The problem being shown: where it is, and fixing it by hand or with AI. */}
+      {issueCheck && canEdit && saved.status === "draft" && (
+        <div
+          role="region"
+          aria-label="Problem in the article"
+          className="surface-raised fixed inset-x-3 bottom-3 z-40 mx-auto flex max-w-3xl flex-wrap items-center gap-x-3 gap-y-2 rounded-2xl border border-border bg-card/95 px-4 py-3 text-sm backdrop-blur"
+        >
+          <div className="min-w-0 flex-1 basis-60">
+            <p className="font-medium">
+              {CHECK_LABEL[issueCheck.check]}
+              {issueSpots.length > 1 && (
+                <span className="ml-2 text-xs font-normal text-muted-foreground tabular-nums">
+                  {issueIndex + 1} of {issueSpots.length}
+                </span>
+              )}
+            </p>
+            <p className="truncate text-xs text-muted-foreground">
+              {(() => {
+                const spot = issueSpots[issueIndex];
+                if (!spot)
+                  return "Not in the current text: it may be fixed already. Save to check again.";
+                const text = fields[spot.field].slice(spot.start, spot.end).trim();
+                return text && issueCheck.check !== "lengths"
+                  ? `Highlighted: “${text.length > 160 ? `${text.slice(0, 160)}…` : text}”`
+                  : issueCheck.note;
+              })()}
+            </p>
+          </div>
+          {issueSpots.length > 1 && (
+            <div className="flex items-center gap-1">
+              {[
+                { label: "Previous place", icon: ChevronUp, step: -1 },
+                { label: "Next place", icon: ChevronDown, step: 1 },
+              ].map(({ label, icon: Icon, step }) => (
+                <Button
+                  key={label}
+                  variant="ghost"
+                  size="sm"
+                  aria-label={label}
+                  title={label}
+                  className="px-2"
+                  onClick={() => {
+                    const index = (issueIndex + step + issueSpots.length) % issueSpots.length;
+                    setIssue({ check: issueCheck.check, index });
+                    goTo(issueSpots[index]);
+                  }}
+                >
+                  <Icon aria-hidden />
+                </Button>
+              ))}
+            </div>
+          )}
+          <Button
+            variant="outline"
+            size="sm"
+            disabled={issueSpots.length === 0}
+            title="Select the problem in the article to edit it yourself"
+            onClick={() => goTo(issueSpots[issueIndex])}
+          >
+            <PencilLine aria-hidden />
+            Fix manually
+          </Button>
+          <Button
+            size="sm"
+            onClick={() => void fixWithAi(issueCheck.check)}
+            disabled={fixing !== null || saving}
+          >
+            <Sparkles aria-hidden />
+            {fixing === issueCheck.check ? "Fixing…" : "Fix with AI"}
+          </Button>
+          <button
+            type="button"
+            aria-label="Close"
+            onClick={() => setIssue(null)}
+            className="rounded p-1 text-muted-foreground hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+          >
+            <X aria-hidden className="size-4" />
+          </button>
+        </div>
+      )}
       {/* Action bar: stays in view while scrolling (from tablet width; on phones it would eat the screen). */}
       <div className="surface-raised z-30 flex md:sticky md:top-20 flex-wrap items-center gap-x-3 gap-y-2 rounded-2xl border border-border bg-card/95 px-4 py-3 backdrop-blur">
         <Link
@@ -756,6 +930,7 @@ export function ArticleEditor({
                 <>
                   <textarea
                     ref={body}
+                    id="field-body"
                     aria-label="Body"
                     rows={20}
                     value={fields.body}
@@ -802,20 +977,38 @@ export function ArticleEditor({
                       <TriangleAlert aria-hidden className="mt-0.5 size-4 shrink-0 text-warning" />
                     )}
                     <span className="min-w-0">
-                      {CHECK_LABEL[c.check]}
-                      {c.note && (
-                        <span className="block text-xs text-muted-foreground">{c.note}</span>
+                      {!c.passed && canEdit && saved.status === "draft" ? (
+                        // Click the problem to see it in the article.
+                        <button
+                          type="button"
+                          onClick={() => showIssue(c)}
+                          className={cn(
+                            "block w-full rounded text-left hover:text-primary focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none",
+                            issue?.check === c.check && "text-primary",
+                          )}
+                        >
+                          {CHECK_LABEL[c.check]}
+                          {c.note && (
+                            <span className="block text-xs text-muted-foreground">{c.note}</span>
+                          )}
+                        </button>
+                      ) : (
+                        <>
+                          {CHECK_LABEL[c.check]}
+                          {c.note && (
+                            <span className="block text-xs text-muted-foreground">{c.note}</span>
+                          )}
+                        </>
                       )}
                       {!c.passed && canEdit && saved.status === "draft" && (
                         <span className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
                           <button
                             type="button"
-                            onClick={() => void fixWithAi(c.check)}
-                            disabled={fixing !== null || saving}
-                            className="inline-flex items-center gap-1 rounded font-medium text-primary hover:underline focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none disabled:opacity-50"
+                            onClick={() => showIssue(c)}
+                            className="inline-flex items-center gap-1 rounded font-medium text-primary hover:underline focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
                           >
-                            <Sparkles aria-hidden className="size-3" />
-                            {fixing === c.check ? "Fixing…" : "Fix with AI"}
+                            <LocateFixed aria-hidden className="size-3" />
+                            Show in article
                           </button>
                           {ALLOWABLE_CHECKS.includes(c.check) && (
                             <label className="inline-flex items-center gap-1 text-muted-foreground">

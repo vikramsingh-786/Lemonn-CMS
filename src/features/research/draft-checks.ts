@@ -228,6 +228,7 @@ export function runDraftChecks(draft: DraftText, ctx: CheckContext): DraftCheck[
       check: "figures",
       passed: invented.length === 0,
       note: invented.length ? `Not in verified claims or evidence: ${invented.join(", ")}` : "",
+      ...(invented.length > 0 && { items: invented }),
     },
     {
       check: "claim_ids",
@@ -243,14 +244,21 @@ export function runDraftChecks(draft: DraftText, ctx: CheckContext): DraftCheck[
       check: "no_copying",
       passed: !copied,
       note: copied ? `Copied ${COPY_WORDS}+ words: "${copied}"` : "",
+      ...(copied ? { items: [copied] } : {}),
     },
-    { check: "no_advice", passed: !advice, note: advice ? `Advice language: "${advice}"` : "" },
+    {
+      check: "no_advice",
+      passed: !advice,
+      note: advice ? `Advice language: "${advice}"` : "",
+      ...(advice ? { items: [advice] } : {}),
+    },
     {
       check: "no_hype",
       passed: hype.length === 0,
       note: hype.length
         ? `Not in the claims or evidence: ${hype.map((w) => `"${w}"`).join(", ")}`
         : "",
+      ...(hype.length > 0 && { items: hype }),
     },
     {
       check: "traceable",
@@ -258,6 +266,7 @@ export function runDraftChecks(draft: DraftText, ctx: CheckContext): DraftCheck[
       note: untraceable.length
         ? `Not found in the claims or evidence: ${untraceable.map((x) => `"${x.slice(0, 120)}"`).join(" ")}`
         : "",
+      ...(untraceable.length > 0 && { items: untraceable }),
     },
     ...(ctx.attribution
       ? [
@@ -267,6 +276,7 @@ export function runDraftChecks(draft: DraftText, ctx: CheckContext): DraftCheck[
             note: unattributed.length
               ? `Stated as fact but only partly verified (add "according to reports" or the source): ${unattributed.map((x) => `"${x.slice(0, 120)}"`).join(" ")}`
               : "",
+            ...(unattributed.length > 0 && { items: unattributed }),
           },
         ]
       : []),
