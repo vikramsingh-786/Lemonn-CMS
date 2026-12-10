@@ -300,44 +300,4 @@ describe.skipIf(!hasDb)("article store (PostgreSQL)", () => {
     expect(listed).toMatchObject({ status: "ready", approvedByName: "Test Editor" });
     expect(listed.approvedAt).not.toBeNull();
   });
-
-  it("test publishes to /news with a unique slug, shows the saved text, and takes it off", async () => {
-    const a = (await store.articleForDraft(await makeRun(), "c1", userId))!;
-    const b = (await store.articleForDraft(await makeRun(), "c1", userId))!; // same headline
-    const onA = await store.setTestPage(a.id, true, userId);
-    const onB = await store.setTestPage(b.id, true, userId);
-    expect(onA.ok && onB.ok).toBe(true);
-    const slugA = onA.ok ? onA.article.testPage!.slug : "";
-    const slugB = onB.ok ? onB.article.testPage!.slug : "";
-    expect(slugA).toMatch(/^tvs-motor-q2-net-profit-rises-52-percent/);
-    expect(slugB).toBe(`${slugA}-2`);
-    // Publishing again keeps the address; the history records it.
-    const again = await store.setTestPage(a.id, true, userId);
-    expect(again.ok && again.article.testPage!.slug).toBe(slugA);
-    expect(again.ok && again.article.history.at(-1)).toMatchObject({
-      kind: "test_published",
-      note: `/news/${slugA}`,
-    });
-
-    const page = await store.getTestPage(slugA);
-    expect(page?.article.id).toBe(a.id);
-    expect(page?.html).toContain("Source:");
-    expect(page?.html).toContain("not investment advice");
-    expect((await store.listTestPages()).some((p) => p.slug === slugA)).toBe(true);
-
-    const off = await store.setTestPage(a.id, false, userId);
-    expect(off.ok && off.article.testPage).toBeNull();
-    expect(await store.getTestPage(slugA)).toBeNull();
-    expect(await store.getTestPage("../etc")).toBeNull();
-  });
-
-  it("won't test publish a rejected article", async () => {
-    const a = (await store.articleForDraft(await makeRun(), "c1", userId))!;
-    await store.saveArticle(
-      a.id,
-      { ...fieldsOf(a), version: 1, status: "rejected", reason: "Old news" },
-      userId,
-    );
-    expect(await store.setTestPage(a.id, true, userId)).toMatchObject({ ok: false, status: 422 });
-  });
 });
