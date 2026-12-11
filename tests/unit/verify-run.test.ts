@@ -175,7 +175,7 @@ describe("verification steps (mocked providers)", () => {
     expect(run.candidates[1]!.statusReason).toContain("does not mean the story is false");
     expect(run.counts).toMatchObject({ processed: 3, verified: 2, held: 1 });
     expect(run.draftQueue.map((d) => d.candidateId)).toEqual(["c1", "c3"]);
-    expect(run.errorCounts["verify:timeout"]).toBe(1);
+    expect(run.errorCounts["gemini:timeout"]).toBe(1); // counted as Gemini's, not "verification"
     expect(store.saveRun).toHaveBeenCalled(); // persisted after each story
   });
 

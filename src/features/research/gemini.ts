@@ -47,6 +47,9 @@ function statusError(status: number): FetchError {
   return new FetchError("bad_request", `Gemini rejected the request (${status})`);
 }
 
+/** The most output tokens a retry after a cut-off answer asks for. */
+const MAX_OUTPUT_CEILING = 65_536;
+
 /** Wait before retrying: Retry-After header, else the API's RetryInfo.retryDelay ("12s"). */
 async function retryWaitMs(res: Response, attempt: number): Promise<number> {
   const header = Number(res.headers.get("retry-after")) * 1000;
@@ -80,21 +83,25 @@ async function geminiJson<T>(opts: {
 }): Promise<T> {
   const { access } = opts;
   const url = `https://generativelanguage.googleapis.com/v1beta/models/${access.model}:generateContent`;
-  const body = JSON.stringify({
-    systemInstruction: { parts: [{ text: opts.system }] },
-    contents: [{ role: "user", parts: [{ text: JSON.stringify(opts.input) }] }],
-    generationConfig: {
-      responseMimeType: "application/json",
-      responseSchema: opts.responseSchema,
-      maxOutputTokens: opts.maxOutputTokens,
-      temperature: opts.temperature ?? 0,
-    },
-  });
+  const bodyWith = (maxOutputTokens: number) =>
+    JSON.stringify({
+      systemInstruction: { parts: [{ text: opts.system }] },
+      contents: [{ role: "user", parts: [{ text: JSON.stringify(opts.input) }] }],
+      generationConfig: {
+        responseMimeType: "application/json",
+        responseSchema: opts.responseSchema,
+        maxOutputTokens,
+        temperature: opts.temperature ?? 0,
+      },
+    });
+  const body = bodyWith(opts.maxOutputTokens);
 
   // The operation's identity: model and the whole request body (the key is only in a header).
   const request = { model: access.model, body };
   return runOperation(access.ledger, "gemini", request, opts.output, async (reserve) => {
     let retriedInvalid = false;
+    let retriedCutOff = false;
+    let sent = body;
     for (let attempt = 0; ; attempt++) {
       access.spendCall();
       await reserve();
@@ -105,7 +112,7 @@ async function geminiJson<T>(opts: {
           signal: AbortSignal.timeout(opts.timeoutMs ?? TIMEOUT_MS),
           cache: "no-store",
           headers: { "x-goog-api-key": access.apiKey, "Content-Type": "application/json" },
-          body,
+          body: sent,
         });
       } catch (e) {
         const timedOut = e instanceof DOMException && e.name === "TimeoutError";
@@ -128,8 +135,16 @@ async function geminiJson<T>(opts: {
           usageMetadata?: Record<string, unknown>;
         } | null;
         const first = data?.candidates?.[0];
-        if (first?.finishReason === "MAX_TOKENS")
+        if (first?.finishReason === "MAX_TOKENS") {
+          // Thinking tokens count as output, so a long story can use up the ceiling before the
+          // answer: one more try with twice the room (billed only for tokens used).
+          if (!retriedCutOff) {
+            retriedCutOff = true;
+            sent = bodyWith(Math.min(opts.maxOutputTokens * 2, MAX_OUTPUT_CEILING));
+            continue;
+          }
           throw new FetchError("bad_response", "Gemini output was cut off (max tokens)");
+        }
         const text =
           first?.content?.parts
             ?.filter((p) => !p.thought)
@@ -355,7 +370,8 @@ export async function extractClaims(
       entities: z.array(z.string().max(200)).max(20),
       claims: z.array(extractedClaimSchema),
     }),
-    maxOutputTokens: 6144,
+    // Raised from 6144: the fast model thinks too, and long stories were cut off (11 Dec 2026).
+    maxOutputTokens: 12_288,
   });
   return {
     entities: result.entities,

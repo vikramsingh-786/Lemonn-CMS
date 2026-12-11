@@ -150,9 +150,29 @@ describe("Gemini", () => {
     await expect(extractClaims(story, access())).rejects.toMatchObject({ kind: "bad_response" });
   });
 
-  it("treats a cut-off answer (MAX_TOKENS) as a failure", async () => {
-    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(answer('{"entities": [', "MAX_TOKENS")));
-    await expect(extractClaims(story, access())).rejects.toMatchObject({ kind: "bad_response" });
+  it("retries a cut-off answer (MAX_TOKENS) once with twice the room, then fails", async () => {
+    const fetch = vi.fn(async () => answer('{"entities": [', "MAX_TOKENS"));
+    vi.stubGlobal("fetch", fetch);
+    await expect(extractClaims(story, access())).rejects.toMatchObject({
+      kind: "bad_response",
+      message: "Gemini output was cut off (max tokens)",
+    });
+    expect(fetch).toHaveBeenCalledTimes(2);
+    const tokens = (call: number) =>
+      JSON.parse(String((fetch.mock.calls[call] as unknown as [string, RequestInit])[1].body))
+        .generationConfig.maxOutputTokens;
+    expect(tokens(1)).toBe(tokens(0) * 2);
+  });
+
+  it("keeps the answer when the retry after a cut-off fits", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi
+        .fn()
+        .mockResolvedValueOnce(answer('{"entities": [', "MAX_TOKENS"))
+        .mockResolvedValueOnce(answer(JSON.stringify({ entities: [], claims: [] }))),
+    );
+    await expect(extractClaims(story, access())).resolves.toEqual({ entities: [], claims: [] });
   });
 
   it("honours the API's retryDelay on 429 and sends the key only as a header", async () => {
