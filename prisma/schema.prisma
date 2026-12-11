@@ -234,8 +234,11 @@ model SeenStory {
   /// The story's status when it was recorded (verified, unverified, ...).
   status   String
   seenAt   DateTime @default(now())
+  /// Drafted stories: the event's keys (event.ts eventKeys), so the event isn't drafted twice.
+  eventKeys String[] @default([])
 
   @@index([titleKey])
+  @@index([eventKeys], type: Gin)
   @@index([seenAt])
 }
 

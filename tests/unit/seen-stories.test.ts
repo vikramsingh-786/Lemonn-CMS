@@ -5,8 +5,15 @@ import { randomUUID } from "node:crypto";
 import { afterAll, describe, expect, it } from "vitest";
 import { hasDb } from "./qa-db";
 
-const { titleKey, dropSeen, findSeen, rememberHandled, SEEN_DAYS, UNVERIFIED_RETRY_MS } =
-  await import("@/features/research/seen-stories");
+const {
+  titleKey,
+  dropSeen,
+  draftedEvents,
+  findSeen,
+  rememberHandled,
+  SEEN_DAYS,
+  UNVERIFIED_RETRY_MS,
+} = await import("@/features/research/seen-stories");
 const { canonicalUrl } = await import("@/features/research/rank");
 const { db } = await import("@/lib/db");
 
@@ -92,6 +99,23 @@ describe.skipIf(!hasDb)("seen stories (PostgreSQL)", () => {
     })),
   });
   const u = (path: string) => `https://www.livemint.com/test/${randomUUID()}/${path}`;
+
+  it("keeps a drafted story's event for later runs, not an undrafted one's", async () => {
+    const key = `test-${randomUUID()}|earnings`;
+    const undrafted = `test-${randomUUID()}|ipo`;
+    const first = run([
+      { ...candidate(u("a"), "Tata Motors Q2 profit jumps 40%", "verified"), eventKeys: [key] },
+      {
+        ...candidate(u("b"), "Encube IPO subscribed 81 times", "unverified"),
+        eventKeys: [undrafted],
+      },
+    ]);
+    await rememberHandled(first, canonicalUrl);
+    const later = await draftedEvents(randomUUID());
+    expect(later).toContain(key);
+    expect(later).not.toContain(undrafted);
+    expect(await draftedEvents(first.runId)).not.toContain(key); // never the run's own
+  });
 
   it("remembers decided stories (every report), skips failed ones, and never hides a run's own", async () => {
     const [lead, other, failed] = [u("lead"), u("other"), u("failed")];

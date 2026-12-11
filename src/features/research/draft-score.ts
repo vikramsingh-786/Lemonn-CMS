@@ -1,3 +1,4 @@
+import { sameEvent } from "./event";
 import { sameStory } from "./same-story";
 import type { CandidateReport, DraftQueueItem } from "./types";
 
@@ -75,14 +76,17 @@ const bestFirst = (a: DraftQueueItem, b: DraftQueueItem) =>
 /**
  * Draft queue, best evidence first (ties → better rank), at most `target`: stories that meet the
  * evidence bar, then every other partially verified story (drafted for the author to review before
- * publishing). Unverified and conflicting stories never qualify. Each event is queued once: a
- * story about the same event as one already queued (see sameStory) is listed on that item instead.
+ * publishing). Unverified and conflicting stories never qualify, nor a story with a draftBlock.
+ * Each event is queued once: a story about the same event as one already queued (sharing an event key, or
+ * see sameStory) is listed on that item instead.
  */
 export function buildDraftQueue(
   candidates: readonly CandidateReport[],
   target: number,
 ): DraftQueueItem[] {
-  const strong = candidates
+  // A story whose headline news isn't the confirmed part, or is old, is never drafted (event.ts).
+  const draftable = candidates.filter((c) => !c.draftBlock);
+  const strong = draftable
     .filter(meetsEvidenceBar)
     .map((c) =>
       c.status === "verified"
@@ -94,7 +98,7 @@ export function buildDraftQueue(
           ),
     )
     .sort(bestFirst);
-  const partial = candidates
+  const partial = draftable
     .filter(
       (c) =>
         c.verificationScore !== null && c.status === "partially_verified" && !meetsEvidenceBar(c),
@@ -105,7 +109,10 @@ export function buildDraftQueue(
   const queue: DraftQueueItem[] = [];
   for (const q of [...strong, ...partial]) {
     const c = byId.get(q.candidateId)!;
-    const first = queue.find((p) => sameStory(byId.get(p.candidateId)!, c));
+    const first = queue.find((p) => {
+      const other = byId.get(p.candidateId)!;
+      return sameEvent(other.eventKeys, c.eventKeys) || sameStory(other, c);
+    });
     if (first)
       (first.sameStory ??= []).push({
         candidateId: c.id,

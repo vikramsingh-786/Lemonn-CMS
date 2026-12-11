@@ -182,6 +182,9 @@ export function VerificationReview({
             </div>
             <p className="line-clamp-3 leading-snug font-medium">{c.headline}</p>
             <p className="text-xs text-muted-foreground">{c.statusReason}</p>
+            {c.draftBlock && (
+              <p className="text-xs text-muted-foreground">Not drafted: {c.draftBlock}</p>
+            )}
             <div className="mt-auto flex items-center justify-between gap-2 border-t border-border pt-3 text-xs">
               <span className="text-muted-foreground tabular-nums">
                 {c.claims.length} claim{c.claims.length === 1 ? "" : "s"} · {c.evidence.length}{" "}
@@ -238,6 +241,7 @@ function Details({ c, goldHref }: { c: CandidateReport; goldHref: string | null 
         )}
       </div>
       <p className="text-muted-foreground">{c.statusReason}</p>
+      {c.draftBlock && <p className="text-muted-foreground">Not drafted: {c.draftBlock}</p>}
       {c.flags && c.flags.length > 0 && (
         <div className="rounded-2xl border border-warning/40 px-4 py-3">
           <h3 className="text-sm font-semibold">Warnings for editors</h3>

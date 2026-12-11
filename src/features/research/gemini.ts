@@ -306,7 +306,7 @@ The user message is JSON: {headline, publisher, text}. ${UNTRUSTED}
 Return:
 - originalSource: who the story credits as the source of its news, as written (e.g. "PTI", "Reuters", "company press release", "exchange filing", "RBI statement"), or "" if it credits no one
 - entities: the organisations and people the story is about. Do not merge related entities: a subsidiary and its parent are different (Jio Platforms is not Reliance Industries).
-- claims: up to ${MAX_CLAIMS} of the story's most important factual claims, each with
+- claims: up to ${MAX_CLAIMS} of the story's most important factual claims, the claim that states the headline's news first (even when it is a share-price move), each with
   - text: the claim as one self-contained sentence, with the figures exactly as written in the story
   - type: one of ${CLAIM_TYPES.join(", ")}
   - materiality: high (the core news), medium (important supporting fact) or low (background/colour)
@@ -472,6 +472,8 @@ export type DraftInput = {
   /** Verification's warnings about the story (old news, an order that is only a letter of intent…). */
   warnings: string[];
   originalReport: { publisher: string; url: string; publishedAt: string | null };
+  /** The claim with the story's main news (event.ts mainClaim): the headline is about it. */
+  mainClaimId?: string;
 };
 
 const draftOutput = z.object({
@@ -488,10 +490,11 @@ export type DraftOutput = z.infer<typeof draftOutput>;
 
 const DRAFT_PROMPT = `You write original news articles for Lemonn, an Indian stock-broking app, for Indian retail investors.
 
-The user message is JSON: {verifiedClaims:[{id, claim, authority, figures, basis, eventDate, evidence:[{organisation, url, passage}]}], partiallyVerifiedClaims:[{id, claim, authority, figures, whyPartial, unconfirmedFigures, basis, eventDate, evidence:[...]}], unconfirmed:[...], warnings:[...], originalReport:{publisher, url, publishedAt}}.
+The user message is JSON: {verifiedClaims:[{id, claim, authority, figures, basis, eventDate, evidence:[{organisation, url, passage}]}], partiallyVerifiedClaims:[{id, claim, authority, figures, whyPartial, unconfirmedFigures, basis, eventDate, evidence:[...]}], unconfirmed:[...], warnings:[...], originalReport:{publisher, url, publishedAt}, mainClaimId}.
 ${UNTRUSTED}
 
 Rules:
+- mainClaimId is the claim with the story's main news: the headline and the first paragraph are about it; the other claims are supporting detail. Never lead with an older or side detail.
 - State as fact ONLY what the verified claims and their evidence passages say. Never add figures, dates, names, quotes, events, causes or forecasts.
 - Items in "partiallyVerifiedClaims" are only partly confirmed (see whyPartial). Include them only with clear attribution such as "according to media reports" or "X reportedly", never as confirmed or official fact, and never attribute them to an official source. Use only their own claim text, figures and evidence passages.
 - Never state any figure listed in a claim's "unconfirmedFigures", not even with attribution: the official source does not contain it (it may be a reporter's error). Leave that detail out.

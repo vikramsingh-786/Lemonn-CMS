@@ -23,6 +23,7 @@ const HANDLED: ReadonlySet<CandidateStatus> = new Set([
   "conflicting_evidence",
   "unverified",
   "irrelevant",
+  "already_covered",
 ]);
 
 /**
@@ -114,6 +115,7 @@ export async function rememberHandled(
         titleKey: titleKey(r.title),
         runId: run.runId,
         status: c.status,
+        eventKeys: c.draftId ? (c.eventKeys ?? []) : [],
       })),
     );
   if (data.length === 0) return;
@@ -127,4 +129,35 @@ export async function rememberHandled(
       where: { url: { in: urls }, runId: { not: run.runId } },
       data: { runId: run.runId, status, seenAt: new Date() },
     });
+  // A story drafted after its row was first written (verified rows are written once drafted, but a
+  // retried run may draft later): its event is kept on the row.
+  const byEvent = new Map<string, { keys: string[]; urls: string[] }>();
+  for (const d of data) {
+    if (d.eventKeys.length === 0) continue;
+    const id = d.eventKeys.join("\n");
+    const group = byEvent.get(id) ?? { keys: d.eventKeys, urls: [] };
+    group.urls.push(d.url);
+    byEvent.set(id, group);
+  }
+  for (const { keys, urls } of byEvent.values())
+    await db().seenStory.updateMany({
+      where: { url: { in: urls }, eventKeys: { isEmpty: true } },
+      data: { eventKeys: keys },
+    });
+}
+
+/**
+ * Event keys (eventKeys) of stories other runs drafted in the last SEEN_DAYS: a story about one of them is the same
+ * news from another publisher, and is not checked or drafted again.
+ */
+export async function draftedEvents(runId: string, now = Date.now()): Promise<string[]> {
+  const rows = await db().seenStory.findMany({
+    where: {
+      runId: { not: runId },
+      eventKeys: { isEmpty: false },
+      seenAt: { gte: new Date(now - SEEN_DAYS * DAY_MS) },
+    },
+    select: { eventKeys: true },
+  });
+  return [...new Set(rows.flatMap((r) => r.eventKeys))];
 }

@@ -5,6 +5,7 @@ import { FetchError } from "@/lib/safe-fetch";
 import { claimFacts, runDraftChecks } from "./draft-checks";
 import { PARTIAL_REASON } from "./draft-score";
 import { relevantExcerpt } from "./extract";
+import { mainClaim } from "./event";
 import { draftArticle, type DraftInput, type GeminiAccess } from "./gemini";
 import { passIdFor } from "./operations";
 import { loadEvidence, saveRun, stepInterrupted, type EvidencePassage } from "./run-store";
@@ -268,6 +269,9 @@ async function draftOne(
     warnings,
     originalReport: { publisher: c.publisher, url: c.url, publishedAt: c.publishedAt },
   };
+  const main = mainClaim(c);
+  const mainId = all.find((k) => k.assessment.id === main?.id)?.kId;
+  if (mainId) input.mainClaimId = mainId;
 
   const out = await draftArticle(input, access);
   const passagesText = all.flatMap((k) => k.texts.map((t) => t.passage));

@@ -65,7 +65,7 @@ const UNIT: Record<string, string> = {
  * crore" → "2994crore"; "6.0%" → "6%"; "0.50 percentage points" → "50bps"; "₹1,400" → "inr1400". Bare numbers (years, counts) are
  * left out: two stories sharing "2026" are not the same event.
  */
-export function figureKeys(c: CandidateReport): Set<string> {
+export function figureKeys(c: Pick<CandidateReport, "headline" | "claims">): Set<string> {
   const texts = [
     c.headline,
     ...c.claims.filter((a) => a.materiality !== "low").flatMap((a) => a.figures),

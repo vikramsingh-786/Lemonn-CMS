@@ -3,6 +3,7 @@ import { Suspense } from "react";
 import { AppShell } from "@/components/layout/app-shell";
 import { formatIst } from "@/features/dashboard/format";
 import { companyListStatus } from "@/features/research/companies";
+import { officialFeedStatus, type FeedStatus } from "@/features/research/official-index";
 import { configuredOfficialSources, configuredSources } from "@/features/research/source-settings";
 import type { ConfiguredSource } from "@/features/research/types";
 import { requireUser } from "@/lib/auth";
@@ -21,17 +22,30 @@ async function SourcesList() {
         Only admins can change the default sources.
       </p>
     );
-  const [news, official] = await Promise.all([configuredSources(), configuredOfficialSources()]);
+  const [news, official, feeds] = await Promise.all([
+    configuredSources(),
+    configuredOfficialSources(),
+    officialFeedStatus().catch(() => [] as FeedStatus[]),
+  ]);
   // Side by side from laptop width; the shorter card keeps its own height.
   return (
     <div className="grid gap-4 lg:grid-cols-2 lg:items-start">
       <SourceGroup title="News sites" sources={news} />
-      <SourceGroup title="Official sources" sources={official} />
+      <SourceGroup title="Official sources" sources={official} feeds={feeds} />
     </div>
   );
 }
 
-function SourceGroup({ title, sources }: { title: string; sources: ConfiguredSource[] }) {
+function SourceGroup({
+  title,
+  sources,
+  feeds = [],
+}: {
+  title: string;
+  sources: ConfiguredSource[];
+  /** Official feeds' last reads, shown under their source (official-<source> ids). */
+  feeds?: FeedStatus[];
+}) {
   return (
     <section className="surface-raised rounded-lg border border-border bg-card">
       <h2 className="border-b border-border px-5 py-3 text-sm font-medium sm:px-6">
@@ -47,12 +61,32 @@ function SourceGroup({ title, sources }: { title: string; sources: ConfiguredSou
               <p className="text-sm font-medium">{s.name}</p>
               <p className="mt-0.5 font-mono text-xs break-all text-muted-foreground">{s.domain}</p>
               {s.note && <p className="mt-1 text-xs text-muted-foreground">{s.note}</p>}
+              {feeds
+                .filter((f) => `official-${f.source}` === s.id)
+                .map((f) => (
+                  <FeedLine key={f.id} feed={f} />
+                ))}
             </div>
             <DefaultSwitch id={s.id} name={s.name} enabled={s.enabled} />
           </li>
         ))}
       </ul>
     </section>
+  );
+}
+
+/** One feed's last read: when it last worked, entries from the last day, or its error. */
+function FeedLine({ feed }: { feed: FeedStatus }) {
+  const failing = feed.lastError !== null;
+  return (
+    <p className={`mt-1 text-xs ${failing ? "text-destructive" : "text-muted-foreground"}`}>
+      <span className="font-medium">{feed.label}:</span>{" "}
+      {feed.lastPolledAt === null
+        ? "not read yet."
+        : failing
+          ? `last read failed (${feed.lastError})${feed.lastSuccessAt ? `; last worked ${formatIst(feed.lastSuccessAt)}` : "; never worked"}.`
+          : `read ${feed.lastSuccessAt ? formatIst(feed.lastSuccessAt) : "never"}, ${feed.lastDay} ${feed.lastDay === 1 ? "entry" : "entries"} in the last 24 hours.`}
+    </p>
   );
 }
 
