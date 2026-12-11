@@ -42,8 +42,10 @@ import { rememberCompanyDomain, resolveCompany } from "./companies";
 import { OFFICIAL_PUBLISHER } from "./official-discovery";
 import { passIdFor, type Ledger } from "./operations";
 import { tavilyUsedThisMonth } from "./background";
+import { draftBlock, eventKey, mainClaim } from "./event";
 import { saveEvidence, saveRun, stepInterrupted } from "./run-store";
 import { billingMonth, runsLeftThisMonth, tavilyShare } from "./tavily-budget";
+import { draftedEvents } from "./seen-stories";
 import { searchOfficial, searchWeb, type TavilyAccess } from "./tavily";
 import {
   DRAFT_BACKUPS,
@@ -69,6 +71,14 @@ const MAX_GEMINI_CALLS = 100;
 const TIME_LIMIT_MS = 25 * 60_000;
 /** Extra stories verified (in the same order) while the draft queue has fewer than DRAFT_TARGET. */
 const MAX_EXTRA = 28;
+/**
+ * Tavily searches one story may use: its even share of the pass's budget over the
+ * NEWS_RESEARCH_MAX_VERIFY places, within these bounds. 11 Dec 2026: with no per-story share the
+ * first stories used the run's 89 searches and the other 25 were checked without Tavily (0
+ * verified). The main claim is searched first, so a small share goes to the headline's news.
+ */
+const MIN_STORY_SEARCHES = 4;
+const MAX_STORY_SEARCHES = 10;
 // Raised from 2 and 4 (Dec 2026, Tavily Project plan: 4,000 searches a month): a claim whose
 // exchange filing wasn't found keeps room to search the company's own site and AMFI/SEBI, instead
 // of skipping them as "allowance used up".
@@ -156,6 +166,7 @@ const RETRYABLE = new Set<CandidateStatus>([
 ]);
 /** Statuses of a story whose verification attempt has ended (failed ones included). */
 const FINISHED = new Set<CandidateStatus>([
+  "already_covered",
   "verified",
   "partially_verified",
   "conflicting_evidence",
@@ -280,6 +291,39 @@ export function verifyOrder(
   return [...slate, ...waiting];
 }
 
+/** Searches per story: the pass's share split evenly over the verified places (see MIN/MAX). */
+export function storySearchCap(share: number | undefined, places: number): number {
+  if (share === undefined) return MAX_STORY_SEARCHES;
+  return Math.min(
+    MAX_STORY_SEARCHES,
+    Math.max(MIN_STORY_SEARCHES, Math.floor(share / Math.max(1, places))),
+  );
+}
+
+/**
+ * The pass's Tavily access for one story: refuses (before any request, like the pass's own limit)
+ * once the story has used `cap` searches. The pass's own checks still run first.
+ */
+export function storyTavily(access: TavilyAccess, cap: number): TavilyAccess {
+  let used = 0;
+  return {
+    ...access,
+    spendCall: () => {
+      if (used >= cap)
+        throw new FetchError("quota", `Tavily skipped: this story's ${cap} searches are used`);
+      access.spendCall();
+      used++;
+    },
+  };
+}
+
+/** Searches left in the pass's share of the monthly budget (Infinity with no monthly cap). */
+function searchesLeft(run: ResearchRun): number {
+  const pass = run.verifyPass;
+  if (!pass || pass.tavilyOut) return 0;
+  return pass.tavilyCap === undefined ? Infinity : pass.tavilyCap - run.counts.searchesUsed;
+}
+
 /**
  * Starts a verification pass (Step 5): the top NEWS_RESEARCH_MAX_VERIFY stories are queued; the
  * rest are not processed unless the pass extends. `retry`: only stories that failed or were not
@@ -355,26 +399,32 @@ export async function verifyStep(run: ResearchRun, env: ServerEnv): Promise<bool
     beginVerifyPass(run, env);
   }
   const pass = run.verifyPass!;
-  // This pass's share of the month's Tavily budget, fixed when the pass starts (free plan: the
-  // 1,000 searches then last the month instead of running out mid-month).
-  if (env.TAVILY_MONTHLY_LIMIT !== undefined && pass.tavilyCap === undefined) {
-    const used = await tavilyUsedThisMonth().catch(() => 0);
-    let times: readonly string[] = [];
-    try {
-      times = workerEnv().RESEARCH_SCHEDULE;
-    } catch {
-      // A bad schedule is reported by the tick; the share then assumes one run a day.
-    }
-    // The billing month (the plan renews on the day it started, API_USAGE_FROM), not the calendar one.
-    const cycle = billingMonth(new Date(), env.API_USAGE_FROM);
-    const share = tavilyShare(
-      env.TAVILY_MONTHLY_LIMIT,
-      used,
-      runsLeftThisMonth(new Date(), times, undefined, cycle.end),
-    );
-    pass.tavilyCap = run.counts.searchesUsed + share;
-    if (share === 0)
-      pass.tavilyOut = `this month's Tavily budget (${env.TAVILY_MONTHLY_LIMIT} searches, TAVILY_MONTHLY_LIMIT) is used up; it renews on ${cycle.end}`;
+  // This pass's share of the month's Tavily budget, fixed when the pass starts (the month's searches
+  // then last the month instead of running out mid-month), and each story's share of it.
+  if (pass.storyCap === undefined) {
+    // Events earlier runs drafted: the same news from another publisher is not checked again.
+    run.draftedEvents = await draftedEvents(run.runId).catch(() => run.draftedEvents ?? []);
+    let share: number | undefined;
+    if (env.TAVILY_MONTHLY_LIMIT !== undefined && pass.tavilyCap === undefined) {
+      const used = await tavilyUsedThisMonth().catch(() => 0);
+      let times: readonly string[] = [];
+      try {
+        times = workerEnv().RESEARCH_SCHEDULE;
+      } catch {
+        // A bad schedule is reported by the tick; the share then assumes one run a day.
+      }
+      // The billing month (the plan renews on the day it started, API_USAGE_FROM), not the calendar one.
+      const cycle = billingMonth(new Date(), env.API_USAGE_FROM);
+      share = tavilyShare(
+        env.TAVILY_MONTHLY_LIMIT,
+        used,
+        runsLeftThisMonth(new Date(), times, undefined, cycle.end),
+      );
+      pass.tavilyCap = run.counts.searchesUsed + share;
+      if (share === 0)
+        pass.tavilyOut = `this month's Tavily budget (${env.TAVILY_MONTHLY_LIMIT} searches, TAVILY_MONTHLY_LIMIT) is used up; it renews on ${cycle.end}`;
+    } else if (pass.tavilyCap !== undefined) share = pass.tavilyCap - pass.searchesAtStart;
+    pass.storyCap = storySearchCap(share, env.NEWS_RESEARCH_MAX_VERIFY);
   }
   const started = Date.now();
   const limit = env.NEWS_RESEARCH_MAX_VERIFY;
@@ -392,7 +442,14 @@ export async function verifyStep(run: ResearchRun, env: ServerEnv): Promise<bool
     !pass.stopReason &&
     pass.extra < MAX_EXTRA &&
     buildDraftQueue(run.candidates, DRAFT_TARGET).length < DRAFT_TARGET;
-  if (short && !extensionWorthwhile(run)) {
+  // Checked without Tavily, a story is rarely verified: the pass extends only while searches last.
+  if (short && searchesLeft(run) < MIN_STORY_SEARCHES) {
+    pass.extra = MAX_EXTRA;
+    warnOnce(
+      run,
+      `No further stories were verified: ${pass.tavilyOut ?? "this run's share of the monthly Tavily budget is used"}. Stories checked without searches are rarely verified.`,
+    );
+  } else if (short && !extensionWorthwhile(run)) {
     pass.extra = MAX_EXTRA;
     warnOnce(
       run,
@@ -477,7 +534,13 @@ export async function verifyStep(run: ResearchRun, env: ServerEnv): Promise<bool
     // Cancelled, or this step's lock taken over: spend no more API calls on this step.
     const interrupted = await stepInterrupted(run.runId);
     if (interrupted) return markNotProcessed(c, `${interrupted} Not verified; retry to continue.`);
-    await verifyCandidate(c, ctx);
+    // Each story gets its share of the pass's searches, so the first stories can't use them all.
+    const storyCtx: Ctx = {
+      ...ctx,
+      tavily: storyTavily(ctx.tavily, pass.storyCap ?? MAX_STORY_SEARCHES),
+    };
+    await verifyCandidate(c, storyCtx);
+    ctx.stopReason ??= storyCtx.stopReason;
     summarise(run);
     // Finished stories survive a cut-off step; a failure here also fails the step's final save.
     void saveRun(run).catch((e: unknown) => console.error("saveRun failed", run.runId, e));
@@ -520,6 +583,8 @@ function resetForVerification(c: CandidateReport) {
   c.retrievalFailures = [];
   c.flags = [];
   delete c.originalSource;
+  delete c.eventKey;
+  delete c.draftBlock;
 }
 
 async function verifyCandidate(c: CandidateReport, ctx: Ctx): Promise<void> {
@@ -582,8 +647,25 @@ async function verifyCandidate(c: CandidateReport, ctx: Ctx): Promise<void> {
               : "",
       gaps: "",
     }));
-    const material = claims.filter((cl) => cl.materiality !== "low");
+    // The headline's news is searched first (a story's searches are limited), then the core claims.
+    const main = mainClaim(c);
+    const weight = (cl: Claim) => (cl.id === main?.id ? 0 : cl.materiality === "high" ? 1 : 2);
+    const material = claims
+      .filter((cl) => cl.materiality !== "low")
+      .sort((a, b) => weight(a) - weight(b));
     if (material.length === 0) return finish(c, "No material claims found in the article.");
+    // Same event as a story already drafted (an earlier run) or confirmed in this run: another
+    // publisher's report of it would be a duplicate article, so its searches are saved.
+    c.eventKey = eventKey(c);
+    const covered = c.eventKey ? coveredBy(c, run) : null;
+    if (covered) {
+      c.status = "already_covered";
+      c.statusReason = covered;
+      c.claimCounts = countClaims(c.claims);
+      c.verificationScore = null;
+      c.verificationScoreReasons = [];
+      return;
+    }
 
     c.statusReason = "Collecting official evidence.";
     const domains = new Map<string, DomainCheck>();
@@ -671,6 +753,7 @@ async function verifyCandidate(c: CandidateReport, ctx: Ctx): Promise<void> {
     );
     gate(c, material, toModel, links, domains, excerpts);
     c.flags = storyFlags(c, excerpts);
+    c.draftBlock = draftBlock(c);
   } catch (e) {
     // A budget, or Gemini wanting paying first (402): every other story would fail the same way,
     // so the pass stops here instead of spending the rest of the run on errors.
@@ -685,6 +768,22 @@ async function verifyCandidate(c: CandidateReport, ctx: Ctx): Promise<void> {
     for (const a of c.claims) if (a.materiality !== "low") a.status = "verification_failed";
     c.claimCounts = countClaims(c.claims);
   }
+}
+
+/** Why a story's event is already covered (drafted earlier, or confirmed in this run), or null. */
+function coveredBy(c: CandidateReport, run: ResearchRun): string | null {
+  if (run.draftedEvents?.includes(c.eventKey!))
+    return "Already covered: an earlier run drafted this event (same company and event) from another report.";
+  const twin = run.candidates.find(
+    (o) =>
+      o.id !== c.id &&
+      o.eventKey === c.eventKey &&
+      (o.status === "verified" || o.status === "partially_verified") &&
+      !o.draftBlock,
+  );
+  return twin
+    ? `Already covered: the same event is confirmed in “${twin.headline}” (${twin.publisher}).`
+    : null;
 }
 
 /**
@@ -906,6 +1005,32 @@ const INDEX_DOCS_PER_CLAIM = 2;
 /** Share of an entry's subject words that must appear in the claim or headline. */
 const INDEX_MIN_OVERLAP = 0.3;
 
+/**
+ * A regulator titles its releases in its own words ("Monetary Policy Statement … Resolution of the
+ * Monetary Policy Committee"), not a reporter's ("RBI hikes repo rate"), so the 11 Dec 2026 repo
+ * rate story never matched its press release. A regulator claim also wants these words.
+ */
+const REGULATOR_TERMS: [RegExp, string][] = [
+  [
+    /\brepo\b|policy rate|\bcrr\b|\bslr\b|\bmpc\b|monetary policy|rate (?:hike|cut)|(?:hikes?|cuts?|raises?|holds?|keeps?) (?:the )?(?:key )?(?:interest )?rates?/i,
+    "monetary policy statement resolution committee mpc",
+  ],
+  [/\bpenalt(?:y|ies)\b|\bfine[sd]?\b|\bpenali[sz]es?\b/i, "imposes monetary penalty"],
+  [
+    /\bcircular\b|\bframework\b|\bguidelines?\b|\bnorms?\b|\brules?\b/i,
+    "circular framework guidelines directions master",
+  ],
+  [/\bconsultation\b|\bproposes?\b|\bproposal\b/i, "consultation paper"],
+  [/\bcancels?\b|\bcancell?ation\b|\blicen[cs]e\b/i, "cancels certificate registration licence"],
+  [/\bbars?\b|\bbans?\b|\brestrains?\b|\border\b/i, "order"],
+];
+
+export function regulatorTerms(text: string): string {
+  return REGULATOR_TERMS.filter(([re]) => re.test(text))
+    .map(([, terms]) => terms)
+    .join(" ");
+}
+
 /** Which official feeds can confirm this claim (exchange feeds only hold entries when enabled). */
 function indexSources(cl: Claim): OfficialFeed["source"][] {
   if (/\bsebi\b|securities and exchange board/i.test(cl.authority)) return ["sebi"];
@@ -957,7 +1082,9 @@ async function lookupIndexed(
     note(cl, label, "failed", "The index could not be read.");
     return false;
   }
-  const want = words(`${cl.text} ${c.headline}`);
+  const regulator = !sources.includes("bse") && !sources.includes("nse");
+  const story = `${cl.text} ${c.headline}`;
+  const want = words(regulator ? `${story} ${regulatorTerms(story)}` : story);
   const best = docs
     .map((d) => ({ d, score: overlap(words(d.subject), want) }))
     .filter(
@@ -965,7 +1092,8 @@ async function lookupIndexed(
         score >= INDEX_MIN_OVERLAP && (cl.authorityKind !== "company" || namesFor(d.subject, cl)),
     )
     .sort((a, b) => b.score - a.score)
-    .slice(0, INDEX_DOCS_PER_CLAIM);
+    // A regulator publishes a few releases a day: one more is cheap (no search) and often the one.
+    .slice(0, INDEX_DOCS_PER_CLAIM + (regulator ? 1 : 0));
   const feedDomains = new Set<string>();
   for (const { d } of best) {
     if (left.pages <= 0 || left.attempts <= 0) break;

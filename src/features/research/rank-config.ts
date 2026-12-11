@@ -132,6 +132,15 @@ export const RANK_CONFIG = {
     title: /\b(?:share|stock) price (?:today|live)\b|\bcompany profile\b|\bCIN\b/i,
   },
 
+  /**
+   * Live blogs ("Stock Market LIVE: …", "… live updates", /live-blog/ URLs): a running feed of many
+   * items, not one story. "Goes live" and "live cattle" are not matched.
+   */
+  liveBlog: {
+    title: /^\s*live\b|\blive\s*(?:updates?|blog|coverage)\b|\blive\s*[:|]|[|:]\s*live\s*$/i,
+    path: /live-?blog|live-?updates|\/live\//i,
+  },
+
   /** Ignored when comparing headlines for duplicates. */
   stopWords: new Set(
     "a an and are as at be by for from has have in into is it its of on or over the to up was were will with after amid as but says said its this that than new over vs".split(
@@ -145,7 +154,6 @@ export const RANK_CONFIG = {
   /** Gemini screen: points added on top of the rule score. */
   gemini: {
     impact: { high: 3, medium: 2, low: 1 },
-    verifiable: 4,
   },
 
   /**

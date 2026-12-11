@@ -33,6 +33,8 @@ export type CandidateStatus =
   | "unverified"
   | "verification_failed"
   | "irrelevant"
+  /** Same event as a story already drafted (this run or an earlier one): not checked further. */
+  | "already_covered"
   | "not_processed";
 
 /**
@@ -216,6 +218,10 @@ export type CandidateReport = {
   retrievalFailures?: string[];
   /** Warnings for editors (old news, headline beyond the source…). Absent in older runs. */
   flags?: StoryFlag[];
+  /** Company + kind of event ("tvs motor|earnings", event.ts); null when not a company event. */
+  eventKey?: string | null;
+  /** Why this checked story is not drafted despite verified claims (event.ts draftBlock). */
+  draftBlock?: string | null;
 };
 
 /** A story chosen for drafting (Step 6), best evidence first; at most DRAFT_TARGET. */
@@ -394,6 +400,8 @@ export type ResearchRun = {
     tavilyCap?: number;
     /** Why Tavily searches stopped for this pass (the plan's limit, or the monthly budget). */
     tavilyOut?: string;
+    /** Searches one story may use: an even share of the pass's budget (storySearchCap). */
+    storyCap?: number;
   };
   /**
    * Identity of each stage's current pass for the operation journal (OperationResult): saved before
@@ -421,6 +429,8 @@ export type ResearchRun = {
   excluded: ExcludedItem[];
   /** Step 5 output: best-evidenced stories to draft, at most DRAFT_TARGET. */
   draftQueue: DraftQueueItem[];
+  /** Events (eventKey) drafted by earlier runs in the last few days, read when verification starts. */
+  draftedEvents?: string[];
   counts: RunCounts;
   candidates: CandidateReport[];
   drafts: ResearchDraft[];

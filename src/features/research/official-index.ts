@@ -17,6 +17,8 @@ export type OfficialFeed = {
   /** The feed's host must be within this domain (safe-fetch allowlist). */
   domain: string;
   exchange: boolean;
+  /** Polled at most this often (default POLL_MS). */
+  pollMs?: number;
 };
 
 export const OFFICIAL_FEEDS: readonly OfficialFeed[] = [
@@ -49,6 +51,10 @@ export const OFFICIAL_FEEDS: readonly OfficialFeed[] = [
     source: "nse",
     label: "NSE corporate announcements",
     url: "https://nsearchives.nseindia.com/content/RSS/Online_announcements.xml",
+    // Holds only the latest ~185 entries, mostly mutual-fund NAV notices (11 Dec 2026, 8 am: 1 of
+    // 185 was a company filing), so in busy hours a filing scrolls off within minutes: read on
+    // every tick (5 min) instead of every 15.
+    pollMs: 4 * 60_000,
     domain: "nseindia.com",
     exchange: true,
   },
@@ -103,6 +109,11 @@ export function feedDate(raw: string): string | null {
   let s = raw.trim();
   // A real year is required: V8 reads "not a date +0530" as the year 530.
   if (!/\b(?:19|20)\d{2}\b/.test(s)) return null;
+  // SEBI: "26 Oct, 2026 +0530" (a comma, no time), which Date.parse can't read: every SEBI entry
+  // was skipped (0 SEBI stories on 11 Dec 2026). Read as midnight India time.
+  s = s.replace(/^(\d{1,2} [A-Za-z]{3,9}),? ((?:19|20)\d{2})\b/, "$1 $2");
+  if (/^\d{1,2} [A-Za-z]{3,9} \d{4}(?:\s|$)/.test(s) && !/\d{1,2}:\d{2}/.test(s))
+    s = s.replace(/^(\d{1,2} [A-Za-z]{3,9} \d{4})/, "$1 00:00");
   if (/^\d{4}-\d{2}-\d{2}T[\d:.]+$/.test(s)) s += "+05:30";
   else if (/\bIST$/i.test(s)) s = s.replace(/\s*IST$/i, " +0530");
   else if (!/(?:GMT|UTC|Z|[+-]\d{2}:?\d{2})$/i.test(s)) s += " +0530";
@@ -166,7 +177,7 @@ export async function pollOfficialFeeds({ now = Date.now(), force = false } = {}
   const results: PollResult[] = [];
   for (const feed of feeds) {
     const last = states.get(feed.id)?.lastPolledAt.getTime();
-    if (!force && last !== undefined && now - last < POLL_MS) continue;
+    if (!force && last !== undefined && now - last < (feed.pollMs ?? POLL_MS)) continue;
     // Recorded before fetching, so a second tick meanwhile skips this feed.
     await db().officialFeedState.upsert({
       where: { feed: feed.id },
@@ -194,6 +205,46 @@ export async function pollOfficialFeeds({ now = Date.now(), force = false } = {}
     where: { publishedAt: { lt: new Date(now - KEEP_DAYS * 24 * 3_600_000) } },
   });
   return results;
+}
+
+export type FeedStatus = {
+  id: string;
+  source: OfficialFeed["source"];
+  label: string;
+  lastPolledAt: string | null;
+  lastSuccessAt: string | null;
+  lastError: string | null;
+  /** Entries saved from this feed, published in the last 24 hours. */
+  lastDay: number;
+};
+
+/**
+ * Each feed's last read, for the Sources page: a feed that keeps failing, or reads fine but saves
+ * nothing for days, shows here instead of only as fewer stories.
+ */
+export async function officialFeedStatus(now = Date.now()): Promise<FeedStatus[]> {
+  const [states, counts] = await Promise.all([
+    db().officialFeedState.findMany(),
+    db().officialDocument.groupBy({
+      by: ["feed"],
+      where: { publishedAt: { gte: new Date(now - 24 * 3_600_000) } },
+      _count: { _all: true },
+    }),
+  ]);
+  const state = new Map(states.map((x) => [x.feed, x]));
+  const count = new Map(counts.map((c) => [c.feed, c._count._all]));
+  return OFFICIAL_FEEDS.map((f) => {
+    const st = state.get(f.id);
+    return {
+      id: f.id,
+      source: f.source,
+      label: f.label,
+      lastPolledAt: st?.lastPolledAt.toISOString() ?? null,
+      lastSuccessAt: st?.lastSuccessAt?.toISOString() ?? null,
+      lastError: st?.lastError ?? null,
+      lastDay: count.get(f.id) ?? 0,
+    };
+  });
 }
 
 /**

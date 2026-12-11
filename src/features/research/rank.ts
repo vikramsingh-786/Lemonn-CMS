@@ -168,6 +168,11 @@ export function clean(items: readonly DiscoveredItem[], window: ResearchRun["win
       excluded.push(exclude(item, "not_an_article", "File, live price or company profile page"));
       continue;
     }
+    // A live blog is a running feed of many items: no single event to verify or write up.
+    if (C.liveBlog.title.test(item.title) || C.liveBlog.path.test(path)) {
+      excluded.push(exclude(item, "not_an_article", "Live blog"));
+      continue;
+    }
     kept.push({
       ...item,
       publishedAt: new Date(t).toISOString(),
@@ -504,9 +509,11 @@ export async function rankRun(run: ResearchRun, gemini: GeminiConfig): Promise<v
         });
         return false;
       }
-      c.score += g.impact[v.impact] + (v.verifiable ? g.verifiable : 0);
+      // "Verifiable" adds no points: it says whether the story can be checked, not how important it
+      // is (a flat +4 put routine filings above bigger news). Verification order still uses it.
+      c.score += g.impact[v.impact];
       c.rankReasons.push(`Gemini impact ${v.impact} +${g.impact[v.impact]}`);
-      if (v.verifiable) c.rankReasons.push(`Gemini verifiable +${g.verifiable}`);
+      if (v.verifiable) c.rankReasons.push("Gemini: verifiable (checked first)");
       c.rankReasons.push(`Gemini: ${v.reason}`);
       c.screenedBy = "rules+gemini";
       c.verifiable = v.verifiable;

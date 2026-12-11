@@ -13,6 +13,7 @@ const CANDIDATE: Record<CandidateStatus, [string, Variant]> = {
   conflicting_evidence: ["Conflicting evidence", "warning"],
   verification_failed: ["Verification failed", "neutral"],
   irrelevant: ["Not relevant", "neutral"],
+  already_covered: ["Already covered", "neutral"],
   not_processed: ["Not processed", "outline"],
 };
 
