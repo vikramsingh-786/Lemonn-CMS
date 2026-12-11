@@ -17,7 +17,7 @@ depends on `RESEARCH_DRIVER`: `browser` (default) — the owner's dashboard call
 `POST /api/research/[runId]/step` in a loop; `worker` — cron-job.org (free) calls
 `GET /api/research/tick` every 5 minutes, Monday to Friday 08:00–20:55 IST only, so the database
 sleeps the rest of the time (Neon Free: 100 CU-hours a month) (`CRON_SECRET`; a Vercel Pro cron could call it every minute instead), which runs steps of the
-active run for up to 2 minutes (`driveRun`); an open page keeps driving too (the run's lock lets one step run at a time). With no run going, the
+active run for up to 2 minutes (`driveRun`). A second cron-job.org job calls `GET /api/research/feeds` (same `CRON_SECRET`) hourly on weekday nights (21:00–07:00 IST): it only reads the official feeds, because NSE's announcements feed keeps just its latest ~185 entries and evening filings had scrolled off by the morning run; it never starts or drives a run, and at about 5 CU-hours a month keeps Neon Free's budget; an open page keeps driving too (the run's lock lets one step run at a time). With no run going, the
 tick starts the scheduled run that is due (`schedule.ts`: `RESEARCH_SCHEDULE` times in IST, the
 admins' default sources, up to an hour late, once per slot via the `ScheduledRun` table, at most
 `RESEARCH_SCHEDULE_MAX_PER_DAY` a day, skipped when someone's run is going) or resumes a

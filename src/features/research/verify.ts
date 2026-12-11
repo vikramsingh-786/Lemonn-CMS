@@ -762,7 +762,12 @@ async function verifyCandidate(c: CandidateReport, ctx: Ctx): Promise<void> {
       ctx.stopReason ??= `${e.message}.`;
       return markNotProcessed(c, `${e.message}. Not verified; retry to continue.`);
     }
-    countError(run, "verify", e);
+    // Gemini's cut-off or malformed answers are counted as Gemini's, not as "verification".
+    countError(
+      run,
+      e instanceof FetchError && e.message.startsWith("Gemini") ? "gemini" : "verify",
+      e,
+    );
     c.status = "verification_failed";
     c.statusReason = `${e instanceof FetchError ? e.message : "Verification failed"}. ${NOT_FALSE}`;
     for (const a of c.claims) if (a.materiality !== "low") a.status = "verification_failed";

@@ -1,4 +1,3 @@
-import { createHash, timingSafeEqual } from "node:crypto";
 import { connection } from "next/server";
 import { recordTick } from "@/features/research/background";
 import { driveRun } from "@/features/research/pipeline";
@@ -6,6 +5,7 @@ import { pollOfficialFeeds } from "@/features/research/official-index";
 import { cleanupOldRuns } from "@/features/research/retention";
 import { activeRunId } from "@/features/research/run-store";
 import { scheduledTick, type ScheduledAction } from "@/features/research/schedule";
+import { cronAuthorized } from "@/lib/cron-auth";
 import { serverEnv, workerEnv } from "@/lib/env";
 
 /** Vercel's default and the Pro plan's standard limit. */
@@ -14,12 +14,6 @@ export const maxDuration = 300;
 const START_STEPS_FOR_MS = 120_000;
 
 const NO_STORE = { "Cache-Control": "no-store" };
-
-/** Constant-time comparison (hashed first so both sides have the same length). */
-function sameSecret(given: string, expected: string): boolean {
-  const h = (s: string) => createHash("sha256").update(s).digest();
-  return timingSafeEqual(h(given), h(expected));
-}
 
 /**
  * The background worker's tick (every 5 minutes on weekdays from cron-job.org, or a Vercel Pro
@@ -33,10 +27,7 @@ export async function GET(request: Request) {
   await connection();
   const worker = workerEnv();
   const { RESEARCH_DRIVER, CRON_SECRET } = worker;
-  if (
-    !CRON_SECRET ||
-    !sameSecret(request.headers.get("authorization") ?? "", `Bearer ${CRON_SECRET}`)
-  )
+  if (!cronAuthorized(request, CRON_SECRET))
     return Response.json({ status: "unauthorized" }, { status: 401, headers: NO_STORE });
   // Shown on the Runs page, so admins see the trigger is alive; never blocks the tick.
   await recordTick().catch((e: unknown) => console.error("recording the tick failed", e));
