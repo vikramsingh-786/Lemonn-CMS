@@ -88,6 +88,8 @@ export type FeedEntry = {
   link: string;
   summary: string;
   publishedAt: string;
+  /** The feed gave a day but no time (SEBI): publishedAt is that day's midnight, India time. */
+  dateOnly?: boolean;
 };
 
 function tag(block: string, name: string): string {
@@ -129,7 +131,8 @@ export function parseRss(xml: string): FeedEntry[] {
   for (const [, block] of xml.matchAll(/<item\b[^>]*>([\s\S]*?)<\/item>/gi)) {
     const title = plain(tag(block!, "title"));
     const link = plain(tag(block!, "link"));
-    const publishedAt = feedDate(plain(tag(block!, "pubDate")));
+    const rawDate = plain(tag(block!, "pubDate"));
+    const publishedAt = feedDate(rawDate);
     if (!title || !/^https:\/\//i.test(link) || !publishedAt) continue;
     entries.push({
       externalId: plain(tag(block!, "guid")) || link,
@@ -137,13 +140,30 @@ export function parseRss(xml: string): FeedEntry[] {
       link,
       summary: plain(tag(block!, "description")).slice(0, 2000),
       publishedAt,
+      ...(!/\d{1,2}:\d{2}/.test(rawDate) && { dateOnly: true }),
     });
   }
   return entries;
 }
 
+/**
+ * When a date-only entry counts as published: when we first saw it, within its own day. Midnight
+ * put SEBI's entries outside the morning run's 24-hour window (yesterday's at midnight is more than
+ * 24 hours before 8:30, and today's aren't out yet), so no SEBI story ever reached that run.
+ */
+export function entryTime(e: Pick<FeedEntry, "publishedAt" | "dateOnly">, now: number): Date {
+  const midnight = Date.parse(e.publishedAt);
+  if (!e.dateOnly) return new Date(midnight);
+  const endOfDay = midnight + 24 * 3_600_000 - 60_000;
+  return new Date(Math.min(Math.max(now, midnight), endOfDay));
+}
+
 /** Saves a feed's entries; an entry already saved (same source and id) is skipped. New count. */
-export async function saveEntries(feed: OfficialFeed, entries: readonly FeedEntry[]) {
+export async function saveEntries(
+  feed: OfficialFeed,
+  entries: readonly FeedEntry[],
+  now = Date.now(),
+) {
   if (entries.length === 0) return 0;
   const { count } = await db().officialDocument.createMany({
     data: entries.map((e) => ({
@@ -153,7 +173,7 @@ export async function saveEntries(feed: OfficialFeed, entries: readonly FeedEntr
       subject: e.title.slice(0, 1000),
       summary: e.summary,
       url: e.link,
-      publishedAt: new Date(e.publishedAt),
+      publishedAt: entryTime(e, now),
     })),
     skipDuplicates: true,
   });
@@ -186,7 +206,7 @@ export async function pollOfficialFeeds({ now = Date.now(), force = false } = {}
     });
     try {
       const doc = await fetchApproved(feed.url, [feed.domain], ["xml", "text"]);
-      const added = await saveEntries(feed, parseRss(new TextDecoder().decode(doc.bytes)));
+      const added = await saveEntries(feed, parseRss(new TextDecoder().decode(doc.bytes)), now);
       await db().officialFeedState.update({
         where: { feed: feed.id },
         data: { lastSuccessAt: new Date(now), lastError: null, lastAdded: added },

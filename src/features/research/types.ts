@@ -218,8 +218,8 @@ export type CandidateReport = {
   retrievalFailures?: string[];
   /** Warnings for editors (old news, headline beyond the source…). Absent in older runs. */
   flags?: StoryFlag[];
-  /** Company + kind of event ("tvs motor|earnings", event.ts); null when not a company event. */
-  eventKey?: string | null;
+  /** The event it reports ("tvs motor|earnings", event.ts eventKeys); empty when unknown. */
+  eventKeys?: string[];
   /** Why this checked story is not drafted despite verified claims (event.ts draftBlock). */
   draftBlock?: string | null;
 };
@@ -429,7 +429,7 @@ export type ResearchRun = {
   excluded: ExcludedItem[];
   /** Step 5 output: best-evidenced stories to draft, at most DRAFT_TARGET. */
   draftQueue: DraftQueueItem[];
-  /** Events (eventKey) drafted by earlier runs in the last few days, read when verification starts. */
+  /** Events (eventKeys) drafted by earlier runs in the last few days, read when verification starts. */
   draftedEvents?: string[];
   counts: RunCounts;
   candidates: CandidateReport[];

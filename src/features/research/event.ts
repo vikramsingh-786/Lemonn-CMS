@@ -6,6 +6,7 @@
  * drafts led by an old side detail ("subscribed 81.84 times") while the headline was the listing.
  */
 import { normalizeCompany } from "./company-name";
+import { figureKeys } from "./same-story";
 import type { CandidateReport, ClaimAssessment } from "./types";
 
 const DAY_MS = 24 * 3_600_000;
@@ -72,22 +73,31 @@ export function mainClaim(c: Pick<CandidateReport, "headline" | "claims">): Clai
 }
 
 /**
- * "encube ethicals|ipo": the company and kind of event, for company events only (a regulator issues
- * several unrelated orders a day). Two stories with the same key report one event. Null otherwise.
+ * The event a story reports, as keys: "encube ethicals|ipo" for a company event (one per company
+ * at a time: results, an IPO, a named corporate action), otherwise the organisation, the kind of
+ * claim and each figure of the main claim ("reserve bank of india|regulation|25bps"), since a
+ * regulator issues several unrelated orders a day. Two stories sharing a key report one event.
+ * Empty for a share move, an opinion, or a claim with no figure to tell events apart.
  */
-export function eventKey(c: Pick<CandidateReport, "headline" | "claims">): string | null {
+export function eventKeys(c: Pick<CandidateReport, "headline" | "claims">): string[] {
   const main = mainClaim(c);
-  if (!main || main.authorityKind !== "company" || !EVENT_TYPES.has(main.type)) return null;
-  const company = normalizeCompany(main.parentName || main.authority);
-  if (!company) return null;
-  let kind: string = main.type;
-  if (kind === "corporate_action") {
+  if (!main || main.type === "market_movement" || main.basis === "opinion") return [];
+  const org = normalizeCompany(main.parentName || main.authority);
+  if (!org) return [];
+  if (main.authorityKind === "company" && EVENT_TYPES.has(main.type)) {
+    if (main.type !== "corporate_action") return [`${org}|${main.type}`];
     const text = `${c.headline} ${main.claim}`;
     const action = ACTIONS.find(([, re]) => re.test(text));
-    if (!action) return null; // an unnamed action: too vague to merge on
-    kind = action[0];
+    if (action) return [`${org}|${action[0]}`];
+    // An unnamed corporate action: told apart by its figures, like any other event.
   }
-  return `${company}|${kind}`;
+  const figures = figureKeys({ headline: "", claims: [{ ...main, materiality: "high" }] });
+  return [...figures].map((f) => `${org}|${main.type}|${f}`);
+}
+
+/** Whether two stories' event keys meet (eventKeys). */
+export function sameEvent(a: readonly string[] | undefined, b: readonly string[] | undefined) {
+  return !!a && !!b && a.some((k) => b.includes(k));
 }
 
 const MONTHS = "jan feb mar apr may jun jul aug sep oct nov dec".split(" ");

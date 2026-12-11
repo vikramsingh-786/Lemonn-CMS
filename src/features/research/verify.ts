@@ -42,7 +42,7 @@ import { rememberCompanyDomain, resolveCompany } from "./companies";
 import { OFFICIAL_PUBLISHER } from "./official-discovery";
 import { passIdFor, type Ledger } from "./operations";
 import { tavilyUsedThisMonth } from "./background";
-import { draftBlock, eventKey, mainClaim } from "./event";
+import { draftBlock, eventKeys, mainClaim, sameEvent } from "./event";
 import { saveEvidence, saveRun, stepInterrupted } from "./run-store";
 import { billingMonth, runsLeftThisMonth, tavilyShare } from "./tavily-budget";
 import { draftedEvents } from "./seen-stories";
@@ -583,7 +583,7 @@ function resetForVerification(c: CandidateReport) {
   c.retrievalFailures = [];
   c.flags = [];
   delete c.originalSource;
-  delete c.eventKey;
+  delete c.eventKeys;
   delete c.draftBlock;
 }
 
@@ -656,8 +656,8 @@ async function verifyCandidate(c: CandidateReport, ctx: Ctx): Promise<void> {
     if (material.length === 0) return finish(c, "No material claims found in the article.");
     // Same event as a story already drafted (an earlier run) or confirmed in this run: another
     // publisher's report of it would be a duplicate article, so its searches are saved.
-    c.eventKey = eventKey(c);
-    const covered = c.eventKey ? coveredBy(c, run) : null;
+    c.eventKeys = eventKeys(c);
+    const covered = c.eventKeys.length > 0 ? coveredBy(c, run) : null;
     if (covered) {
       c.status = "already_covered";
       c.statusReason = covered;
@@ -772,12 +772,12 @@ async function verifyCandidate(c: CandidateReport, ctx: Ctx): Promise<void> {
 
 /** Why a story's event is already covered (drafted earlier, or confirmed in this run), or null. */
 function coveredBy(c: CandidateReport, run: ResearchRun): string | null {
-  if (run.draftedEvents?.includes(c.eventKey!))
-    return "Already covered: an earlier run drafted this event (same company and event) from another report.";
+  if (sameEvent(run.draftedEvents, c.eventKeys))
+    return "Already covered: an earlier run drafted this event from another report.";
   const twin = run.candidates.find(
     (o) =>
       o.id !== c.id &&
-      o.eventKey === c.eventKey &&
+      sameEvent(o.eventKeys, c.eventKeys) &&
       (o.status === "verified" || o.status === "partially_verified") &&
       !o.draftBlock,
   );

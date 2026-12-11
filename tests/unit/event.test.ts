@@ -2,12 +2,13 @@ import { describe, expect, it } from "vitest";
 import { buildDraftQueue } from "@/features/research/draft-score";
 import {
   draftBlock,
-  eventKey,
+  eventKeys,
   mainClaim,
   parseEventDate,
+  sameEvent,
   STALE_EVENT_DAYS,
 } from "@/features/research/event";
-import { feedDate } from "@/features/research/official-index";
+import { entryTime, feedDate } from "@/features/research/official-index";
 import { clean } from "@/features/research/rank";
 import type { ClaimAssessment } from "@/features/research/types";
 import { FetchError } from "@/lib/safe-fetch";
@@ -138,9 +139,9 @@ describe("event-level dedup", () => {
     });
 
   it("keys company events by company and kind; other claims get none", () => {
-    expect(eventKey(tvs("a", "TVS Motor Q2 profit jumps 52%", "52%"))).toBe(
+    expect(eventKeys(tvs("a", "TVS Motor Q2 profit jumps 52%", "52%"))).toEqual([
       "tvs motor company|earnings",
-    );
+    ]);
     const buyback = candidate({
       headline: "Infosys board approves ₹18,000 crore buyback",
       claims: [
@@ -151,21 +152,45 @@ describe("event-level dedup", () => {
         }),
       ],
     });
-    expect(eventKey(buyback)).toBe("infosys|buyback");
-    const rbi = candidate({
-      headline: "RBI hikes repo rate",
-      claims: [
-        claim({ claim: "RBI hikes repo rate", type: "regulation", authorityKind: "regulator" }),
-      ],
-    });
-    expect(eventKey(rbi)).toBeNull();
+    expect(eventKeys(buyback)).toEqual(["infosys|buyback"]);
+    expect(eventKeys(listing)).toEqual([]); // a share move: no event to merge on
+  });
+
+  it("keys a regulator's event by its figures, so two reports of one rate hike meet", () => {
+    const rbi = (headline: string, text: string, figures: string[]) =>
+      candidate({
+        headline,
+        claims: [
+          claim({
+            claim: text,
+            type: "regulation",
+            authority: "Reserve Bank of India",
+            authorityKind: "regulator",
+            figures,
+          }),
+        ],
+      });
+    const a = rbi(
+      "RBI hikes repo rate by 25 bps to 5.75%",
+      "RBI hiked the repo rate by 25 bps to 5.75%",
+      ["25 bps", "5.75%"],
+    );
+    const b = rbi(
+      "RBI raises repo rate to 5.75%",
+      "RBI raised the repo rate by 0.25 percentage points to 5.75%",
+      ["0.25 percentage points", "5.75%"],
+    );
+    const other = rbi("RBI cuts CRR by 50 bps", "RBI cut the CRR by 50 bps", ["50 bps"]);
+    expect(eventKeys(a)).toContain("reserve bank of india|regulation|25bps");
+    expect(sameEvent(eventKeys(a), eventKeys(b))).toBe(true);
+    expect(sameEvent(eventKeys(a), eventKeys(other))).toBe(false);
   });
 
   it("queues one draft per event even when the figures differ", () => {
     const a = tvs("a", "TVS Motor Q2 profit jumps 52% to ₹1,377 crore", "₹1,377 crore");
     const b = tvs("b", "TVS Motor Q2 revenue rises 30% to ₹12,000 crore", "₹12,000 crore");
-    a.eventKey = eventKey(a);
-    b.eventKey = eventKey(b);
+    a.eventKeys = eventKeys(a);
+    b.eventKeys = eventKeys(b);
     const queue = buildDraftQueue([a, b], 10);
     expect(queue.map((q) => q.candidateId)).toEqual(["a"]);
     expect(queue[0]!.sameStory?.map((s) => s.candidateId)).toEqual(["b"]);
@@ -206,6 +231,22 @@ describe("Tavily per story, regulator words, SEBI dates and live blogs", () => {
     expect(feedDate("26 Oct, 2026 +0530")).toBe("2026-10-25T18:30:00.000Z");
     expect(feedDate("10 Dec, 2026")).toBe("2026-12-09T18:30:00.000Z");
     expect(feedDate("11-Dec-2026 07:46:00")).toBe("2026-12-11T02:16:00.000Z");
+  });
+
+  it("dates a date-only SEBI entry when first seen within its day, so the morning run sees it", () => {
+    const e = { publishedAt: "2026-12-09T18:30:00.000Z", dateOnly: true }; // 10 Dec, midnight IST
+    // Seen at 10:00 IST that day: that time.
+    expect(entryTime(e, Date.parse("2026-12-10T04:30:00Z")).toISOString()).toBe(
+      "2026-12-10T04:30:00.000Z",
+    );
+    // Seen the next morning: the end of its own day (inside the 8:30 run's 24-hour window).
+    expect(entryTime(e, Date.parse("2026-12-11T02:30:00Z")).toISOString()).toBe(
+      "2026-12-10T18:29:00.000Z",
+    );
+    // A timed entry keeps its time.
+    expect(entryTime({ publishedAt: "2026-12-10T04:30:00.000Z" }, Date.now()).toISOString()).toBe(
+      "2026-12-10T04:30:00.000Z",
+    );
   });
 
   it("excludes live blogs, not stories that 'go live'", () => {

@@ -1,3 +1,4 @@
+import { sameEvent } from "./event";
 import { sameStory } from "./same-story";
 import type { CandidateReport, DraftQueueItem } from "./types";
 
@@ -76,7 +77,7 @@ const bestFirst = (a: DraftQueueItem, b: DraftQueueItem) =>
  * Draft queue, best evidence first (ties → better rank), at most `target`: stories that meet the
  * evidence bar, then every other partially verified story (drafted for the author to review before
  * publishing). Unverified and conflicting stories never qualify, nor a story with a draftBlock.
- * Each event is queued once: a story about the same event as one already queued (same eventKey, or
+ * Each event is queued once: a story about the same event as one already queued (sharing an event key, or
  * see sameStory) is listed on that item instead.
  */
 export function buildDraftQueue(
@@ -110,7 +111,7 @@ export function buildDraftQueue(
     const c = byId.get(q.candidateId)!;
     const first = queue.find((p) => {
       const other = byId.get(p.candidateId)!;
-      return (!!c.eventKey && other.eventKey === c.eventKey) || sameStory(other, c);
+      return sameEvent(other.eventKeys, c.eventKeys) || sameStory(other, c);
     });
     if (first)
       (first.sameStory ??= []).push({
