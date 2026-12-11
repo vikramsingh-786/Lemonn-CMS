@@ -147,4 +147,11 @@ export const RANK_CONFIG = {
     impact: { high: 3, medium: 2, low: 1 },
     verifiable: 4,
   },
+
+  /**
+   * In Google News's Indian business headlines or market search right now (google-news.ts): what
+   * readers are searching for, so worth more than coverage alone. A headline matches when it
+   * shares this share of its words with the Google News one.
+   */
+  googleNews: { points: 4, minOverlap: 0.6 },
 } as const;

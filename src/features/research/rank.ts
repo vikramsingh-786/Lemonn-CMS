@@ -1,6 +1,7 @@
 import "server-only";
 import { FetchError } from "@/lib/safe-fetch";
 import { SCREEN_BATCH_SIZE, screenBatch, type ScreenVerdict } from "./gemini";
+import { GOOGLE_NEWS_FEEDS, googleNewsHeadlines } from "./google-news";
 import { normalizeCompany } from "./company-name";
 import { RANK_CONFIG as C } from "./rank-config";
 import { passIdFor } from "./operations";
@@ -339,6 +340,32 @@ export function capPerSource(
   return { kept, dropped: ranked.length - kept.length };
 }
 
+/**
+ * Points for stories Google News shows now (its Indian business headlines and markets search):
+ * a candidate whose headline, or another report's, shares most of its words with one of
+ * `googleTitles`. What readers are searching for ranks higher. Returns how many got them.
+ */
+export function addTrending(ranked: readonly RankedCandidate[], googleTitles: readonly string[]) {
+  const google = googleTitles.map(headlineWords).filter((w) => w.size >= 3);
+  const { points, minOverlap } = C.googleNews;
+  let trending = 0;
+  for (const { candidate: c } of ranked) {
+    const titles = [c.headline, ...c.otherReports.map((r) => r.title)].map(headlineWords);
+    const hit = titles.some((t) =>
+      google.some((g) => {
+        let shared = 0;
+        for (const w of t) if (g.has(w)) shared++;
+        return shared >= 3 && shared / Math.min(t.size, g.size) >= minOverlap;
+      }),
+    );
+    if (!hit) continue;
+    c.score += points;
+    c.rankReasons.push(`trending on Google News +${points}`);
+    trending++;
+  }
+  return trending;
+}
+
 export type GeminiConfig = { apiKey: string | undefined; model: string };
 
 const MAX_GEMINI_CALLS = 6;
@@ -394,7 +421,16 @@ export async function rankRun(run: ResearchRun, gemini: GeminiConfig): Promise<v
   }
 
   const rankStarted = Date.now();
-  const capped = capPerSource(scoreClusters(fresh, run.window), C.perSourceCap);
+  const scored = scoreClusters(fresh, run.window);
+  // What Google News shows now: those stories rank higher (before each publisher's cap).
+  const google = await googleNewsHeadlines().catch(() => ({
+    titles: [],
+    failed: GOOGLE_NEWS_FEEDS.length,
+  }));
+  if (google.failed === GOOGLE_NEWS_FEEDS.length)
+    run.warnings.push("Google News couldn't be read, so no story got trending points this run.");
+  run.counts.trendingOnGoogle = addTrending(scored, google.titles);
+  const capped = capPerSource(scored, C.perSourceCap);
   let ranked = capped.kept;
   run.counts.belowSourceCap = capped.dropped;
 
