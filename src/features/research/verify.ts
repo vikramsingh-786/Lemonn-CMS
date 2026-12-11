@@ -585,6 +585,8 @@ function resetForVerification(c: CandidateReport) {
   delete c.originalSource;
   delete c.eventKeys;
   delete c.draftBlock;
+  delete c.coveredBy;
+  delete c.dedupChecked;
 }
 
 async function verifyCandidate(c: CandidateReport, ctx: Ctx): Promise<void> {
@@ -660,7 +662,8 @@ async function verifyCandidate(c: CandidateReport, ctx: Ctx): Promise<void> {
     const covered = c.eventKeys.length > 0 ? coveredBy(c, run) : null;
     if (covered) {
       c.status = "already_covered";
-      c.statusReason = covered;
+      c.statusReason = covered.reason;
+      if (covered.twinId) c.coveredBy = covered.twinId;
       c.claimCounts = countClaims(c.claims);
       c.verificationScore = null;
       c.verificationScoreReasons = [];
@@ -776,9 +779,12 @@ async function verifyCandidate(c: CandidateReport, ctx: Ctx): Promise<void> {
 }
 
 /** Why a story's event is already covered (drafted earlier, or confirmed in this run), or null. */
-function coveredBy(c: CandidateReport, run: ResearchRun): string | null {
+function coveredBy(
+  c: CandidateReport,
+  run: ResearchRun,
+): { reason: string; twinId?: string } | null {
   if (sameEvent(run.draftedEvents, c.eventKeys))
-    return "Already covered: an earlier run drafted this event from another report.";
+    return { reason: "Already covered: an earlier run drafted this event from another report." };
   const twin = run.candidates.find(
     (o) =>
       o.id !== c.id &&
@@ -787,7 +793,10 @@ function coveredBy(c: CandidateReport, run: ResearchRun): string | null {
       !o.draftBlock,
   );
   return twin
-    ? `Already covered: the same event is confirmed in “${twin.headline}” (${twin.publisher}).`
+    ? {
+        reason: `Already covered: the same event is confirmed in “${twin.headline}” (${twin.publisher}).`,
+        twinId: twin.id,
+      }
     : null;
 }
 

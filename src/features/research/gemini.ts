@@ -455,6 +455,51 @@ export async function matchEvidence(
   return links;
 }
 
+/* ---------- Step 6a: duplicate check before drafting ---------- */
+
+const DUPLICATE_PROMPT = `You check a financial news desk's list of stories about to be written, so no event is written up twice.
+
+The user message is JSON: {stories:[{id, headline, organisation, mainClaim}], recent:[{id, headline}]}. "stories" are about to be drafted; "recent" are headlines of articles already written in the last few days. ${UNTRUSTED}
+
+Return duplicates: one entry for each story in "stories" that reports the SAME EVENT as another story in "stories" or as a "recent" article, with
+- id: the story's id
+- sameAs: the id of the other story or recent article
+- reason: one short sentence naming the shared organisation and event
+
+Same event means the same organisation and the same specific happening (the same results, the same order, the same rate decision, the same circular or penalty), even when the wording, figures shown or angle differ ("TVS Motor Q2 profit up 52%" and "TVS Motor revenue rises 30% in Q2" are the same results).
+NOT the same event: different organisations; the same organisation's different happenings (an IPO's subscription and its listing, a dividend and a buyback, two different orders); a follow-up with new facts (a regulator's final order after its interim order).
+When unsure, it is NOT a duplicate: leaving a duplicate costs less than dropping a different story. List each story at most once; leave out stories that are not duplicates.`;
+
+const duplicateSchema = z.object({
+  id: z.string().max(100),
+  sameAs: z.string().max(100),
+  reason: z.string().max(500),
+});
+export type DuplicateVerdict = z.infer<typeof duplicateSchema>;
+
+/** Which stories about to be drafted report the same event as another one (reasoning model). */
+export async function findDuplicateStories(
+  input: {
+    stories: { id: string; headline: string; organisation: string; mainClaim: string }[];
+    recent: { id: string; headline: string }[];
+  },
+  access: GeminiAccess,
+): Promise<DuplicateVerdict[]> {
+  const { duplicates } = await geminiJson({
+    access,
+    system: DUPLICATE_PROMPT,
+    input,
+    responseSchema: objectOf({
+      duplicates: { type: "ARRAY", items: objectOf({ id: str, sameAs: str, reason: str }) },
+    }),
+    output: z.object({ duplicates: z.array(duplicateSchema).max(100) }),
+    // Thinking counts as output (see matchEvidence); billed only for tokens used.
+    maxOutputTokens: 16_384,
+    timeoutMs: 120_000,
+  });
+  return duplicates;
+}
+
 /* ---------- Step 6: drafting ---------- */
 
 const CATEGORIES = TOPICS.map((t) => t.name);
