@@ -27,7 +27,7 @@ describe.skipIf(!hasDb)("source defaults (PostgreSQL)", () => {
       "mint-markets",
       "fe-markets",
       "business-today",
-      "zee-business",
+      "bloomberg-markets",
     ]);
     expect(news.every((s) => s.enabled && !s.paidSearch)).toBe(true);
     const official = await configuredOfficialSources();

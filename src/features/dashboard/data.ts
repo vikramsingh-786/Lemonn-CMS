@@ -58,10 +58,11 @@ export const DEFAULT_SOURCES: readonly NewsSource[] = [
     enabled: true,
   },
   {
-    id: "zee-business",
-    name: "Zee Business",
-    url: "https://www.zeebiz.com/markets",
+    id: "bloomberg-markets",
+    name: "Bloomberg Markets",
+    url: "https://www.bloomberg.com/markets",
     enabled: true,
+    note: "Mostly global news (about 1 in 5 stories kept), and paywalled, so verification reads the official source rather than the article.",
   },
 ];
 
