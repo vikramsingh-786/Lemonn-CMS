@@ -367,6 +367,8 @@ export type RunCounts = {
   pagesAttempted: number;
   pagesFetched: number;
   pagesBlocked: number;
+  /** Candidates Google News showed when ranking (trending points; absent in older runs). */
+  trendingOnGoogle?: number;
 };
 
 export type ResearchRun = {

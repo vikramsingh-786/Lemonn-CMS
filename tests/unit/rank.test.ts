@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { byRank, capPerSource, clean, scoreClusters } from "@/features/research/rank";
+import { addTrending, byRank, capPerSource, clean, scoreClusters } from "@/features/research/rank";
 import type { DiscoveredItem } from "@/features/research/types";
 
 const now = Date.parse("2026-10-28T12:00:00Z");
@@ -391,5 +391,33 @@ describe("an exchange filing and the news reports of it", () => {
       title: "Infosys bags Rs 1,500 crore order from European bank",
     });
     expect(clean([filing, order], window).clusters).toHaveLength(2);
+  });
+});
+
+describe("Google News trending points", () => {
+  it("adds points to a story Google News shows, matched by most of its headline words", () => {
+    const ranked = scoreClusters(
+      clean(
+        [
+          item({
+            url: "https://www.livemint.com/x",
+            title: "Infosys announces Rs 18,000 crore share buyback",
+          }),
+          item({
+            url: "https://www.livemint.com/y",
+            title: "TCS wins Rs 2,000 crore order from UK bank",
+          }),
+        ],
+        window,
+      ).clusters,
+      window,
+    );
+    const before = ranked.map((r) => r.candidate.score);
+    expect(
+      addTrending(ranked, ["Infosys announces ₹18,000 crore buyback", "Gold prices today"]),
+    ).toBe(1);
+    const infosys = ranked.find((r) => /Infosys/.test(r.candidate.headline))!;
+    expect(infosys.candidate.score).toBe(before[ranked.indexOf(infosys)]! + 4);
+    expect(infosys.candidate.rankReasons).toContain("trending on Google News +4");
   });
 });

@@ -113,7 +113,9 @@ const TIME_BOUND = new Set([
  * Where independent reports are searched (corroboration): the news sites research reads, plus
  * wires that are no longer discovery sources but still report Indian business news.
  */
-const NEWS_DOMAINS = [...DEFAULT_SOURCES.map(sourceDomain), "reuters.com", "bloomberg.com"];
+const NEWS_DOMAINS = [
+  ...new Set([...DEFAULT_SOURCES.map(sourceDomain), "reuters.com", "bloomberg.com"]),
+];
 /** Stories found in a regulator's or exchange's own feed (official discovery), by publisher. */
 const OFFICIAL_PUBLISHERS = new Set(Object.values(OFFICIAL_PUBLISHER));
 
