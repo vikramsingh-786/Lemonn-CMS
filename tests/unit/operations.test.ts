@@ -425,7 +425,8 @@ const story = candidate({
 const draftingRun = () =>
   makeRun({
     stage: "drafting",
-    candidates: [structuredClone(story)],
+    // Already seen by the duplicate check (draft-dedup.ts): these tests count draft calls only.
+    candidates: [{ ...structuredClone(story), dedupChecked: true }],
     draftQueue: [
       {
         candidateId: "c1",

@@ -222,6 +222,13 @@ export type CandidateReport = {
   eventKeys?: string[];
   /** Why this checked story is not drafted despite verified claims (event.ts draftBlock). */
   draftBlock?: string | null;
+  /**
+   * The story in this run whose event this one repeats (marked already covered, or dropped by the
+   * AI duplicate check): if that story's draft fails, this one is released to be drafted instead.
+   */
+  coveredBy?: string;
+  /** The AI duplicate check before drafting has seen this story (draft-dedup.ts). */
+  dedupChecked?: boolean;
 };
 
 /** A story chosen for drafting (Step 6), best evidence first; at most DRAFT_TARGET. */

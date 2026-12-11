@@ -109,8 +109,9 @@ describe.skipIf(!hasDb)("background status and API usage (PostgreSQL)", () => {
     ]);
     expect(after.totals.images.today - before.totals.images.today).toBe(1);
     expect(after.tavilyMonth.used).toBeGreaterThanOrEqual(3);
+    // In pipeline order, "Fix with AI" last (other test files may leave fix calls in the QA database).
     expect(after.byStage.map((s) => s.stage)).toEqual(
-      ["discover", "rank", "verify", "draft"].filter((s) =>
+      ["discover", "rank", "verify", "draft", "fix"].filter((s) =>
         after.byStage.some((x) => x.stage === s),
       ),
     );

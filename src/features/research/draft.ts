@@ -3,6 +3,7 @@ import type { ServerEnv } from "@/lib/env";
 import { pool } from "@/lib/pool";
 import { FetchError } from "@/lib/safe-fetch";
 import { claimFacts, runDraftChecks } from "./draft-checks";
+import { checkDuplicates, releaseCovered } from "./draft-dedup";
 import { PARTIAL_REASON } from "./draft-score";
 import { relevantExcerpt } from "./extract";
 import { mainClaim } from "./event";
@@ -22,7 +23,7 @@ import {
 
 const CONCURRENCY = 2;
 /** Per drafting pass, retries included. */
-const MAX_GEMINI_CALLS = 15;
+const MAX_GEMINI_CALLS = 16; // 10 drafts and their retries, plus the duplicate check
 // Counted from the first drafting step; steps of CONCURRENCY drafts run back to back. A draft takes
 // about 2 minutes (4 Dec 2026: 5 drafts in 290 s), so 10 need about 10 minutes.
 const TIME_LIMIT_MS = 20 * 60_000;
@@ -43,9 +44,11 @@ function warnOnce(run: ResearchRun, message: string) {
 export async function draftStep(run: ResearchRun, env: ServerEnv): Promise<boolean> {
   // Up to DRAFT_TARGET drafts: a story whose draft failed is replaced by the next queued one (the
   // queue holds DRAFT_BACKUPS more), so one failure no longer means one draft fewer.
-  const todo = run.draftQueue
-    .filter((q) => !q.draftError && !run.drafts.some((d) => d.candidateId === q.candidateId))
-    .slice(0, Math.max(0, DRAFT_TARGET - run.drafts.length));
+  const pending = () =>
+    run.draftQueue
+      .filter((q) => !q.draftError && !run.drafts.some((d) => d.candidateId === q.candidateId))
+      .slice(0, Math.max(0, DRAFT_TARGET - run.drafts.length));
+  let todo = pending();
   if (!env.GEMINI_API_KEY) {
     if (todo.length > 0) warnOnce(run, "Drafting skipped: GEMINI_API_KEY not set.");
     return finishDrafting(run);
@@ -79,8 +82,13 @@ export async function draftStep(run: ResearchRun, env: ServerEnv): Promise<boole
       limits: { gemini: MAX_GEMINI_CALLS },
     },
   };
+  // One event, one article: an AI check over the queue and recent articles before any is written.
+  await checkDuplicates(run, access);
+  todo = pending();
+  if (todo.length === 0) return finishDrafting(run);
   const passages = await loadEvidence(run.runId);
   const batch = todo.slice(0, CONCURRENCY);
+  const failedIds: string[] = [];
   run.stageDetail = `Drafting ${run.drafts.length + 1}–${run.drafts.length + batch.length} of ${Math.min(run.draftQueue.length, DRAFT_TARGET)}`;
 
   await pool(batch, CONCURRENCY, async (q) => {
@@ -99,6 +107,7 @@ export async function draftStep(run: ResearchRun, env: ServerEnv): Promise<boole
       const draft = await draftOne(q, c, passages, access);
       if (typeof draft === "string") {
         q.draftError = draft;
+        failedIds.push(c.id);
       } else {
         run.drafts = [...run.drafts.filter((d) => d.candidateId !== c.id), draft];
         c.draftId = draft.id;
@@ -119,10 +128,14 @@ export async function draftStep(run: ResearchRun, env: ServerEnv): Promise<boole
         const key = `gemini:${e instanceof FetchError ? e.kind : "unavailable"}`;
         run.errorCounts[key] = (run.errorCounts[key] ?? 0) + 1;
         q.draftError = `Draft generation failed: ${e instanceof FetchError ? e.message : "unexpected error"}.`;
+        failedIds.push(c.id);
       }
     }
     run.counts.drafts = run.drafts.length;
   });
+  // Another report of a failed story's event, set aside for it, can still be drafted. After the
+  // batch: the queue is rebuilt, which would lose a failure recorded by a draft still running.
+  for (const id of failedIds) releaseCovered(run, id);
   return false;
 }
 
