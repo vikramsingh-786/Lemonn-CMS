@@ -127,6 +127,7 @@ export function VerificationReview({
               <li key={d.candidateId} className="flex flex-wrap items-center gap-2">
                 <span className="w-5 font-mono text-xs text-muted-foreground">{i + 1}.</span>
                 <Badge variant="success">Score {d.verificationScore}</Badge>
+                {d.trend !== undefined && <Badge variant="outline">Trending {d.trend}</Badge>}
                 <Badge variant={d.readiness === "ready_for_review" ? "neutral" : "warning"}>
                   {d.readiness === "ready_for_review" ? "Ready for review" : "Needs recheck"}
                 </Badge>
@@ -242,6 +243,7 @@ function Details({ c, goldHref }: { c: CandidateReport; goldHref: string | null 
       </div>
       <p className="text-muted-foreground">{c.statusReason}</p>
       {c.draftBlock && <p className="text-muted-foreground">Not drafted: {c.draftBlock}</p>}
+      {c.trend && <p className="text-muted-foreground">Trending: {trendText(c.trend)}</p>}
       {c.flags && c.flags.length > 0 && (
         <div className="rounded-2xl border border-warning/40 px-4 py-3">
           <h3 className="text-sm font-semibold">Warnings for editors</h3>
@@ -446,4 +448,17 @@ function Plan({ steps }: { steps: readonly SearchStep[] }) {
       </ol>
     </details>
   );
+}
+
+/** "12 publishers on Google News · in Google Trends", or the fallback score. */
+function trendText(trend: NonNullable<CandidateReport["trend"]>): string {
+  const parts = [
+    trend.googlePublishers === null
+      ? null
+      : `${trend.googlePublishers} ${trend.googlePublishers === 1 ? "publisher" : "publishers"} on Google News in the last day`,
+    trend.googleTrends ? "in India's Google Trends" : null,
+  ].filter(Boolean);
+  return parts.length > 0
+    ? parts.join(" · ")
+    : `score ${trend.score} (Google News unavailable: sites that ran it)`;
 }

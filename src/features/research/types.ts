@@ -238,6 +238,12 @@ export type CandidateReport = {
   coveredBy?: string;
   /** The AI duplicate check before drafting has seen this story (draft-dedup.ts). */
   dedupChecked?: boolean;
+  /**
+   * How much the story is trending, measured just before drafting (trending.ts): publishers on
+   * Google News India in the last day (null when Google couldn't be asked), whether it is among
+   * India's daily Google Trends searches, and the score the draft queue orders by.
+   */
+  trend?: { googlePublishers: number | null; googleTrends: boolean; score: number };
 };
 
 /** A story chosen for drafting (Step 6), best evidence first; at most DRAFT_TARGET. */
@@ -252,6 +258,8 @@ export type DraftQueueItem = {
   draftError?: string;
   /** Other checked stories about the same event, not drafted again (absent in older runs). */
   sameStory?: { candidateId: string; headline: string; publisher: string }[];
+  /** The story's trending score (CandidateReport.trend), once measured before drafting. */
+  trend?: number;
 };
 
 export type ExclusionReason =

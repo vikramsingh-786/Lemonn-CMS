@@ -3,7 +3,8 @@ import type { ServerEnv } from "@/lib/env";
 import { pool } from "@/lib/pool";
 import { FetchError } from "@/lib/safe-fetch";
 import { claimFacts, runDraftChecks } from "./draft-checks";
-import { checkDuplicates, releaseCovered } from "./draft-dedup";
+import { checkDuplicates, dedupPool, refreshQueue, releaseCovered } from "./draft-dedup";
+import { measureTrending } from "./trending";
 import { PARTIAL_REASON } from "./draft-score";
 import { relevantExcerpt } from "./extract";
 import { mainClaim } from "./event";
@@ -87,6 +88,9 @@ export async function draftStep(run: ResearchRun, env: ServerEnv): Promise<boole
       limits: { gemini: MAX_GEMINI_CALLS },
     },
   };
+  // The most-read news first within each tier: how much each story that could be drafted is
+  // trending on Google, measured once, then the queue is ordered by it.
+  if ((await measureTrending(run, dedupPool(run))) > 0) refreshQueue(run);
   // One event, one article: an AI check over the queue and recent articles before any is written.
   await checkDuplicates(run, access);
   todo = pending();

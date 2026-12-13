@@ -601,6 +601,7 @@ function resetForVerification(c: CandidateReport) {
   delete c.draftBlock;
   delete c.coveredBy;
   delete c.dedupChecked;
+  delete c.trend;
 }
 
 async function verifyCandidate(c: CandidateReport, ctx: Ctx): Promise<void> {
