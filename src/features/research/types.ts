@@ -3,11 +3,20 @@
  * A run is started with POST /api/research and polled with GET /api/research/[runId].
  */
 
-export const DRAFT_TARGET = 10;
+/**
+ * Drafts per run: at most 8 (10 until Dec 2026), so a reviewer gets a set they can review well,
+ * and at least DRAFT_MIN aimed for.
+ */
+export const DRAFT_TARGET = 8;
 /** Stories queued beyond DRAFT_TARGET: drafted only when a queued story's draft fails. */
 export const DRAFT_BACKUPS = 3;
-/** Drafts aimed for every run: verification continues, then the queue fills, to reach this. */
-export const DRAFT_MIN = 5;
+/**
+ * Drafts aimed for every run (5 until Dec 2026): until this many can be drafted, verification goes
+ * on down the list even when nothing checked so far passed, and on official stories (which need no
+ * web search) after the run's searches are used. Never reached by lowering the bar: unverified
+ * stories are never drafted.
+ */
+export const DRAFT_MIN = 4;
 
 export type RunStage =
   | "discovering"

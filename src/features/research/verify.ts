@@ -49,6 +49,7 @@ import { draftedEvents } from "./seen-stories";
 import { searchOfficial, searchWeb, type TavilyAccess } from "./tavily";
 import {
   DRAFT_BACKUPS,
+  DRAFT_MIN,
   DRAFT_TARGET,
   type CandidateReport,
   type CandidateStatus,
@@ -449,31 +450,30 @@ export async function verifyStep(run: ResearchRun, env: ServerEnv): Promise<bool
   let batch = pass.stopReason
     ? []
     : order.filter((c) => PENDING.has(c.status)).slice(0, CONCURRENCY);
-  // Fewer than DRAFT_TARGET stories can be drafted: verify the next ones in the same order, unless
-  // none of the stories checked so far could be (a provider outage, or nothing checkable today).
+  // Fewer than DRAFT_TARGET stories can be drafted: verify the next ones in the same order. Below
+  // DRAFT_MIN this goes on whatever was found so far; above it, only while checking has paid off.
+  const queued = buildDraftQueue(run.candidates, DRAFT_TARGET).length;
   const short =
-    batch.length === 0 &&
-    !pass.stopReason &&
-    pass.extra < MAX_EXTRA &&
-    buildDraftQueue(run.candidates, DRAFT_TARGET).length < DRAFT_TARGET;
-  // Checked without Tavily, a story is rarely verified: the pass extends only while searches last.
+    batch.length === 0 && !pass.stopReason && pass.extra < MAX_EXTRA && queued < DRAFT_TARGET;
+  const belowMin = queued < DRAFT_MIN;
+  const next = () => order.slice(limit).filter((c) => c.status === "not_processed");
   if (short && searchesLeft(run) < MIN_STORY_SEARCHES) {
-    pass.extra = MAX_EXTRA;
-    warnOnce(
-      run,
-      `No further stories were verified: ${pass.tavilyOut ?? "this run's share of the monthly Tavily budget is used"}. Stories checked without searches are rarely verified.`,
-    );
-  } else if (short && !extensionWorthwhile(run)) {
-    pass.extra = MAX_EXTRA;
-    warnOnce(
-      run,
-      "None of the checked stories was verified or partially verified, so no further stories were verified (it would spend credits for little gain). Use “Verify this story” for a specific one.",
-    );
+    // Checked without Tavily, a news story is rarely verified; an official story (SEBI, RBI, an
+    // exchange) is checked from its own document, so those still go on towards the minimum.
+    batch = belowMin
+      ? next()
+          .filter((c) => OFFICIAL_PUBLISHERS.has(c.publisher))
+          .slice(0, Math.min(CONCURRENCY, MAX_EXTRA - pass.extra))
+      : [];
+    pass.extra = batch.length > 0 ? pass.extra + batch.length : MAX_EXTRA;
+    if (batch.length === 0)
+      warnOnce(
+        run,
+        `No further stories were verified: ${pass.tavilyOut ?? "this run's share of the monthly Tavily budget is used"}. Stories checked without searches are rarely verified.`,
+      );
+  } else if (short && !belowMin && !extensionWorthwhile(run)) {
   } else if (short) {
-    batch = order
-      .slice(limit)
-      .filter((c) => c.status === "not_processed")
-      .slice(0, Math.min(CONCURRENCY, MAX_EXTRA - pass.extra));
+    batch = next().slice(0, Math.min(CONCURRENCY, MAX_EXTRA - pass.extra));
     pass.extra += batch.length;
   }
 
