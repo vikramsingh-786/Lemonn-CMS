@@ -425,8 +425,15 @@ const story = candidate({
 const draftingRun = () =>
   makeRun({
     stage: "drafting",
-    // Already seen by the duplicate check (draft-dedup.ts): these tests count draft calls only.
-    candidates: [{ ...structuredClone(story), dedupChecked: true }],
+    // Already seen by the duplicate check (draft-dedup.ts) and already measured for trending
+    // (trending.ts): these tests count draft calls only.
+    candidates: [
+      {
+        ...structuredClone(story),
+        dedupChecked: true,
+        trend: { googlePublishers: null, googleTrends: false, score: 1 },
+      },
+    ],
     draftQueue: [
       {
         candidateId: "c1",
