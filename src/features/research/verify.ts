@@ -68,7 +68,9 @@ const CONCURRENCY = 3;
 // applies on top.
 const MAX_TAVILY_CALLS = 260;
 const MAX_GEMINI_CALLS = 100;
-const TIME_LIMIT_MS = 25 * 60_000;
+// 35 minutes (25 until Dec 2026: the 11 Dec evening run checked 24 of 115 stories before it).
+// Ticks run until 20:55, so even the 18:30 run has time to finish and draft.
+const TIME_LIMIT_MS = 35 * 60_000;
 /** Extra stories verified (in the same order) while the draft queue has fewer than DRAFT_TARGET. */
 const MAX_EXTRA = 28;
 /**
@@ -89,7 +91,15 @@ const SNIPPETS_PER_CLAIM = 2;
 const EVIDENCE_TO_MODEL = 12;
 // Per document; claims share it turn by turn (see relevantExcerpt).
 const EXCERPT_CHARS = 6000;
-const DOC_TIMEOUT_MS = 20_000;
+// 10 s (20 until Dec 2026): 12 timeouts cost the 11 Dec evening run minutes of waiting. A host
+// that times out once is not read again in the same pass (slowHosts).
+const DOC_TIMEOUT_MS = 10_000;
+/** An official story's own document is the best evidence there is: it gets longer, and a retry. */
+const OWN_DOC_TIMEOUT_MS = 25_000;
+/** A feed's own description (RBI's carries the whole release) stands in for an unreadable page. */
+const FEED_TEXT_MIN = 300;
+/** Official stories' own documents read this pass, by URL: claims and evidence use one copy. */
+const ownDocText = new Map<string, string>();
 /** Failed page fetches kept per run (reason: URL) to trace provider errors. */
 const MAX_FETCH_FAILURES = 30;
 /** Official sources dated this long before the story cannot confirm a new event. */
@@ -98,6 +108,9 @@ const STALE_MS = 180 * 24 * 3_600_000;
 const EARNINGS_STALE_MS = 60 * 24 * 3_600_000;
 
 const EXCHANGES = ["bseindia.com", "nseindia.com"];
+const SEBI = "sebi.gov.in";
+/** An offer document filed with SEBI (DRHP, RHP, prospectus): the company's own filing. */
+const SEBI_OFFER_DOC = /\/filings\/public-issues\//i;
 /** Regulators searched for company claims (mutual funds, US filings): their pages speak for themselves. */
 const REGULATOR_HOSTS = ["amfiindia.com", "sebi.gov.in", "sec.gov"];
 /** Company claims of these types are filed with the exchanges, so filings are searched first. */
@@ -128,6 +141,7 @@ const NEWS_DOMAINS = [
 ];
 /** Stories found in a regulator's or exchange's own feed (official discovery), by publisher. */
 const OFFICIAL_PUBLISHERS = new Set(Object.values(OFFICIAL_PUBLISHER));
+const FEED_SOURCES = [...new Set(OFFICIAL_FEEDS.map((f) => f.source))];
 
 const MUTUAL_FUND = /mutual fund|\bnav\b|\bamc\b|\bscheme\b|\bsip\b|\bnfo\b|\betf\b/i;
 const INDIAN = /₹|\brs\.?\s|\binr\b|crore|lakh|\bindia|\bsebi\b|\brbi\b|\bnse\b|\bbse\b/i;
@@ -682,7 +696,24 @@ async function verifyCandidate(c: CandidateReport, ctx: Ctx): Promise<void> {
       if (e.record.kind === "primary")
         for (const cl of material)
           if (cl.authority === e.record.organisation) e.claimIds.add(cl.id);
-    await collectSecondary(c, material, evidence, ctx);
+    // A regulator's or exchange's own announcement whose every claim rests on a current official
+    // page: other outlets add nothing the gate needs, so their searches go to the next story.
+    // (News stories keep the cross-check: their independent reports count in the draft queue.)
+    const allOfficial =
+      OFFICIAL_PUBLISHERS.has(c.publisher) &&
+      material.every((cl) =>
+        [...evidence.values()].some(
+          (e) =>
+            e.claimIds.has(cl.id) &&
+            e.record.kind === "primary" &&
+            e.record.retrieval === "page" &&
+            !e.record.stale,
+        ),
+      );
+    if (allOfficial)
+      for (const cl of material)
+        note(cl, "Other outlets", "skipped", "Every claim has a current official document.");
+    else await collectSecondary(c, material, evidence, ctx);
 
     const items = [...evidence.values()];
     items.forEach((e, i) => (e.record.id = `${c.id}-e${i + 1}`));
@@ -847,13 +878,49 @@ export function pickForModel(
 async function readArticle(c: CandidateReport, ctx: Ctx): Promise<string> {
   const fallback = [c.headline, ...c.otherReports.map((r) => r.title)].join("\n");
   if (OFFICIAL_PUBLISHERS.has(c.publisher)) {
-    const doc = await fetchPage(c.url, [host(c.url)], ctx, ["html", "pdf", "text"], c);
-    return doc && doc.trim().length > 0 ? `${c.headline}\n${doc.slice(0, 20_000)}` : fallback;
+    const doc = await ownDocument(c, ctx);
+    return doc ? `${c.headline}\n${doc.slice(0, 20_000)}` : fallback;
   }
   const page = await fetchPage(c.url, [host(c.url)], ctx, ["html"], c);
   if (page === null) return fallback;
   const { text } = articleText(page);
   return text.length > 0 ? `${c.headline}\n${text}` : fallback;
+}
+
+/**
+ * An official story's own document (the regulator's or exchange's page or PDF): read with a longer
+ * timeout and one retry, then, failing that, the feed's own description of it when that carries the
+ * text. On 11 Dec 2026 "RBI cancels Certificate of Registration of 36 NBFCs", found in RBI's own
+ * feed, ended Unverified: its page wasn't read, so the claims came from the headline alone and
+ * the evidence search looked elsewhere. Null when there is no usable text.
+ */
+async function ownDocument(c: CandidateReport, ctx: Ctx): Promise<string | null> {
+  const known = ownDocText.get(c.url);
+  if (known) return known;
+  let text: string | null = null;
+  for (let attempt = 0; attempt < 2 && !text; attempt++) {
+    const doc = await fetchPage(c.url, [host(c.url)], ctx, ["html", "pdf", "text"], c, {
+      timeoutMs: OWN_DOC_TIMEOUT_MS,
+      always: true,
+    });
+    if (doc && doc.trim().length >= 50) text = doc;
+  }
+  if (!text) {
+    const [entry] = await findOfficialDocuments({
+      sources: FEED_SOURCES,
+      from: new Date(0),
+      to: new Date(8.64e15),
+      url: c.url,
+      limit: 1,
+    }).catch(() => []);
+    const feedText = entry?.text || entry?.summary || "";
+    if (feedText.trim().length >= FEED_TEXT_MIN) text = feedText;
+  }
+  if (text) {
+    if (ownDocText.size > 200) ownDocText.clear();
+    ownDocText.set(c.url, text);
+  }
+  return text;
 }
 
 /**
@@ -867,14 +934,20 @@ async function fetchPage(
   accept: ("html" | "pdf" | "text")[],
   /** The story being verified: failures are also kept on it. */
   c?: CandidateReport,
+  /** timeoutMs: a longer wait; always: read even from a host that timed out this pass. */
+  opts: { timeoutMs?: number; always?: boolean } = {},
 ): Promise<string | null> {
   const key = `${accept.join(",")}|${url}`;
   const cached = pageCache.get(key);
   if (cached && cached.until > Date.now()) return cached.text;
+  const pass = ctx.run.verifyPass;
+  const site = host(url);
+  // A host that timed out once this pass is slow or blocking us: waiting again wastes the pass.
+  if (!opts.always && pass?.slowHosts?.includes(site)) return null;
   const { counts } = ctx.run;
   counts.pagesAttempted++;
   try {
-    const doc = await fetchApproved(url, domains, accept, DOC_TIMEOUT_MS);
+    const doc = await fetchApproved(url, domains, accept, opts.timeoutMs ?? DOC_TIMEOUT_MS);
     const text =
       accept.length === 1 && accept[0] === "html"
         ? new TextDecoder().decode(doc.bytes)
@@ -884,6 +957,10 @@ async function fetchPage(
     return text;
   } catch (e) {
     if (e instanceof FetchError && e.kind === "blocked") counts.pagesBlocked++;
+    if (e instanceof FetchError && e.kind === "timeout" && pass && site) {
+      pass.slowHosts ??= [];
+      if (!pass.slowHosts.includes(site)) pass.slowHosts.push(site);
+    }
     countError(ctx.run, "fetch", e);
     const failure = `${e instanceof FetchError ? e.message : "request failed"}: ${url}`;
     const failures = (ctx.run.fetchFailures ??= []);
@@ -923,12 +1000,16 @@ async function collectOfficial(
     return;
   }
 
+  // An IPO company isn't listed yet: its offer documents (DRHP, RHP, the price band notice) are
+  // with SEBI and the exchanges' public issue pages, not its own filings (11 Dec 2026: the
+  // Svatantra Microfin price band story had 0 of 6 claims fully verified).
+  const filingSites = cl.type === "ipo" ? [...EXCHANGES, SEBI] : EXCHANGES;
   if (isCompany && indian && FILING_TYPES.has(cl.type)) {
     // A subsidiary's filings are its listed parent's, so the parent is searched for.
     await searchAndRead(
       c,
       cl,
-      EXCHANGES,
+      filingSites,
       evidence,
       budgetLeft,
       ctx,
@@ -943,7 +1024,7 @@ async function collectOfficial(
         !e.record.stale,
     );
     if (!freshFiling)
-      await searchAndRead(c, cl, EXCHANGES, evidence, budgetLeft, ctx, filingQuery(cl));
+      await searchAndRead(c, cl, filingSites, evidence, budgetLeft, ctx, filingQuery(cl));
   }
 
   const known = domains.get(cl.authority);
@@ -1066,7 +1147,20 @@ async function lookupIndexed(
   left: { attempts: number; pages: number; snippets: number },
   ctx: Ctx,
 ): Promise<boolean> {
-  const sources = indexSources(cl);
+  // An official story's own document (RBI's, SEBI's, an exchange filing) is read first for every
+  // claim, whatever its subject's wording: it is where the story comes from.
+  const own = OFFICIAL_PUBLISHERS.has(c.publisher)
+    ? await findOfficialDocuments({
+        sources: FEED_SOURCES,
+        from: new Date(0),
+        to: new Date(8.64e15),
+        url: c.url,
+        limit: 1,
+      }).catch(() => [])
+    : [];
+  const sources: OfficialFeed["source"][] = [
+    ...new Set([...indexSources(cl), ...own.map((d) => d.source as OfficialFeed["source"])]),
+  ];
   if (sources.length === 0) return false;
   const label = `Official index (${sources.map((x) => x.toUpperCase()).join(", ")})`;
   const storyTime = c.publishedAt ? Date.parse(c.publishedAt) : Date.now();
@@ -1105,9 +1199,11 @@ async function lookupIndexed(
       ({ d, score }) =>
         score >= INDEX_MIN_OVERLAP && (cl.authorityKind !== "company" || namesFor(d.subject, cl)),
     )
+    .filter(({ d }) => !own.some((o) => o.id === d.id))
     .sort((a, b) => b.score - a.score)
     // A regulator publishes a few releases a day: one more is cheap (no search) and often the one.
     .slice(0, INDEX_DOCS_PER_CLAIM + (regulator ? 1 : 0));
+  best.unshift(...own.map((d) => ({ d, score: 1 })));
   const feedDomains = new Set<string>();
   for (const { d } of best) {
     if (left.pages <= 0 || left.attempts <= 0) break;
@@ -1127,7 +1223,11 @@ async function lookupIndexed(
       evidence,
       left,
       ctx,
-      { text: d.text, save: (text) => cacheDocumentText(d.id, text) },
+      {
+        // The story's own document as read for its claims (or the feed's text), else the index's.
+        text: d.text ?? (own.some((o) => o.id === d.id) ? (ownDocText.get(d.url) ?? null) : null),
+        save: (text) => cacheDocumentText(d.id, text),
+      },
     );
     // The gate accepts a regulator's page as official only on that regulator's own domain.
     if (kept && !feed.exchange && !domains.has(cl.authority))
@@ -1170,7 +1270,9 @@ function siteLabel(domains: readonly string[]): string {
 function filingQuery(cl: Claim): string {
   return cl.type === "earnings"
     ? `${cl.authority} outcome of board meeting financial results quarter ended`
-    : `${cl.authority} intimation disclosure under regulation 30`;
+    : cl.type === "ipo"
+      ? `${cl.authority} IPO red herring prospectus price band issue`
+      : `${cl.authority} intimation disclosure under regulation 30`;
 }
 
 /**
@@ -1292,7 +1394,12 @@ async function readOfficial(
     return true;
   }
   left.attempts--;
-  const isFiling = EXCHANGES.some((d) => isWithinDomain(host(r.url), d));
+  const isFiling =
+    EXCHANGES.some((d) => isWithinDomain(host(r.url), d)) ||
+    (isCompany &&
+      cl.type === "ipo" &&
+      isWithinDomain(host(r.url), SEBI) &&
+      SEBI_OFFER_DOC.test(r.url));
   let text = cached?.text ?? null;
   if (text === null) {
     text = await fetchPage(r.url, domains, ctx, ["html", "pdf", "text"], c);

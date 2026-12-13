@@ -409,6 +409,8 @@ export type ResearchRun = {
     tavilyOut?: string;
     /** Searches one story may use: an even share of the pass's budget (storySearchCap). */
     storyCap?: number;
+    /** Hosts that timed out this pass: not read again until the next pass (verify.ts fetchPage). */
+    slowHosts?: string[];
   };
   /**
    * Identity of each stage's current pass for the operation journal (OperationResult): saved before

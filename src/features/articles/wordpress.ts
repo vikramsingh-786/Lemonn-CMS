@@ -91,6 +91,31 @@ export function sourceLine(context: SourceContext): string {
   return `<p><em>Source: ${credit}${rest.replace(/[&<>"]/g, (ch) => escapeHtml(ch))}.</em></p>`;
 }
 
+/** Official documents listed under an article at most: the ones that carried its facts. */
+const MAX_SOURCE_LINKS = 6;
+
+/**
+ * "Sources": a link to each official document verification read and the draft relied on (the
+ * filing, the press release, the circular), so readers and search engines see the originals.
+ * Built from verification's records, never the model. Empty when no official document was used:
+ * the credit line then says what supported the story.
+ */
+export function sourcesHtml(context: SourceContext): string {
+  const official = new Set(context.draft.officialEvidenceUrls);
+  const seen = new Set<string>();
+  const docs = context.story.evidence.filter((e) => {
+    if (e.kind !== "primary" || !official.has(e.url) || seen.has(e.url)) return false;
+    seen.add(e.url);
+    return /^https?:\/\//i.test(e.url);
+  });
+  if (docs.length === 0) return "";
+  const items = docs.slice(0, MAX_SOURCE_LINKS).map((e) => {
+    const name = (e.title || "").trim() || e.organisation;
+    return `<li><a href="${escapeHtml(e.url)}" rel="noopener">${escapeHtml(name)}</a> (${escapeHtml(e.organisation)})</li>`;
+  });
+  return `<h2>Sources</h2>\n<ul>${items.join("")}</ul>`;
+}
+
 /** The post for an article: its text, the source credit and the disclaimer, in the configured status (and categories, for ordinary posts). */
 export function buildPost(
   article: Pick<Article, "headline" | "summary" | "body">,
@@ -102,9 +127,12 @@ export function buildPost(
     title: article.headline,
     content: [
       bodyHtml(article.body),
+      sourcesHtml(context),
       source,
       `<p><em>${escapeHtml(config.disclaimer)}</em></p>`,
-    ].join("\n"),
+    ]
+      .filter(Boolean)
+      .join("\n"),
     excerpt: article.summary,
     slug: slugOf(article.headline),
     status: config.status,

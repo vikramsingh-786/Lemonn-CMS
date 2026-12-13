@@ -5,6 +5,7 @@ import {
   buildPost,
   slugOf,
   sourceLine,
+  sourcesHtml,
 } from "@/features/articles/wordpress";
 import { describeFailure, pushPost, WordPressError } from "@/features/articles/wordpress-api";
 
@@ -149,6 +150,39 @@ describe("sourceLine", () => {
         draft: { officialEvidenceUrls: ["https://rbi.org.in/press/1"], secondaryEvidenceUrls: [] },
       }),
     ).toContain("official documents from A&amp;B &lt;Ltd&gt;.");
+  });
+});
+
+describe("sourcesHtml", () => {
+  const evidence = [
+    {
+      kind: "primary",
+      organisation: "Reserve Bank of India",
+      url: "https://rbi.org.in/press/1",
+      title: "RBI cancels Certificate of Registration of 36 NBFCs",
+    },
+    { kind: "primary", organisation: "SEBI", url: "https://sebi.gov.in/c/2", title: "" },
+    { kind: "primary", organisation: "SEBI", url: "https://sebi.gov.in/c/3", title: "Unused" },
+    { kind: "secondary", organisation: "Mint", url: "https://livemint.com/a", title: "Mint" },
+  ] as unknown as EvidenceRecord[];
+
+  it("links each official document the draft used, never news or unused pages", () => {
+    const html = sourcesHtml({
+      story: { ...story, evidence },
+      draft: {
+        officialEvidenceUrls: ["https://rbi.org.in/press/1", "https://sebi.gov.in/c/2"],
+        secondaryEvidenceUrls: ["https://livemint.com/a"],
+      },
+    });
+    expect(html).toBe(
+      '<h2>Sources</h2>\n<ul><li><a href="https://rbi.org.in/press/1" rel="noopener">RBI cancels Certificate of Registration of 36 NBFCs</a> (Reserve Bank of India)</li>' +
+        '<li><a href="https://sebi.gov.in/c/2" rel="noopener">SEBI</a> (SEBI)</li></ul>',
+    );
+  });
+
+  it("is empty with no official document, and the post then carries only the credit line", () => {
+    expect(sourcesHtml({ story, draft })).toBe("");
+    expect(buildPost(article, { story, draft }, config).content).not.toContain("<h2>Sources</h2>");
   });
 });
 

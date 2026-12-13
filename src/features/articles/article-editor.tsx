@@ -32,7 +32,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { formatIst } from "@/features/dashboard/format";
 import { SourceLink } from "@/features/dashboard/status";
-import { DRAFT_LIMITS, faqCount } from "@/features/research/draft-limits";
+import { DRAFT_LIMITS, faqCount, takeawayCount } from "@/features/research/draft-limits";
 import type { ClaimStatus, DraftCheck } from "@/features/research/types";
 import { cn } from "@/lib/utils";
 import { prefixLines, wrapSelection, type Edit } from "./editing";
@@ -479,6 +479,7 @@ export function ArticleEditor({
 
   const words = wordCount(fields.body);
   const faqs = faqCount(fields.body);
+  const takeaways = takeawayCount(fields.body);
   const L = DRAFT_LIMITS;
 
   return (
@@ -886,8 +887,14 @@ export function ArticleEditor({
                     {words} words · aim for {L.bodyWordsMin}–{L.bodyWordsMax}
                   </span>
                   <span className="text-muted-foreground"> · </span>
-                  <span className={faqs < L.faqsMin ? "text-warning" : "text-muted-foreground"}>
-                    {faqs} FAQs · at least {L.faqsMin}
+                  <span className={faqs !== L.faqs ? "text-warning" : "text-muted-foreground"}>
+                    {faqs}/{L.faqs} FAQs
+                  </span>
+                  <span className="text-muted-foreground"> · </span>
+                  <span
+                    className={takeaways !== L.takeaways ? "text-warning" : "text-muted-foreground"}
+                  >
+                    {takeaways}/{L.takeaways} takeaways
                   </span>
                 </span>
               </div>

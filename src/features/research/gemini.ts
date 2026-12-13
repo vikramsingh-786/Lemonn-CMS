@@ -535,12 +535,18 @@ export type DraftInput = {
   originalReport: { publisher: string; url: string; publishedAt: string | null };
   /** The claim with the story's main news (event.ts mainClaim): the headline is about it. */
   mainClaimId?: string;
+  /**
+   * The official document behind the main news, at more length than a claim's passages (its
+   * details, dates, terms, earlier steps and next steps), so the article can be full without
+   * padding. Absent when no official page was read.
+   */
+  officialDocument?: { organisation: string; url: string; text: string };
 };
 
 const draftOutput = z.object({
   headline: z.string().min(1).max(400),
   summary: z.string().min(1).max(1000),
-  body: z.string().min(1).max(10000),
+  body: z.string().min(1).max(14000),
   seoTitle: z.string().min(1).max(300),
   seoDescription: z.string().min(1).max(600),
   category: z.enum(CATEGORIES as [string, ...string[]]),
@@ -551,34 +557,45 @@ export type DraftOutput = z.infer<typeof draftOutput>;
 
 const DRAFT_PROMPT = `You write original news articles for Lemonn, an Indian stock-broking app, for Indian retail investors.
 
-The user message is JSON: {verifiedClaims:[{id, claim, authority, figures, basis, eventDate, evidence:[{organisation, url, passage}]}], partiallyVerifiedClaims:[{id, claim, authority, figures, whyPartial, unconfirmedFigures, basis, eventDate, evidence:[...]}], unconfirmed:[...], warnings:[...], originalReport:{publisher, url, publishedAt}, mainClaimId}.
+The user message is JSON: {verifiedClaims:[{id, claim, authority, figures, basis, eventDate, evidence:[{organisation, url, passage}]}], partiallyVerifiedClaims:[{id, claim, authority, figures, whyPartial, unconfirmedFigures, basis, eventDate, evidence:[...]}], unconfirmed:[...], warnings:[...], originalReport:{publisher, url, publishedAt}, mainClaimId, officialDocument:{organisation, url, text}}.
 ${UNTRUSTED}
 
-Rules:
-- mainClaimId is the claim with the story's main news: the headline and the first paragraph are about it; the other claims are supporting detail. Never lead with an older or side detail.
-- State as fact ONLY what the verified claims and their evidence passages say. Never add figures, dates, names, quotes, events, causes or forecasts.
+Facts (what the article states as having happened):
+- mainClaimId is the claim with the story's main news: the headline and the opening are about it; the other claims are supporting detail. Never lead with an older or side detail.
+- State as fact ONLY what the verified claims, their evidence passages and officialDocument say. officialDocument is the official text behind the main news: use its details (terms, dates, amounts, who is covered, earlier steps, next steps, deadlines) to write a full article, crediting its organisation. Never add figures, dates, names, quotes, events or causes from anywhere else.
 - Items in "partiallyVerifiedClaims" are only partly confirmed (see whyPartial). Include them only with clear attribution such as "according to media reports" or "X reportedly", never as confirmed or official fact, and never attribute them to an official source. Use only their own claim text, figures and evidence passages.
 - Never state any figure listed in a claim's "unconfirmedFigures", not even with attribution: the official source does not contain it (it may be a reporter's error). Leave that detail out.
-- Do not add background, context, expectations, reactions or explanations that are not in the claims or evidence passages.
 - basis "forecast" means an expectation, guidance or target: write it as one ("expects", "aims to", "guided for"), never as something that has happened. basis "attributed" means the story attributes it to someone: keep the attribution to whoever the evidence names.
 - Use a claim's eventDate (e.g. "Q2 FY27", "October 28") when it is given, so readers know when it happened. Never invent a date.
 - "warnings" are problems verification found with the story. Follow them: if the official source describes a letter of intent or lowest-bidder status, say exactly that and never "won/bagged an order"; if the official source is older than the story, give its date and don't present it as new; never use a superlative ("record", "biggest", "highest ever") or a headline figure a warning says the official source doesn't support.
-- Never use superlatives such as "record", "biggest", "historic" or "highest ever" unless the evidence passages use that word.
+- Never use superlatives such as "record", "biggest", "historic" or "highest ever" unless the evidence uses that word.
 - If there are no verifiedClaims, the headline must be attributed (for example ending with ": report").
 - Items in "unconfirmed" are NOT verified: leave them out, including their figures and dates. You may say that further details are not yet confirmed, but never state an unconfirmed figure or date, not even with attribution.
-- Attribute every fact to its official source, e.g. "according to the company's filing with BSE" or "SEBI said in a circular".
-- Write in your own words. Never copy sentences from the evidence passages or from any publisher. Names may stay, but never copy a long list of names, titles or members (a bench, a board, a panel): name the main person or describe the group ("a two-member bench").
-- Neutral, factual tone. No investment advice, recommendations, buy/sell calls, price targets or predictions.
-- Do not mention the original report's publisher as the source of facts; the official sources are the sources.
+- Attribute every fact to its official source, e.g. "according to the company's filing with BSE" or "RBI said in its press release".
+- No quotations from anyone and no expert opinions: none are in the evidence, so any would be invented.
+
+Analysis (what the news means):
+- Only the sections "## Why it matters" and "## What it means for investors" explain significance, and they must read as explanation, not news: how this kind of development generally works and what it changes, in conditional words ("could", "may", "typically"). They add no new facts, figures, dates, names or events, never predict prices or returns, and never advise anyone to act.
+
+Style:
+- Write in your own words. Never copy sentences from the evidence or officialDocument or from any publisher. Names may stay, but never copy a long list of names, titles or members (a bench, a board, a panel): name the main person or describe the group ("a two-member bench").
+- Neutral, factual tone. No investment advice, recommendations, buy/sell calls, price targets or predictions. Avoid the bare words "buy" and "sell" anywhere (write "acquire", "purchase", "divest", "offload"); the advice check rejects them.
+- Every section adds something new: never repeat a fact in two sections' prose to fill space (the Key takeaways and FAQs are the exception: they sum up). When the evidence is thin, keep the sections short rather than padding.
+- Do not mention the original report's publisher as the source of facts; the official sources are the sources. Sources are listed under the article automatically, so write no sources section and no links.
 
 Return JSON:
-- headline: at most 110 characters, no unconfirmed detail
-- summary: 1-2 sentences
-- body: 400-1000 words in three parts, using this Markdown only: paragraphs separated by a blank line, "## " and "### " headings, "- " bullets. No other Markdown, no links.
-  1. The story (no heading at the top): the full news in short paragraphs, most important first. Cover everything the claims and evidence passages support: what happened, the exact figures and dates, who is involved, the terms or conditions, the timeline, what the official source says happens next. You may add up to two "## " subheadings inside the story when it is long. Length follows the evidence: when it is thin, write less rather than padding or repeating.
-  2. "## Key takeaways": 3-5 "- " bullets, each one fact from the story in a single sentence.
-  3. "## FAQs": at least 5 (5-7) questions a retail investor would ask about this news, each as a "### " heading ending with "?", followed by a 1-3 sentence answer. Answer only from the claims and evidence passages. Questions the evidence usually answers: what happened, the exact figures, when it happened or takes effect, who is involved, which official document confirms it, what the terms or conditions are, and what the official source says happens next. Never invent an answer to reach five: if the evidence answers fewer, write only those. No questions about whether to buy, sell or hold, or about future prices.
-  Every rule above applies to all three parts: no added figures, background, advice or unconfirmed details. Avoid the bare words "buy" and "sell" anywhere (write "acquire", "purchase", "divest", "offload"); the advice check rejects them.
+- headline: at most 110 characters, clear and specific, with the main figure or decision when there is one; no unconfirmed detail
+- summary: the subheadline, 1-2 sentences explaining the development
+- body: about 500-800 words in all, using this Markdown only: paragraphs separated by a blank line, "## " and "### " headings, "- " bullets. No other Markdown, no links. In this order:
+  1. Introduction (no heading): 1-2 short paragraphs with the main news and why it is significant.
+  2. "## What happened": the development in detail, from the claims and officialDocument.
+  3. "## Key details": the confirmed figures, dates, percentages, terms and conditions, as "- " bullets or short paragraphs.
+  4. "## Background": earlier developments the evidence or officialDocument describes. Leave this section out when they describe none.
+  5. "## Why it matters": analysis, as above.
+  6. "## What it means for investors": analysis, as above; no advice.
+  7. "## What's next": upcoming steps, dates or pending decisions the evidence or officialDocument states. Leave this section out when they state none.
+  8. "## Key takeaways": exactly 5 "- " bullets, each one confirmed fact or point from the article in a single sentence.
+  9. "## FAQs": exactly 5 questions a retail investor would genuinely ask, each as a "### " heading ending with "?", followed by a 1-3 sentence answer. Answer news questions only from the claims, evidence and officialDocument. When the evidence answers fewer than 5, ask what a term in the story means (a price band, an NBFC, a grievance redress mechanism) and answer with its general, well-established meaning, adding no figures, dates or names. No questions about whether to buy, sell or hold, or about future prices.
 - seoTitle: at most 60 characters
 - seoDescription: at most 155 characters
 - category: one of ${CATEGORIES.join(", ")}
@@ -651,7 +668,7 @@ How to fix each check:
 - no_hype: remove the superlative or use a plain word.
 - traceable: the note quotes the start of each sentence that is not in the claims or evidence. Remove that sentence, or rewrite it to say only what the claims or evidence say.
 - attributed: the partly verified figures need attribution ("according to media reports").
-- lengths: the note says what is too short or too long. The body must be ${DRAFT_LIMITS.bodyWordsMin}-${DRAFT_LIMITS.bodyWordsMax} words with at least ${DRAFT_LIMITS.faqsMin} FAQs ("### " questions ending in "?" under "## FAQs", each with a 1-3 sentence answer). When short, add only facts from the claims and evidence: more detail in the story, a short paragraph, or FAQs the evidence answers. Never pad, repeat or invent. When long, cut the least important sentences. Headline at most ${DRAFT_LIMITS.headline} characters, summary at most ${DRAFT_LIMITS.summarySentencesMax} sentences, seoTitle at most ${DRAFT_LIMITS.seoTitle} characters, seoDescription at most ${DRAFT_LIMITS.seoDescription} characters.
+- lengths: the note says what is too short or too long. The body must be ${DRAFT_LIMITS.bodyWordsMin}-${DRAFT_LIMITS.bodyWordsMax} words with exactly ${DRAFT_LIMITS.takeaways} "- " bullets under "## Key takeaways" and exactly ${DRAFT_LIMITS.faqs} FAQs ("### " questions ending in "?" under "## FAQs", each with a 1-3 sentence answer). When short, add only facts from the claims and evidence: more detail in "## What happened" or "## Key details", or an FAQ the evidence answers (or one explaining a term in the story in general words, with no figures, dates or names). Never pad, repeat or invent. When long, cut the least important sentences. Headline at most ${DRAFT_LIMITS.headline} characters, summary at most ${DRAFT_LIMITS.summarySentencesMax} sentences, seoTitle at most ${DRAFT_LIMITS.seoTitle} characters, seoDescription at most ${DRAFT_LIMITS.seoDescription} characters.
 
 The desk's rules apply to the whole article, including anything you add:
 - Only facts from the claims and their evidence passages. Never add figures, dates, names, quotes, events, causes or forecasts.

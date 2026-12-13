@@ -166,7 +166,102 @@ beforeEach(() => {
   );
 });
 
+describe("an official story's own document (RBI, SEBI, exchange feeds)", () => {
+  const url = "https://www.rbi.org.in/Scripts/BS_PressReleaseDisplay.aspx?prid=61234";
+  const release =
+    "The Reserve Bank of India has cancelled the Certificate of Registration of 36 NBFCs under the powers conferred on it. ".repeat(
+      4,
+    );
+
+  it("is the evidence, from the feed's own text when the page won't load, with no search", async () => {
+    const officialIndex = await import("@/features/research/official-index");
+    vi.mocked(safeFetch.fetchApproved).mockRejectedValue(
+      new safeFetch.FetchError("timeout", "timed out"),
+    );
+    vi.mocked(officialIndex.findOfficialDocuments).mockImplementation(async (q) =>
+      q.url === url
+        ? [
+            {
+              id: "d1",
+              source: "rbi",
+              feed: "rbi-press",
+              externalId: "61234",
+              companyCode: null,
+              companyName: null,
+              subject: "RBI cancels Certificate of Registration of 36 NBFCs",
+              summary: release,
+              url,
+              publishedAt: new Date(),
+              text: null,
+              textStatus: null,
+              createdAt: new Date(),
+            } as never,
+          ]
+        : [],
+    );
+    vi.mocked(gemini.extractClaims).mockResolvedValue({
+      entities: ["Reserve Bank of India"],
+      claims: [
+        {
+          text: "RBI cancelled the Certificate of Registration of 36 NBFCs",
+          type: "regulation",
+          materiality: "high",
+          entities: ["Reserve Bank of India"],
+          authority: "Reserve Bank of India",
+          authorityKind: "regulator",
+          figures: ["36"],
+          authorityWebsite: "",
+          stage: "not_applicable",
+        },
+      ],
+    });
+    const run = makeRun();
+    run.candidates = [
+      candidate({
+        id: "r1",
+        rank: 1,
+        publisher: "RBI",
+        headline: "RBI cancels Certificate of Registration of 36 NBFCs",
+        url,
+      }),
+    ];
+    await verifyAll(run, { ...env, NEWS_RESEARCH_MAX_VERIFY: 1 });
+    const c = run.candidates[0]!;
+    // The claims came from the release itself, not the headline alone.
+    expect(vi.mocked(gemini.extractClaims).mock.calls[0]![0].text).toContain("under the powers");
+    expect(c.evidence.find((e) => e.url === url)).toMatchObject({
+      kind: "primary",
+      retrieval: "page",
+    });
+    expect(c.status).toBe("verified");
+    // Neither an official search nor the news cross-check was needed.
+    expect(tavily.searchOfficial).not.toHaveBeenCalled();
+  });
+});
+
 describe("verification steps (mocked providers)", () => {
+  it("doesn't wait on a host again once it timed out in the pass", async () => {
+    const original = vi.mocked(safeFetch.fetchApproved).getMockImplementation()!;
+    vi.mocked(safeFetch.fetchApproved).mockImplementation(async (url, ...rest) => {
+      if (url.includes("livemint")) throw new safeFetch.FetchError("timeout", "timed out");
+      return original(url, ...rest);
+    });
+    const run = makeRun();
+    // A fourth livemint.com story, checked in the next batch of three.
+    run.candidates.push({
+      ...run.candidates[0]!,
+      id: "c4",
+      rank: 4,
+      url: "https://www.livemint.com/c4.html",
+    });
+    await verifyAll(run, { ...env, NEWS_RESEARCH_MAX_VERIFY: 4 });
+    const mint = vi
+      .mocked(safeFetch.fetchApproved)
+      .mock.calls.filter(([url]) => url.includes("livemint"));
+    // The first batch's timeouts mark the host slow: the fourth story's article isn't fetched.
+    expect(mint.map(([url]) => url)).not.toContain("https://www.livemint.com/c4.html");
+  });
+
   it("keeps successful stories when another story fails, and never calls a failure false", async () => {
     const run = makeRun();
     await verifyAll(run);

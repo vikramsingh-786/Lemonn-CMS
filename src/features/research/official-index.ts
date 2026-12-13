@@ -277,10 +277,13 @@ export async function findOfficialDocuments(q: {
   to: Date;
   words?: readonly string[];
   limit?: number;
+  /** Only the entry with this link (an official story's own document). */
+  url?: string;
 }) {
   return db().officialDocument.findMany({
     where: {
       source: { in: [...q.sources] },
+      ...(q.url !== undefined && { url: q.url }),
       publishedAt: { gte: q.from, lte: q.to },
       AND: (q.words ?? []).map((w) => ({ subject: { contains: w, mode: "insensitive" as const } })),
     },
