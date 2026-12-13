@@ -1,7 +1,7 @@
 import { checkFigure } from "./figures";
 import type { DraftCheck } from "./types";
 
-import { DRAFT_LIMITS, faqCount } from "./draft-limits";
+import { DRAFT_LIMITS, faqCount, takeawayCount } from "./draft-limits";
 
 export { DRAFT_LIMITS };
 
@@ -142,14 +142,25 @@ export function untraceableSentences(text: string, allowed: string): string[] {
     });
 }
 
+/** The article's analysis sections (draft prompt): explanation, not reported fact. */
+const ANALYSIS_HEADING = /^(?:why it matters|what it means for investors)\b/i;
+
 /**
  * The body as the traceability check reads it: Markdown headings ("## Key takeaways", the FAQ
  * questions) are left out, since they restate or ask rather than state facts, and bullet markers
  * are dropped so each takeaway is checked as a sentence. FAQ answers and bullets are still checked.
  */
 export function proseForTrace(body: string): string {
+  // "Why it matters" and "What it means for investors" explain rather than report: their words
+  // aren't the evidence's by design. The figures, advice, hype and copying checks still read them.
+  let analysis = false;
   return body
     .split("\n")
+    .filter((line) => {
+      const h2 = /^\s*##\s+(.*)$/.exec(line);
+      if (h2 && !/^#/.test(h2[1]!)) analysis = ANALYSIS_HEADING.test(h2[1]!);
+      return !analysis;
+    })
     .filter((line) => !/^\s*#{1,6}\s/.test(line))
     .map((line) => line.replace(/^\s*(?:[-*]|\d+[.)])\s+/, ""))
     .join("\n");
@@ -209,6 +220,7 @@ export function runDraftChecks(draft: DraftText, ctx: CheckContext): DraftCheck[
   const L = DRAFT_LIMITS;
   const bodyWords = words(draft.body).length;
   const faqs = faqCount(draft.body);
+  const takeaways = takeawayCount(draft.body);
   const length = [
     draft.headline.length > L.headline && `headline ${draft.headline.length}/${L.headline} chars`,
     draft.seoTitle.length > L.seoTitle && `SEO title ${draft.seoTitle.length}/${L.seoTitle} chars`,
@@ -220,7 +232,8 @@ export function runDraftChecks(draft: DraftText, ctx: CheckContext): DraftCheck[
       `summary has ${sentences(draft.summary)} sentences (max ${L.summarySentencesMax})`,
     (draft.tags.length < L.tagsMin || draft.tags.length > L.tagsMax) &&
       `${draft.tags.length} tags (${L.tagsMin}–${L.tagsMax})`,
-    faqs < L.faqsMin && `${faqs} FAQs (at least ${L.faqsMin})`,
+    faqs !== L.faqs && `${faqs} FAQs (${L.faqs} needed)`,
+    takeaways !== L.takeaways && `${takeaways} key takeaways (${L.takeaways} needed)`,
   ].filter((x): x is string => typeof x === "string");
 
   return [

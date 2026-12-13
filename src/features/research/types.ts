@@ -3,11 +3,20 @@
  * A run is started with POST /api/research and polled with GET /api/research/[runId].
  */
 
-export const DRAFT_TARGET = 10;
+/**
+ * Drafts per run: at most 8 (10 until Dec 2026), so a reviewer gets a set they can review well,
+ * and at least DRAFT_MIN aimed for.
+ */
+export const DRAFT_TARGET = 8;
 /** Stories queued beyond DRAFT_TARGET: drafted only when a queued story's draft fails. */
 export const DRAFT_BACKUPS = 3;
-/** Drafts aimed for every run: verification continues, then the queue fills, to reach this. */
-export const DRAFT_MIN = 5;
+/**
+ * Drafts aimed for every run (5 until Dec 2026): until this many can be drafted, verification goes
+ * on down the list even when nothing checked so far passed, and on official stories (which need no
+ * web search) after the run's searches are used. Never reached by lowering the bar: unverified
+ * stories are never drafted.
+ */
+export const DRAFT_MIN = 4;
 
 export type RunStage =
   | "discovering"
@@ -229,6 +238,12 @@ export type CandidateReport = {
   coveredBy?: string;
   /** The AI duplicate check before drafting has seen this story (draft-dedup.ts). */
   dedupChecked?: boolean;
+  /**
+   * How much the story is trending, measured just before drafting (trending.ts): publishers on
+   * Google News India in the last day (null when Google couldn't be asked), whether it is among
+   * India's daily Google Trends searches, and the score the draft queue orders by.
+   */
+  trend?: { googlePublishers: number | null; googleTrends: boolean; score: number };
 };
 
 /** A story chosen for drafting (Step 6), best evidence first; at most DRAFT_TARGET. */
@@ -243,6 +258,8 @@ export type DraftQueueItem = {
   draftError?: string;
   /** Other checked stories about the same event, not drafted again (absent in older runs). */
   sameStory?: { candidateId: string; headline: string; publisher: string }[];
+  /** The story's trending score (CandidateReport.trend), once measured before drafting. */
+  trend?: number;
 };
 
 export type ExclusionReason =
@@ -409,6 +426,8 @@ export type ResearchRun = {
     tavilyOut?: string;
     /** Searches one story may use: an even share of the pass's budget (storySearchCap). */
     storyCap?: number;
+    /** Hosts that timed out this pass: not read again until the next pass (verify.ts fetchPage). */
+    slowHosts?: string[];
   };
   /**
    * Identity of each stage's current pass for the operation journal (OperationResult): saved before

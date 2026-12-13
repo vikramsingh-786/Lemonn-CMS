@@ -4,7 +4,7 @@
  * note for checks saved before items existed. Positions are in the current text, so an edit since
  * the last save moves them with it, and a problem already edited away is simply not found.
  */
-import { DRAFT_LIMITS, faqCount } from "@/features/research/draft-limits";
+import { DRAFT_LIMITS, faqCount, takeawayCount } from "@/features/research/draft-limits";
 import type { DraftCheck } from "@/features/research/types";
 import type { ArticleFields } from "./types";
 
@@ -104,14 +104,21 @@ function lengthSpots(fields: ArticleFields): IssueSpot[] {
     out.push({ field: "summary", start: 0, end: fields.summary.length });
   const body = fields.body;
   const words = (body.match(/[\p{L}\p{N}]+/gu) ?? []).length;
-  if (faqCount(body) < L.faqsMin) {
-    // The FAQs heading: more questions go under it.
-    const faqs = /^##\s+FAQs?\b.*$/im.exec(body);
+  // The FAQs or Key takeaways heading when its count is off: the questions or bullets go under it.
+  const section = (count: number, need: number, heading: RegExp) => {
+    if (count === need) return false;
+    const at = heading.exec(body);
     out.push(
-      faqs
-        ? { field: "body", start: faqs.index, end: faqs.index + faqs[0].length }
+      at
+        ? { field: "body", start: at.index, end: at.index + at[0].length }
         : { field: "body", start: body.length, end: body.length },
     );
+    return true;
+  };
+  if (section(faqCount(body), L.faqs, /^##\s+FAQs?\b.*$/im)) {
+    // located
+  } else if (section(takeawayCount(body), L.takeaways, /^##\s+Key takeaways?\b.*$/im)) {
+    // located
   } else if (words < L.bodyWordsMin || words > L.bodyWordsMax) {
     out.push({ field: "body", start: body.length, end: body.length });
   }

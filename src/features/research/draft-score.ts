@@ -70,11 +70,14 @@ export function meetsEvidenceBar(c: CandidateReport): boolean {
   );
 }
 
+// Within a tier (verified, then partially verified): the most trending first, once measured
+// before drafting (trending.ts), then the best evidence, then the better rank.
 const bestFirst = (a: DraftQueueItem, b: DraftQueueItem) =>
-  b.verificationScore - a.verificationScore || a.rank - b.rank;
+  (b.trend ?? -1) - (a.trend ?? -1) || b.verificationScore - a.verificationScore || a.rank - b.rank;
 
 /**
- * Draft queue, best evidence first (ties → better rank), at most `target`: stories that meet the
+ * Draft queue, at most `target`, each tier the most trending first once measured, else best
+ * evidence first (ties → better rank): stories that meet the
  * evidence bar, then every other partially verified story (drafted for the author to review before
  * publishing). Unverified and conflicting stories never qualify, nor a story with a draftBlock.
  * Each event is queued once: a story about the same event as one already queued (sharing an event key, or
@@ -139,5 +142,6 @@ function item(
     verificationScore: c.verificationScore ?? 0,
     readiness,
     reason,
+    ...(c.trend && { trend: c.trend.score }),
   };
 }

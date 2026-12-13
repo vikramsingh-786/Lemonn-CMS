@@ -6,7 +6,7 @@ import {
   runDraftChecks,
   unattributedSentences,
 } from "@/features/research/draft-checks";
-import { faqCount } from "@/features/research/draft-limits";
+import { faqCount, takeawayCount } from "@/features/research/draft-limits";
 
 vi.mock("server-only", () => ({}));
 
@@ -35,6 +35,45 @@ describe("proseForTrace", () => {
     expect(prose).not.toContain("Which deposits");
     expect(prose).toContain("\nThe new rates apply to deposits of up to Rs 2 crore.");
     expect(prose).toContain("The bank said the new rates apply");
+  });
+});
+
+describe("the analysis sections and the counts", () => {
+  const article = [
+    "Bank of Maharashtra raised fixed deposit rates, the bank said in an exchange filing.",
+    "",
+    "## Why it matters",
+    "",
+    "Higher deposit rates could typically draw savers towards term deposits.",
+    "",
+    "## What it means for investors",
+    "",
+    "Savers comparing options may look at the new slabs.",
+    "",
+    "## What's next",
+    "",
+    "The new rates apply from December 5, the bank said.",
+    "",
+    "## Key takeaways",
+    "",
+    "- One.",
+    "- Two.",
+    "* Three.",
+    "",
+    "## FAQs",
+  ].join("\n");
+
+  it("leaves the analysis sections out of the traceability check, and only those", () => {
+    const prose = proseForTrace(article);
+    expect(prose).not.toContain("draw savers");
+    expect(prose).not.toContain("new slabs");
+    expect(prose).toContain("raised fixed deposit rates");
+    expect(prose).toContain("apply from December 5");
+  });
+
+  it("counts the bullets under Key takeaways", () => {
+    expect(takeawayCount(article)).toBe(3);
+    expect(takeawayCount("No takeaways here.")).toBe(0);
   });
 });
 
@@ -131,11 +170,13 @@ describe("FAQ count (at least 5)", () => {
     expect(faqCount("Story only, no FAQs.")).toBe(0);
   });
 
-  it("flags fewer than 5 under lengths (advice only, never blocking)", () => {
+  it("flags FAQs and key takeaways other than 5 under lengths (advice only, never blocking)", () => {
+    const takeaways = (n: number) =>
+      `## Key takeaways\n\n${Array.from({ length: n }, (_, i) => `- Point ${i + 1}.`).join("\n")}`;
     const draft = {
       headline: "H",
       summary: "S.",
-      body: `${"word ".repeat(420)}\n\n## FAQs\n\n${faq(3)}`,
+      body: `${"word ".repeat(520)}\n\n${takeaways(5)}\n\n## FAQs\n\n${faq(3)}`,
       seoTitle: "T",
       seoDescription: "D",
       tags: ["a", "b"],
@@ -144,7 +185,12 @@ describe("FAQ count (at least 5)", () => {
     const ctx = { allowedText: "", givenIds: ["K1"], copySources: [] };
     const lengths = (b: string) =>
       runDraftChecks({ ...draft, body: b }, ctx).find((c) => c.check === "lengths")!;
-    expect(lengths(draft.body).note).toContain("3 FAQs (at least 5)");
-    expect(lengths(`${"word ".repeat(420)}\n\n## FAQs\n\n${faq(5)}`).note).not.toContain("FAQs");
+    expect(lengths(draft.body).note).toContain("3 FAQs (5 needed)");
+    expect(lengths(draft.body).note).not.toContain("takeaways");
+    const good = `${"word ".repeat(520)}\n\n${takeaways(5)}\n\n## FAQs\n\n${faq(5)}`;
+    expect(lengths(good).passed).toBe(true);
+    expect(lengths(`${"word ".repeat(520)}\n\n${takeaways(3)}\n\n## FAQs\n\n${faq(6)}`).note).toBe(
+      "6 FAQs (5 needed); 3 key takeaways (5 needed)",
+    );
   });
 });

@@ -158,9 +158,9 @@ describe("drafting steps with partially verified stories", () => {
 });
 
 describe("backup stories in the draft queue", () => {
-  it("drafts the next queued story when one can't be drafted, up to 10 drafts", async () => {
+  it("drafts the next queued story when one can't be drafted, up to 8 drafts", async () => {
     const run = makeRun();
-    const ids = Array.from({ length: 12 }, (_, i) => `c${i + 1}`);
+    const ids = Array.from({ length: 10 }, (_, i) => `c${i + 1}`);
     run.candidates = ids.map((id, i) => ({
       ...newsOnly,
       id,
@@ -171,9 +171,9 @@ describe("backup stories in the draft queue", () => {
     }));
     run.draftQueue = ids.map((id, i) => ({ ...run.draftQueue[0]!, candidateId: id, rank: i + 1 }));
     while (!(await draftStep(run, env)));
-    expect(run.drafts).toHaveLength(10);
-    expect(run.drafts.map((d) => d.candidateId)).toEqual(ids.slice(1, 11));
-    expect(run.draftQueue[11]!.draftError).toBeUndefined(); // the 12th wasn't needed
+    expect(run.drafts).toHaveLength(8);
+    expect(run.drafts.map((d) => d.candidateId)).toEqual(ids.slice(1, 9));
+    expect(run.draftQueue[9]!.draftError).toBeUndefined(); // the 10th wasn't needed
   });
 });
 
@@ -250,8 +250,9 @@ describe("drafting with verification's warnings, claim basis and dates", () => {
   });
   const sentence =
     "NHAI has issued a letter of intent to Larsen & Toubro for a Rs 2,500 crore project, the company told the exchanges in a filing.";
-  // Inside the body's word range (DRAFT_LIMITS), with the 5 FAQs the prompt asks for.
-  const body = `${`${sentence} `.repeat(14)}\n\n## FAQs\n\n${[
+  // Inside the body's word range (DRAFT_LIMITS), with the 5 key takeaways and 5 FAQs the prompt
+  // asks for.
+  const body = `${`${sentence} `.repeat(14)}\n\n## Key takeaways\n\n${`- ${sentence}\n`.repeat(5)}\n## FAQs\n\n${[
     "What did NHAI issue?",
     "Who received it?",
     "How large is the project?",

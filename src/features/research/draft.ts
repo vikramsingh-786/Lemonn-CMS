@@ -3,7 +3,8 @@ import type { ServerEnv } from "@/lib/env";
 import { pool } from "@/lib/pool";
 import { FetchError } from "@/lib/safe-fetch";
 import { claimFacts, runDraftChecks } from "./draft-checks";
-import { checkDuplicates, releaseCovered } from "./draft-dedup";
+import { checkDuplicates, dedupPool, refreshQueue, releaseCovered } from "./draft-dedup";
+import { measureTrending } from "./trending";
 import { PARTIAL_REASON } from "./draft-score";
 import { relevantExcerpt } from "./extract";
 import { mainClaim } from "./event";
@@ -23,12 +24,17 @@ import {
 
 const CONCURRENCY = 2;
 /** Per drafting pass, retries included. */
-const MAX_GEMINI_CALLS = 16; // 10 drafts and their retries, plus the duplicate check
+const MAX_GEMINI_CALLS = 16; // 8 drafts and their retries, plus the duplicate check
 // Counted from the first drafting step; steps of CONCURRENCY drafts run back to back. A draft takes
 // about 2 minutes (4 Dec 2026: 5 drafts in 290 s), so 10 need about 10 minutes.
 const TIME_LIMIT_MS = 20 * 60_000;
 const PASSAGES_PER_CLAIM = 2;
 const PASSAGE_CHARS = 1200;
+/**
+ * The official document behind the main news, sent at this length: enough for its terms, dates,
+ * earlier and next steps. Two 1,200-character passages a claim made thin articles (11 Dec 2026).
+ */
+const OFFICIAL_DOC_CHARS = 6000;
 
 const NO_EVIDENCE_TEXT = "Evidence text unavailable — re-run verification";
 
@@ -82,6 +88,9 @@ export async function draftStep(run: ResearchRun, env: ServerEnv): Promise<boole
       limits: { gemini: MAX_GEMINI_CALLS },
     },
   };
+  // The most-read news first within each tier: how much each story that could be drafted is
+  // trending on Google, measured once, then the queue is ordered by it.
+  if ((await measureTrending(run, dedupPool(run))) > 0) refreshQueue(run);
   // One event, one article: an AI check over the queue and recent articles before any is written.
   await checkDuplicates(run, access);
   todo = pending();
@@ -285,9 +294,28 @@ async function draftOne(
   const main = mainClaim(c);
   const mainId = all.find((k) => k.assessment.id === main?.id)?.kId;
   if (mainId) input.mainClaimId = mainId;
+  // The official page behind the main news (else behind any verified claim), at length.
+  const ordered = [...all].sort((a, b) => (a.kId === mainId ? -1 : b.kId === mainId ? 1 : 0));
+  const officialRecord = ordered.flatMap((k) => k.official).find((e) => passages[e.id] && !e.stale);
+  if (officialRecord) {
+    const text = relevantExcerpt(
+      passages[officialRecord.id]!.text,
+      all.map((k) => ({ text: k.assessment.claim, figures: k.assessment.figures })),
+      OFFICIAL_DOC_CHARS,
+    );
+    if (text.trim())
+      input.officialDocument = {
+        organisation: officialRecord.organisation,
+        url: officialRecord.url,
+        text,
+      };
+  }
 
   const out = await draftArticle(input, access);
-  const passagesText = all.flatMap((k) => k.texts.map((t) => t.passage));
+  const passagesText = [
+    ...all.flatMap((k) => k.texts.map((t) => t.passage)),
+    ...(input.officialDocument ? [input.officialDocument.text] : []),
+  ];
   const partialFigures = partialClaims.flatMap((k) => k.assessment.figures);
   const checks = runDraftChecks(out, {
     // Claim text minus figures the official source did not confirm (a reporter's wrong percentage).
