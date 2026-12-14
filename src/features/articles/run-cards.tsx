@@ -3,6 +3,7 @@ import { FileText } from "lucide-react";
 import { buttonVariants } from "@/components/ui/button";
 import { formatIst } from "@/features/dashboard/format";
 import { SCHEDULE_NAME } from "@/features/research/schedule";
+import { requireUser } from "@/lib/auth";
 import { db } from "@/lib/db";
 
 type RunCardRow = {
@@ -26,6 +27,8 @@ const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? o
  * drafts and a button to its drafts (the run's page, where a draft is opened for editing).
  */
 export async function RunCards() {
+  // Its own Suspense boundary streams apart from the list's check, and the proxy only sees a cookie.
+  await requireUser("/articles");
   // Only the fields shown: a run's data holds every story and draft.
   const rows = await db().$queryRaw<RunCardRow[]>`
     SELECT r.id, r."createdAt", r.data->>'startedBy' AS "startedBy", u.name AS owner,

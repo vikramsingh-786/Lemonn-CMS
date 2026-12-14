@@ -155,7 +155,9 @@ describe("imageLabel", () => {
 describe("withStyle", () => {
   it("adds the house rules once, so an edited description keeps them without doubling", () => {
     const once = withStyle("A bank facade.");
-    expect(once).toMatch(/^A bank facade\. Premium, minimal but striking editorial photograph taken in India/);
+    expect(once).toMatch(
+      /^A bank facade\. Premium, minimal but striking editorial photograph taken in India/,
+    );
     expect(withStyle("A street.", "photo")).toMatch(/Editorial news photograph/);
     expect(withStyle(once)).toBe(once);
   });
