@@ -300,11 +300,23 @@ const RESULTS_HEADLINE =
   /\bQ[1-4]\b|\bH[12]\b|\bresults?\b|\bearnings\b|\bnet (?:profit|loss)\b|\bprofit (?:rises?|jumps?|falls?|declines?|drops?|surges?|grows?|doubles|plunges?)\b|\bquarter(?:ly)?\b/i;
 
 /**
- * Verification order: verifiable (official-announcement) stories first, then the most trending on
- * Google News (trending.ts; unmeasured after), then by rank, with at
- * most half of the first `limit` being results stories; the rest of those places go to the next
- * best other stories (deals, regulator actions, appointments, data). On 1 Nov 2026 results took
- * 10 of the 12 places. Same order on retries.
+ * Whether a story is checked without an editor asking: not one Gemini judged unverifiable (a
+ * preview, a price move, a remark: no official record exists yet, so its searches were spent for
+ * nothing), unless a regulator's or exchange's own feed published it (its document is the evidence).
+ */
+export function checkedAutomatically(c: Pick<CandidateReport, "verifiable" | "publisher">) {
+  return c.verifiable !== false || OFFICIAL_PUBLISHERS.has(c.publisher);
+}
+const NOT_VERIFIABLE =
+  "Gemini: no official record to check this against (a preview, price move or remark), so no searches were spent on it. Use “Verify this story” to check it anyway.";
+
+/**
+ * Verification order: verifiable (official-announcement) stories first (and official feeds' own),
+ * then unscreened ones, then the most trending on Google News (trending.ts; unmeasured after),
+ * then by rank, with at most half of the first `limit` being results stories; the rest of those
+ * places go to the next best other stories (deals, regulator actions, appointments, data). On
+ * 1 Nov 2026 results took 10 of the 12 places. Stories not checkedAutomatically come last, after
+ * every other (they're checked only to reach DRAFT_MIN). Same order on retries.
  */
 export function verifyOrder(
   run: Pick<ResearchRun, "candidates">,
@@ -312,12 +324,18 @@ export function verifyOrder(
 ): CandidateReport[] {
   // Verifiable first (only those can pass), then the most trending (measured at the end of
   // ranking; unmeasured last), then rank.
-  const sorted = [...run.candidates].sort(
+  const tier = (c: CandidateReport) =>
+    c.verifiable === true || OFFICIAL_PUBLISHERS.has(c.publisher)
+      ? 0
+      : c.verifiable === undefined
+        ? 1
+        : 2;
+  const all = [...run.candidates].sort(
     (a, b) =>
-      Number(b.verifiable === true) - Number(a.verifiable === true) ||
-      (b.trend?.score ?? -1) - (a.trend?.score ?? -1) ||
-      a.rank - b.rank,
+      tier(a) - tier(b) || (b.trend?.score ?? -1) - (a.trend?.score ?? -1) || a.rank - b.rank,
   );
+  const sorted = all.filter(checkedAutomatically);
+  const manualOnly = all.filter((c) => !checkedAutomatically(c));
   const maxResults = Math.ceil(limit / 2);
   const slate: CandidateReport[] = [];
   const waiting: CandidateReport[] = [];
@@ -331,7 +349,7 @@ export function verifyOrder(
   }
   // Too few other stories: results fill the remaining places, best first.
   while (slate.length < limit && waiting.length > 0) slate.push(waiting.shift()!);
-  return [...slate, ...waiting];
+  return [...slate, ...waiting, ...manualOnly];
 }
 
 /** Searches per story: the pass's share split evenly over the verified places (see MIN/MAX). */
@@ -376,9 +394,12 @@ export function beginVerifyPass(run: ResearchRun, env: ServerEnv, retry = false)
   const limit = env.NEWS_RESEARCH_MAX_VERIFY;
   const order = verifyOrder(run, limit);
   if (!retry)
-    for (const c of order.slice(limit))
-      markNotProcessed(c, `Not in the top ${limit} verified per run (NEWS_RESEARCH_MAX_VERIFY).`);
+    for (const c of order)
+      if (!checkedAutomatically(c)) markNotProcessed(c, NOT_VERIFIABLE);
+      else if (order.indexOf(c) >= limit)
+        markNotProcessed(c, `Not in the top ${limit} verified per run (NEWS_RESEARCH_MAX_VERIFY).`);
   for (const c of order.slice(0, limit)) {
+    if (!checkedAutomatically(c)) continue; // only towards DRAFT_MIN (verifyStep) or by an editor
     if (retry && !RETRYABLE.has(c.status)) continue;
     c.status = "queued";
     c.statusReason = "Waiting for verification.";
@@ -484,7 +505,11 @@ export async function verifyStep(run: ResearchRun, env: ServerEnv): Promise<bool
   const short =
     batch.length === 0 && !pass.stopReason && pass.extra < MAX_EXTRA && queued < DRAFT_TARGET;
   const belowMin = queued < DRAFT_MIN;
-  const next = () => order.slice(limit).filter((c) => c.status === "not_processed");
+  // Stories Gemini judged unverifiable only while below DRAFT_MIN (they come last in the order).
+  const next = () =>
+    order.filter(
+      (c, i) => c.status === "not_processed" && (checkedAutomatically(c) ? i >= limit : belowMin),
+    );
   if (short && searchesLeft(run) < MIN_STORY_SEARCHES) {
     // Checked without Tavily, a news story is rarely verified; an official story (SEBI, RBI, an
     // exchange) is checked from its own document, so those still go on towards the minimum.
