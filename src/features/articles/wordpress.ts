@@ -143,16 +143,18 @@ export function buildPost(
 }
 
 /**
- * The post's ACF fields (the "Lemonn News" field group's seo group): SEO title, description, and
- * the tags as keywords. canonical is left to the page itself (pointing it at the source publisher
- * would hand them the search credit). Ordinary posts get none.
+ * The post's ACF fields (the "Lemonn News" field group): its category (the lemonn_news post type
+ * has no category taxonomy, so a text field named `category` holds it for the website), and the
+ * seo group: SEO title, description, and the tags as keywords. canonical is left to the page itself
+ * (pointing it at the source publisher would hand them the search credit). Ordinary posts get none.
  */
 export function buildFields(
-  article: Pick<Article, "seoTitle" | "seoDescription" | "tags">,
+  article: Pick<Article, "seoTitle" | "seoDescription" | "tags" | "category">,
   config: Pick<WordPressConfig, "postType">,
 ): WordPressFields {
   if (config.postType === "posts") return {};
   return {
+    category: article.category,
     seo: {
       title: article.seoTitle,
       description: article.seoDescription,
