@@ -9,6 +9,11 @@ vi.mock("@/features/research/run-store", () => ({
   stepInterrupted: vi.fn(async () => null),
   loadEvidence: vi.fn(async () => ({})),
 }));
+// Real Google News/Trends requests (10s timeout) outlast the 5s test timeout on slow CI networks.
+vi.mock("@/features/research/trending", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/features/research/trending")>()),
+  measureTrending: vi.fn(async () => 0),
+}));
 
 const gemini = await import("@/features/research/gemini");
 const { draftStep } = await import("@/features/research/draft");
