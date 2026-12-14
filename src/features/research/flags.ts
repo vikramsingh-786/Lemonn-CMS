@@ -4,7 +4,7 @@
  * attribution, an "order" that is only a letter of intent. They never change a status.
  */
 import { CLAIM_AMOUNT, checkFigure } from "./figures";
-import type { CandidateReport, StoryFlag } from "./types";
+import { decidesStory, type CandidateReport, type StoryFlag } from "./types";
 
 /** News agencies whose copy many sites run; a report crediting one is that agency's story. */
 const WIRES: readonly [string, RegExp][] = [
@@ -43,7 +43,7 @@ export function storyFlags(
 ): StoryFlag[] {
   const flags: StoryFlag[] = [];
   const byId = new Map(c.evidence.map((e) => [e.id, e]));
-  const material = c.claims.filter((a) => a.materiality !== "low");
+  const material = c.claims.filter(decidesStory);
 
   // Current official pages that support a material claim, and the passages read from them.
   const supporting = [

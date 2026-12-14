@@ -1,6 +1,6 @@
 import { sameEvent } from "./event";
 import { sameStory } from "./same-story";
-import type { CandidateReport, DraftQueueItem } from "./types";
+import { decidesStory, type CandidateReport, type DraftQueueItem } from "./types";
 
 /**
  * Verification score: how strongly official evidence backs a story's claims. It decides which
@@ -28,7 +28,7 @@ export function verificationScore(c: CandidateReport): { score: number; reasons:
   };
 
   for (const a of c.claims) {
-    if (a.materiality === "low") continue;
+    if (a.materiality === "low" || !decidesStory(a)) continue;
     if (a.status === "verified" || a.status === "partially_verified") {
       add(SCORE[a.status][a.materiality], `${a.materiality} claim ${a.status.replace("_", " ")}`);
     }

@@ -12,20 +12,29 @@ import { storyFlags } from "./flags";
 import type { ExtractedClaim } from "./gemini";
 import { knownAuthorityDomain, type DomainCheck } from "./official-domains";
 import type { EvidencePassage } from "./run-store";
-import type {
-  CandidateReport,
-  CandidateStatus,
-  ClaimAssessment,
-  ClaimStatus,
-  EvidenceRecord,
-  OfficialSourceCheck,
-  StoryFlag,
+import {
+  decidesStory,
+  type CandidateReport,
+  type CandidateStatus,
+  type ClaimAssessment,
+  type ClaimStatus,
+  type EvidenceRecord,
+  type OfficialSourceCheck,
+  type StoryFlag,
 } from "./types";
 import { gate } from "./verify";
 
 export type GoldClaim = Pick<
   ClaimAssessment,
-  "id" | "type" | "materiality" | "authority" | "figures" | "stage" | "basis" | "links"
+  | "id"
+  | "type"
+  | "materiality"
+  | "authority"
+  | "figures"
+  | "stage"
+  | "basis"
+  | "links"
+  | "supporting"
 > & {
   text: string;
   authorityKind: NonNullable<ClaimAssessment["authorityKind"]>;
@@ -34,7 +43,7 @@ export type GoldClaim = Pick<
 
 export type GoldResult = {
   status: CandidateStatus;
-  /** Material claims only, by claim id. */
+  /** The claims that decide the story (decidesStory), by claim id. */
   claims: Record<string, ClaimStatus>;
   flags: StoryFlag["kind"][];
 };
@@ -71,7 +80,7 @@ export function caseFromRun(
   const evidence = c.evidence
     .filter((e) => passages[e.id])
     .map((e) => ({ ...e, passage: passages[e.id]!.text }));
-  const material = c.claims.filter((a) => a.materiality !== "low");
+  const material = c.claims.filter(decidesStory);
   if (evidence.length === 0 || material.length === 0) return null;
   const officialEvidence = (a: ClaimAssessment) =>
     c.evidence.some(
@@ -95,6 +104,7 @@ export function caseFromRun(
       text: a.claim,
       type: a.type,
       materiality: a.materiality,
+      ...(a.supporting && { supporting: true as const }),
       authority: a.authority,
       // Older runs didn't keep it: a known regulator/government isn't a company; else by evidence.
       authorityKind:
@@ -142,6 +152,7 @@ export function replay(g: GoldCase): GoldResult {
       type: cl.type,
       status: "unverified",
       materiality: cl.materiality,
+      ...(cl.supporting && { supporting: true as const }),
       authority: cl.authority,
       figures: cl.figures,
       stage: cl.stage,
@@ -208,9 +219,7 @@ export function replay(g: GoldCase): GoldResult {
 export function resultOf(c: CandidateReport): GoldResult {
   return {
     status: c.status,
-    claims: Object.fromEntries(
-      c.claims.filter((a) => a.materiality !== "low").map((a) => [a.id, a.status]),
-    ),
+    claims: Object.fromEntries(c.claims.filter(decidesStory).map((a) => [a.id, a.status])),
     flags: (c.flags ?? []).map((f) => f.kind),
   };
 }

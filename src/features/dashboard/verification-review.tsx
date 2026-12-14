@@ -276,6 +276,7 @@ function Details({ c, goldHref }: { c: CandidateReport; goldHref: string | null 
                   ) : (
                     <ClaimStatusBadge status={claim.status} />
                   )}
+                  {claim.supporting && <Badge variant="outline">Supporting detail</Badge>}
                   {claim.basis && BASIS_LABEL[claim.basis] && (
                     <Badge variant="neutral">{BASIS_LABEL[claim.basis]}</Badge>
                   )}

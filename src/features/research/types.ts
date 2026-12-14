@@ -8,6 +8,12 @@
  * and at least DRAFT_MIN aimed for.
  */
 export const DRAFT_TARGET = 8;
+/**
+ * Claims that are searched for and decide a story's status: the headline's news and the next 2
+ * most important facts (forecasts excluded). Until Dec 2026 every material claim (up to 6) had to be verified, so one
+ * background figure (last year's profit) held the whole story and used its searches.
+ */
+export const KEY_CLAIMS = 3;
 /** Stories queued beyond DRAFT_TARGET: drafted only when a queued story's draft fails. */
 export const DRAFT_BACKUPS = 3;
 /**
@@ -167,6 +173,12 @@ export type ClaimAssessment = {
   unconfirmedFigures?: string[];
   /** Absent in older runs. */
   basis?: ClaimBasis;
+  /**
+   * A supporting detail beyond the KEY_CLAIMS that decide the story: no searches of its own, only
+   * matched against the evidence the key claims' searches found; its status doesn't count towards
+   * the story's. Drafts use it as usual by its own status. Absent in older runs (all decided then).
+   */
+  supporting?: true;
   /** When the event happened, as the story writes it ("October 28", "Q2 FY27"); "" if not stated. */
   eventDate?: string;
   /** Where verification looked for official evidence, in order. */
@@ -519,3 +531,7 @@ export type ConfiguredSource = {
   /** No news sitemap: discovery spends a paid Tavily search on it (scheduled runs need a Tavily key). */
   paidSearch: boolean;
 };
+
+/** The claim counts towards the story's status: material and one of its key claims. */
+export const decidesStory = (a: Pick<ClaimAssessment, "materiality" | "supporting">) =>
+  a.materiality !== "low" && !a.supporting;
