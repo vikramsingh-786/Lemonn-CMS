@@ -16,7 +16,7 @@ const fields = {
     "",
     faqs(3),
   ].join("\n"),
-  seoTitle: "Zee founder claims",
+  seoTitle: "Zee founder faced claims of about Rs 2,574 crore", // the headline (it fits)
   seoDescription: "Claims of Rs 2,574 crore and Rs 9,999 crore.",
   category: "Company announcements",
   tags: ["Zee"],
@@ -72,7 +72,8 @@ describe("locateIssue: where a failed check's problem is", () => {
   it("points lengths at the FAQs heading, a title's part past its limit, or the body's end", () => {
     const spots = locateIssue(failed("lengths", "3 FAQs (at least 5)"), {
       ...fields,
-      headline: "x".repeat(120),
+      headline: "word ".repeat(24), // 120 chars
+      seoTitle: "word ".repeat(11).trim(), // the headline shortened
     });
     expect(spots.map((s) => [s.field, s.start, s.end])).toEqual([
       ["headline", 110, 120],
