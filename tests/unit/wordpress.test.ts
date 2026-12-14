@@ -342,11 +342,13 @@ describe("the lemonn_news post type", () => {
     seoTitle: "IREDA QIP of ₹2,994 crore approved",
     seoDescription: "IREDA's board approved a QIP.",
     tags: ["IREDA", "QIP"],
+    category: "Company announcements",
   };
 
-  it("sends no categories (the post type has none) and fills the SEO fields", () => {
+  it("sends no categories taxonomy (the post type has none); the category and SEO go as ACF fields", () => {
     expect(buildPost(article, { story, draft }, news)).not.toHaveProperty("categories");
     expect(buildFields(seoArticle, news)).toEqual({
+      category: "Company announcements",
       seo: {
         title: "IREDA QIP of ₹2,994 crore approved",
         description: "IREDA's board approved a QIP.",
