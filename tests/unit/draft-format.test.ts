@@ -6,7 +6,7 @@ import {
   runDraftChecks,
   unattributedSentences,
 } from "@/features/research/draft-checks";
-import { faqCount, takeawayCount } from "@/features/research/draft-limits";
+import { faqCount, seoTitleFollowsHeadline, takeawayCount } from "@/features/research/draft-limits";
 
 vi.mock("server-only", () => ({}));
 
@@ -177,7 +177,7 @@ describe("FAQ count (at least 5)", () => {
       headline: "H",
       summary: "S.",
       body: `${"word ".repeat(520)}\n\n${takeaways(5)}\n\n## FAQs\n\n${faq(3)}`,
-      seoTitle: "T",
+      seoTitle: "H",
       seoDescription: "D",
       tags: ["a", "b"],
       claimIdsUsed: ["K1"],
@@ -192,5 +192,37 @@ describe("FAQ count (at least 5)", () => {
     expect(lengths(`${"word ".repeat(520)}\n\n${takeaways(3)}\n\n## FAQs\n\n${faq(6)}`).note).toBe(
       "6 FAQs (5 needed); 3 key takeaways (5 needed)",
     );
+  });
+});
+
+describe("SEO title follows the headline", () => {
+  it("is the headline itself when it fits, else the headline shortened in its own words", () => {
+    const short = "SpiceJet appoints SRGA & Co as statutory auditor";
+    expect(seoTitleFollowsHeadline(short, short)).toBe(true);
+    expect(seoTitleFollowsHeadline(short, "SpiceJet Names SRGA & Co as Auditor")).toBe(false);
+    const long =
+      "SpiceJet appoints SRGA & Co as statutory auditor for five years after Walker Chandiok resigns";
+    expect(seoTitleFollowsHeadline(long, "SpiceJet appoints SRGA & Co as statutory auditor")).toBe(
+      true,
+    );
+    expect(seoTitleFollowsHeadline(long, "Airline names new audit firm")).toBe(false);
+  });
+
+  it("flags a different SEO title under lengths (advice only)", () => {
+    const draft = {
+      headline: "SpiceJet appoints SRGA & Co as statutory auditor",
+      summary: "S.",
+      body: "b",
+      seoTitle: "SpiceJet Names SRGA & Co as Auditor",
+      seoDescription: "D",
+      tags: ["a", "b"],
+      claimIdsUsed: ["K1"],
+    };
+    const lengths = runDraftChecks(draft, {
+      allowedText: "",
+      givenIds: ["K1"],
+      copySources: [],
+    }).find((c) => c.check === "lengths")!;
+    expect(lengths.note).toContain("SEO title differs from the headline");
   });
 });

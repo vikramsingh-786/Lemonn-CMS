@@ -43,3 +43,21 @@ export function faqCount(body: string): number {
   }
   return n;
 }
+
+/** Share of the SEO title's words that must come from the headline when the headline is too long. */
+const SEO_TITLE_FROM_HEADLINE = 0.8;
+const titleWords = (s: string) => s.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
+
+/**
+ * The SEO title follows the headline: the headline itself when it fits (DRAFT_LIMITS.seoTitle), else
+ * a shortened headline (most of its words from the headline). Google often replaces a <title> that
+ * differs from the page's H1 (the headline), so the two say the same thing in the same words.
+ */
+export function seoTitleFollowsHeadline(headline: string, seoTitle: string): boolean {
+  const head = titleWords(headline);
+  const seo = titleWords(seoTitle);
+  if (seo.length === 0) return false;
+  if (headline.trim().length <= DRAFT_LIMITS.seoTitle) return head.join(" ") === seo.join(" ");
+  const inHeadline = new Set(head);
+  return seo.filter((w) => inHeadline.has(w)).length / seo.length >= SEO_TITLE_FROM_HEADLINE;
+}

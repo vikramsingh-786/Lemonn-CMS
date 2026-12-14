@@ -4,7 +4,12 @@
  * note for checks saved before items existed. Positions are in the current text, so an edit since
  * the last save moves them with it, and a problem already edited away is simply not found.
  */
-import { DRAFT_LIMITS, faqCount, takeawayCount } from "@/features/research/draft-limits";
+import {
+  DRAFT_LIMITS,
+  faqCount,
+  seoTitleFollowsHeadline,
+  takeawayCount,
+} from "@/features/research/draft-limits";
 import type { DraftCheck } from "@/features/research/types";
 import type { ArticleFields } from "./types";
 
@@ -123,6 +128,8 @@ function lengthSpots(fields: ArticleFields): IssueSpot[] {
     out.push({ field: "body", start: body.length, end: body.length });
   }
   over("seoTitle", L.seoTitle);
+  if (!seoTitleFollowsHeadline(fields.headline, fields.seoTitle))
+    out.push({ field: "seoTitle", start: 0, end: fields.seoTitle.length });
   over("seoDescription", L.seoDescription);
   return out;
 }

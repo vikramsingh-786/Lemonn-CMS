@@ -1,7 +1,7 @@
 import { checkFigure } from "./figures";
 import type { DraftCheck } from "./types";
 
-import { DRAFT_LIMITS, faqCount, takeawayCount } from "./draft-limits";
+import { DRAFT_LIMITS, faqCount, seoTitleFollowsHeadline, takeawayCount } from "./draft-limits";
 
 export { DRAFT_LIMITS };
 
@@ -224,6 +224,10 @@ export function runDraftChecks(draft: DraftText, ctx: CheckContext): DraftCheck[
   const length = [
     draft.headline.length > L.headline && `headline ${draft.headline.length}/${L.headline} chars`,
     draft.seoTitle.length > L.seoTitle && `SEO title ${draft.seoTitle.length}/${L.seoTitle} chars`,
+    !seoTitleFollowsHeadline(draft.headline, draft.seoTitle) &&
+      (draft.headline.length <= L.seoTitle
+        ? "SEO title differs from the headline (use the headline itself)"
+        : "SEO title isn't the headline shortened (keep the headline's own words)"),
     draft.seoDescription.length > L.seoDescription &&
       `SEO description ${draft.seoDescription.length}/${L.seoDescription} chars`,
     (bodyWords < L.bodyWordsMin || bodyWords > L.bodyWordsMax) &&
