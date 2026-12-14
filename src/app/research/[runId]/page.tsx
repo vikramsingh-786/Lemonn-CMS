@@ -16,8 +16,9 @@ export default async function ResearchPage({
   searchParams,
 }: PageProps<"/research/[runId]">) {
   const { runId } = await params;
-  // Opened from /runs: the back link goes there instead of the Dashboard.
-  const from = (await searchParams).from === "runs" ? "runs" : "dashboard";
+  // Opened from /runs or /articles: the back link goes there instead of the Dashboard.
+  const param = (await searchParams).from;
+  const from = param === "runs" || param === "articles" ? param : "dashboard";
   const user = await requireUser(`/research/${runId}`);
   const exists =
     isRunId(runId) &&
