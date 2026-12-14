@@ -2,16 +2,31 @@ import "server-only";
 import { z } from "zod";
 import { recordFixCall } from "@/features/research/background";
 import { relevantExcerpt } from "@/features/research/extract";
-import { reviseArticle, type GeminiAccess, type ReviseInput } from "@/features/research/gemini";
+import { seoTitleFollowsHeadline, DRAFT_LIMITS } from "@/features/research/draft-limits";
+import {
+  fixSentences,
+  reviseArticle,
+  type GeminiAccess,
+  type ReviseInput,
+} from "@/features/research/gemini";
 import { getRun, loadEvidence } from "@/features/research/run-store";
 import type { DraftCheck } from "@/features/research/types";
 import { serverEnv } from "@/lib/env";
 import { FetchError } from "@/lib/safe-fetch";
+import { applySentenceFixes, sentencesToFix } from "./fix-spans";
 import { checkArticle, getArticle, saveSchema } from "./store";
 import type { ArticleFields, ArticleFixResponse } from "./types";
 
 /** A second try when the first fix leaves a check failing (or breaks another one). */
 const MAX_ATTEMPTS = 2;
+/**
+ * The fix's time budget, inside the route's 150 s limit: past it the platform cuts the request off
+ * (a 504, and the fix already made is lost). A call starts only with MIN_CALL_MS left, and may run
+ * until BUDGET_MS less the time the checks need afterwards.
+ */
+const BUDGET_MS = 115_000;
+const CHECKS_MS = 10_000;
+const MIN_CALL_MS = 20_000;
 const PASSAGES_PER_CLAIM = 2;
 const PASSAGE_CHARS = 1200;
 
@@ -49,6 +64,7 @@ export type FixResult =
  * the editor reviews the fixed text and saves it. `checks` limits it to some failing checks.
  */
 export async function fixArticle(id: string, input: unknown): Promise<FixResult> {
+  const started = Date.now();
   const parsed = fixSchema.safeParse(input);
   if (!parsed.success)
     return { ok: false, status: 400, message: "Invalid article: check every field." };
@@ -121,24 +137,65 @@ export async function fixArticle(id: string, input: unknown): Promise<FixResult>
 
   let current: ArticleFields = fields;
   let checks = before;
+  const deadline = started + BUDGET_MS;
+  const warnings = (story.flags ?? []).map((f) => f.note);
+
+  // An SEO title that should just be the headline: no AI needed.
+  if (
+    toFix(checks).some((c) => c.check === "lengths") &&
+    current.headline.trim().length <= DRAFT_LIMITS.seoTitle &&
+    !seoTitleFollowsHeadline(current.headline, current.seoTitle)
+  ) {
+    current = { ...current, seoTitle: current.headline.trim() };
+    checks = await checkArticle(run, article.candidateId, current);
+  }
+
   for (let attempt = 0; attempt < MAX_ATTEMPTS && toFix(checks).length > 0; attempt++) {
-    let out;
+    const left = deadline - Date.now() - CHECKS_MS;
+    if (left < MIN_CALL_MS) break; // keep what is fixed so far
+    // No retries inside the budget: a failed call is reported, and the editor tries again.
+    const limits = { timeoutMs: left, retries: 0 };
+    const sentences = sentencesToFix(toFix(checks), current);
+    let next: ArticleFields;
     try {
-      out = await reviseArticle(
-        {
-          article: {
-            headline: current.headline,
-            summary: current.summary,
-            body: current.body,
-            seoTitle: current.seoTitle,
-            seoDescription: current.seoDescription,
+      if (sentences) {
+        // The fast path: only the sentences the checks point at.
+        const out = await fixSentences(
+          {
+            sentences: sentences.map(({ id, text, problems }) => ({ id, text, problems })),
+            claims,
+            warnings,
           },
-          problems: toFix(checks).map((c) => ({ check: c.check, note: c.note })),
-          claims,
-          warnings: (story.flags ?? []).map((f) => f.note),
-        },
-        access,
-      );
+          access,
+          limits,
+        );
+        next = applySentenceFixes(current, sentences, out.fixes);
+      } else {
+        const out = await reviseArticle(
+          {
+            article: {
+              headline: current.headline,
+              summary: current.summary,
+              body: current.body,
+              seoTitle: current.seoTitle,
+              seoDescription: current.seoDescription,
+            },
+            problems: toFix(checks).map((c) => ({ check: c.check, note: c.note })),
+            claims,
+            warnings,
+          },
+          access,
+          limits,
+        );
+        next = {
+          ...current,
+          headline: out.headline,
+          summary: out.summary,
+          body: out.body,
+          seoTitle: out.seoTitle,
+          seoDescription: out.seoDescription,
+        };
+      }
     } catch (e) {
       if (attempt > 0) break; // keep the first fix
       return {
@@ -155,11 +212,11 @@ export async function fixArticle(id: string, input: unknown): Promise<FixResult>
     }
     current = {
       ...current,
-      headline: out.headline.trim().slice(0, 200),
-      summary: out.summary.trim().slice(0, 1000),
-      body: out.body.trim().slice(0, 20_000),
-      seoTitle: out.seoTitle.trim().slice(0, 120),
-      seoDescription: out.seoDescription.trim().slice(0, 320),
+      headline: next.headline.trim().slice(0, 200),
+      summary: next.summary.trim().slice(0, 1000),
+      body: next.body.trim().slice(0, 20_000),
+      seoTitle: next.seoTitle.trim().slice(0, 120),
+      seoDescription: next.seoDescription.trim().slice(0, 320),
     };
     checks = await checkArticle(run, article.candidateId, current);
   }

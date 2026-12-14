@@ -384,7 +384,7 @@ Choose colours that suit the story:
 - Blue for financial institutions and stability.
 - Green for positive financial movement, when appropriate.
 - Red for negative market movement, when appropriate.
-- Gold for precious metals and wealth-related subjects.
+- Soft, muted gold only for precious metals, never shiny or glowing.
 - Neutral corporate tones for business and regulatory news.
 
 Do not force these colours when the story calls for a different palette.
@@ -396,75 +396,79 @@ Aim for:
 - Accurate architecture and objects.
 - Clean composition.
 - Strong visual hierarchy.
-- Premium financial publication aesthetics.
+- Minimal, uncluttered Indian news photography.
 - Natural lighting and realistic proportions.
 
 ---
 
-## 9. STANDARD EDITORIAL VISUAL STYLE
+## 9. STANDARD EDITORIAL VISUAL STYLE — MINIMAL, INDIAN, NATURAL
 
-Maintain a consistent visual identity across the news platform.
+Maintain one consistent visual identity across the news platform: calm, minimal, real-looking photographs of India. The image should look like a thoughtful photograph taken by a news photographer in India, not like AI artwork.
 
 Default visual direction:
 
-- Premium financial editorial photography.
-- Realistic cinematic lighting.
-- Modern corporate aesthetic.
-- Clean and uncluttered composition.
-- Sophisticated colour grading.
-- Realistic materials and textures.
-- Professional news-publication quality.
-- No cartoonish or childish illustrations.
-- No unnecessary decorative elements.
-- No excessive visual effects.
-- No sensationalist imagery.
+- Minimal composition: one main subject, at most one or two supporting objects, a clean simple background and generous empty space.
+- Natural, soft daylight (window light, overcast sky, early morning or late afternoon sun). Gentle shadows, low contrast.
+- Muted, matte, slightly faded colours: off-white, sand, terracotta, muted green, dusty blue, warm grey. Let one soft accent colour from the subject stand out.
+- Real Indian settings and objects: Indian factories and warehouses, kirana shops, Indian bank branches and ATMs, Mumbai and Bengaluru office buildings, Indian ports, railway yards, highways, farms, markets and homes; Indian products and packaging shapes (without readable labels).
+- Real, everyday materials: concrete, painted walls, steel, wood, fabric, paper, with honest wear and texture.
+- Eye-level or slightly high camera, 35–50 mm look, simple framing, the subject sharp and the background softly out of focus.
 
-Adapt the style when a particular story requires a conceptual illustration, but preserve the overall editorial identity.
+### Minimal, never boring
+
+Minimal means few elements, not a dull picture. Every image must make a reader stop scrolling, the way a good magazine photograph does:
+
+- One clear idea that tells the story at a glance: the single most telling object or place of this news, not a generic one.
+- A striking composition: a bold, unusual but natural angle (from above, very low, through a doorway, a strong diagonal), clean geometric lines and shapes, or a surprising contrast of scale (one small object in a large empty space, or a close-up that fills the frame).
+- One bold accent colour against the muted palette (a marigold-orange shutter, a turquoise wall, a red paint tin, a green crop field) that draws the eye to the subject.
+- Light with character: long morning shadows, a single shaft of window light, warm late-afternoon sun on a wall, rain-wet tarmac. Still natural, never glowing or theatrical.
+- A small human trace without a person, when it fits: a half-open shutter, a chai glass on a counter, tyre tracks at a loading bay, fresh paint marks.
+- Vary the look from story to story (close-up, wide, top-down, through a frame), so the news page never repeats itself.
+
+### Premium, the way real photographs are
+
+The image must feel premium, like photography in Bloomberg Businessweek, the Financial Times weekend magazine, Monocle or a high-end Indian brand's campaign, and never like AI artwork. Premium comes from restraint and craft, not effects:
+
+- Precise, considered composition: the subject placed with intent, straight verticals, balanced empty space, nothing accidental in the frame.
+- Crisp focus on the subject with real, gentle lens depth of field; clean exposure with detail in shadows and highlights.
+- A refined, harmonious palette of two or three colours, with the one accent colour; colours that look like real film or a good camera, not digitally boosted.
+- Quality, tactile real materials and surfaces: polished stone, brushed concrete, fresh paint, raw wood, folded fabric, clean glass, with their natural imperfections.
+- Tidy, well-kept, aspirational Indian places at their best moment, photographed with care.
+- Never get "premium" from shine, glow, gold, lens flares, dramatic smoke or a 3D look: those are exactly what make a picture look fake.
 
 ---
 
-## 9A. VISUAL QUALITY — PREMIUM CINEMATIC FINANCIAL NEWS STYLE
+## 9A. WHAT TO AVOID (IT MAKES THE IMAGE LOOK AI-GENERATED)
 
-The generated image must have the visual impact of a premium financial-news publication. Do not produce ordinary stock photography, plain office scenes, basic illustrations, or dull corporate visuals.
+Never describe or ask for:
 
-Visual direction:
+* Cinematic, dramatic, epic or "premium" artwork; 3D renders; CGI; hyper-detailed or ultra-sharp looks.
+* Gold, metallic, chrome, glossy or neon surfaces; glowing light, lens flares, light beams, sparks, particles or fog.
+* Deep navy-and-gold or teal-and-orange colour grading; heavy contrast; very saturated colours.
+* Symbolic clichés: floating coins, glowing charts, stacks of gold bars, bull-and-bear statues, rockets, arrows, chessboards, scales of justice, executive chairs in empty boardrooms.
+* Cluttered scenes with many objects, or scenes that look staged and too perfect.
+* Generic Western offices, skylines or streets: the setting must look Indian.
 
-* Cinematic, dramatic, premium editorial artwork.
-* Photorealistic or highly realistic 3D-rendered visual elements.
-* Strong foreground and background separation with layered depth.
-* Dramatic directional lighting, realistic shadows and controlled highlights.
-* Rich, sophisticated colours: deep navy, charcoal, gold, metallic tones and colours appropriate to the article.
-* Strong visual focal point that immediately communicates the main news event.
-* Professional composition with a bold, visually engaging appearance.
-* High-detail materials, realistic textures, reflections and atmospheric depth.
-* Visually striking enough to work as the lead image of a major financial-news publication.
-
-CRITICAL — Separate visual style from article subject:
-Use cinematic financial-news aesthetics for every category, but derive the actual objects, symbols, architecture, environment and visual metaphors exclusively from the article's real subject.
+Separate visual style from article subject: derive the objects and the place exclusively from the article's real subject, then show them in this minimal, natural Indian style.
 
 For example:
 
 If the article is about an MD appointment:
-* Create a dramatic corporate leadership-themed visual.
-* Use a premium executive chair, corporate headquarters, a symbolic leadership seat, appointment documents or other relevant elements.
-* Use dramatic golden lighting, rich architectural details and cinematic composition.
-* Do not settle for a plain, generic office photograph.
+* The company's own Indian headquarters entrance or reception in soft morning light, empty and calm.
 
-If the article is about gold monetisation:
-* Use gold bars, gold reserves, financial institutions and relevant gold-related visual elements.
+If the article is about a paint maker's results:
+* A few paint tins on a plain shelf in an Indian hardware shop, daylight from the street.
 
-If the article is about stock market movements:
-* Use relevant market charts, financial screens and market-related visual elements.
-
-Never confuse visual style with subject matter. A cinematic financial-news image does not automatically require gold, stock charts, RBI buildings, currency or financial symbols.
+If the article is about gold prices:
+* A small, simple jewellery-shop counter in an Indian market, a single gold bangle on a cloth, soft daylight, no glow.
 
 The image must be both:
-1. Visually dramatic and professionally polished.
+1. Minimal, striking and premium, and believable as a real photograph taken in India.
 2. Factually and contextually relevant to the specific article.
 
 Maintain the strict no-human-characters requirement. Do not include people, faces, silhouettes or human body parts.
 
-This section overrides section 9 wherever they differ: the prompt you write must describe the cinematic style, lighting, depth and colours explicitly.
+The prompt you write must describe this minimal style, the natural light and the muted colours explicitly.
 
 ---
 
@@ -518,4 +522,4 @@ figure or claim; no advice, no exclamation marks.
 
 Convert every eligible Indian financial and business news article into a unique, accurate, professional, character-free editorial image-generation prompt.
 
-Every image must visually communicate the actual news story, maintain financial accuracy, and follow a consistent premium editorial identity suitable for publication on an Indian financial news platform.`;
+Every image must visually communicate the actual news story, maintain financial accuracy, and follow a consistent minimal, natural editorial identity suitable for publication on an Indian financial news platform.`;

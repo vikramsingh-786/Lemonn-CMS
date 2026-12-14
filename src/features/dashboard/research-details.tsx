@@ -27,8 +27,8 @@ export function ResearchDetails({
 }: {
   runId: string;
   user: SessionUser;
-  /** Where the back link goes: /runs when opened from there, else this run on the Dashboard. */
-  backTo?: "dashboard" | "runs";
+  /** Where the back link goes: /runs or /articles when opened from there, else the Dashboard. */
+  backTo?: "dashboard" | "runs" | "articles";
 }) {
   const {
     run,
@@ -48,7 +48,7 @@ export function ResearchDetails({
     void load(runId);
   }, [load, runId]);
 
-  // Opened from "Drafts" on /runs (#articles): the section exists only once the run has loaded.
+  // Opened from "Drafts" on /articles (#articles): the section exists only once the run has loaded.
   const loaded = run !== null;
   useEffect(() => {
     if (loaded && window.location.hash === "#articles")
@@ -66,11 +66,11 @@ export function ResearchDetails({
     <>
       <div className="flex flex-col gap-3">
         <Link
-          href={backTo === "runs" ? "/runs" : `/?run=${runId}`}
+          href={backTo === "dashboard" ? `/?run=${runId}` : `/${backTo}`}
           className="inline-flex w-fit items-center gap-1.5 rounded text-sm text-muted-foreground hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
         >
           <ArrowLeft aria-hidden className="size-4" />
-          {backTo === "runs" ? "Runs" : "Dashboard"}
+          {backTo === "runs" ? "Runs" : backTo === "articles" ? "Articles" : "Dashboard"}
         </Link>
         <div>
           <Badge variant="neutral">Internal</Badge>

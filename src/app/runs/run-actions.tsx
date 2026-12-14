@@ -56,8 +56,8 @@ export function RunActions({
   }
 
   return (
-    <div className="flex flex-col items-start gap-1.5">
-      <div className="flex flex-wrap gap-2">
+    <div className="flex flex-col items-end gap-1.5">
+      <div className="flex flex-wrap justify-end gap-2">
         {state === "running" && (
           <Button variant="outline" size="sm" disabled={busy} onClick={() => setConfirm("stop")}>
             <CircleStop aria-hidden />
@@ -71,9 +71,16 @@ export function RunActions({
           </Button>
         )}
         {state !== "running" && (
-          <Button variant="ghost" size="sm" disabled={busy} onClick={() => setConfirm("delete")}>
+          <Button
+            variant="ghost"
+            size="sm"
+            disabled={busy}
+            onClick={() => setConfirm("delete")}
+            aria-label="Delete run"
+            title="Delete run"
+            className="w-9 px-0"
+          >
             <Trash2 aria-hidden />
-            Delete
           </Button>
         )}
       </div>

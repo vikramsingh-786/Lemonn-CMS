@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { Suspense } from "react";
 import { AppShell } from "@/components/layout/app-shell";
 import { ArticlesList, isListFilter } from "@/features/articles/articles-list";
+import { RunCards } from "@/features/articles/run-cards";
 import { listArticles } from "@/features/articles/store";
 import { requireUser } from "@/lib/auth";
 import { imageConfig, wordpressConfig, canMakeImages } from "@/lib/env";
@@ -42,6 +43,9 @@ export default function ArticlesPage({ searchParams }: PageProps<"/articles">) {
           is checked and complete; admins then send approved articles to WordPress.
         </p>
       </div>
+      <Suspense fallback={<p className="text-sm text-muted-foreground">Loading runs…</p>}>
+        <RunCards />
+      </Suspense>
       <Suspense fallback={<p className="text-sm text-muted-foreground">Loading articles…</p>}>
         <Articles searchParams={searchParams} />
       </Suspense>

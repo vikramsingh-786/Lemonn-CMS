@@ -2,9 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { Suspense } from "react";
 import { AppShell } from "@/components/layout/app-shell";
-import { FileText } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
-import { buttonVariants } from "@/components/ui/button";
 import { formatIst } from "@/features/dashboard/format";
 import { STAGE_LABEL } from "@/features/dashboard/research-progress";
 import { isActive } from "@/features/research/run-store";
@@ -33,12 +31,8 @@ type Row = {
   startedBy: string | null;
   owner: string | null;
   ownerEmail: string | null;
-  stories: number;
-  drafts: number;
   articles: bigint;
 };
-
-const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
 /** What the admin can do with a run, from its stage and whether its page is still driving it. */
 function stateOf(row: Row): RunState {
@@ -71,8 +65,6 @@ async function RunsList({ me, all }: { me: SessionUser; all: boolean }) {
     SELECT r.id, r.stage, r."createdAt", r."updatedAt", r."stepLockUntil",
       r.data->>'stageDetail' AS detail, r.data->>'startedBy' AS "startedBy",
       u.name AS owner, u.email AS "ownerEmail",
-      jsonb_array_length(r.data->'candidates') AS stories,
-      jsonb_array_length(r.data->'drafts') AS drafts,
       (SELECT count(*) FROM "Article" a WHERE a."runId" = r.id) AS articles
     FROM "ResearchRun" r LEFT JOIN "User" u ON u.id = r."createdById"
     ${all ? Prisma.empty : Prisma.sql`WHERE r."createdById" = ${me.id}::uuid OR r."createdById" IS NULL`}
@@ -83,17 +75,18 @@ async function RunsList({ me, all }: { me: SessionUser; all: boolean }) {
         {all ? "No research runs yet." : "No runs yet: neither yours nor scheduled ones."}
       </p>
     );
-  const columns = ["Run", "Status", "Last activity", "Results", "Actions"];
+  // A run's drafts are on /articles (a card per run) and on the run's own page.
+  const columns = ["Run", "Status", "Last activity", ""];
 
   return (
     <section className="surface-raised overflow-hidden rounded-lg border border-border bg-card">
       <div className="overflow-x-auto">
-        <table className="w-full min-w-[48rem] text-left text-sm">
+        <table className="w-full min-w-[40rem] text-left text-sm">
           <thead className="bg-muted text-xs text-muted-foreground">
             <tr>
               {columns.map((h) => (
-                <th key={h} scope="col" className="px-5 py-3 font-medium">
-                  {h}
+                <th key={h || "actions"} scope="col" className="px-5 py-3 font-medium">
+                  {h || <span className="sr-only">Actions</span>}
                 </th>
               ))}
             </tr>
@@ -108,6 +101,7 @@ async function RunsList({ me, all }: { me: SessionUser; all: boolean }) {
                   <td className="px-5 py-3">
                     <Link
                       href={`/research/${r.id}?from=runs`}
+                      title={`Run ${r.id}`}
                       className="font-medium underline-offset-2 hover:underline"
                     >
                       {formatIst(r.createdAt.toISOString())}
@@ -118,41 +112,25 @@ async function RunsList({ me, all }: { me: SessionUser; all: boolean }) {
                     >
                       {startedByLabel(r)}
                     </span>
-                    <span className="block font-mono text-[11px] text-muted-foreground/70">
-                      {r.id.slice(0, 8)}
-                    </span>
                   </td>
                   <td className="max-w-64 px-5 py-3">
                     <Badge variant={BADGE[state].variant}>
                       {state === "running" ? `Running · ${stage}` : BADGE[state].label}
                     </Badge>
-                    {r.detail && (
-                      <span className="mt-1 block text-xs text-muted-foreground">
-                        {abandoned
-                          ? "Stopped: no progress for 30 minutes (the page running it was closed)"
-                          : r.detail}
+                    {(abandoned || (state === "running" && r.detail)) && (
+                      // One line; the whole text on hover. A finished run's last step isn't news.
+                      <span
+                        className="mt-1 block truncate text-xs text-muted-foreground"
+                        title={abandoned ? undefined : (r.detail ?? undefined)}
+                      >
+                        {abandoned ? "No progress for 30 minutes" : r.detail}
                       </span>
                     )}
                   </td>
                   <td className="px-5 py-3 text-muted-foreground">
                     {formatIst(r.updatedAt.toISOString())}
                   </td>
-                  <td className="px-5 py-3">
-                    <span className="block text-xs text-muted-foreground tabular-nums">
-                      {plural(r.stories, "story", "stories")} ·{" "}
-                      {plural(Number(r.articles), "article")}
-                    </span>
-                    {r.drafts > 0 && (
-                      <Link
-                        href={`/research/${r.id}?from=runs#articles`}
-                        className={`${buttonVariants({ variant: "outline", size: "sm" })} mt-2`}
-                      >
-                        <FileText aria-hidden />
-                        {plural(r.drafts, "draft")}
-                      </Link>
-                    )}
-                  </td>
-                  <td className="px-5 py-3">
+                  <td className="px-5 py-3 text-right">
                     <RunActions runId={r.id} state={state} articles={Number(r.articles)} />
                   </td>
                 </tr>
@@ -189,7 +167,11 @@ async function RunsView() {
           {worker
             ? "the background worker carries it on"
             : "it then moves on its research page; keep that page open"}
-          ), or delete a run with its articles.
+          ), or delete a run with its articles. Each run&apos;s drafts are on{" "}
+          <Link href="/articles" className="underline underline-offset-2">
+            Articles
+          </Link>
+          .
         </p>
       </div>
       {status && usage && <BackgroundPanel status={status} usage={usage} />}
