@@ -42,8 +42,12 @@ const SCENE_INSTRUCTION = [
 const STYLES = {
   // The brief's own prompt carries the look; this keeps the two rules FLUX most often breaks.
   editorial:
-    "Cinematic premium financial-news artwork, dramatic directional lighting, layered depth, " +
-    "high-detail realistic materials. The scene is completely empty of people. " +
+    "Premium, minimal but striking editorial photograph taken in India, like a business " +
+    "magazine: precise composition, a bold natural angle, clean lines, one bold accent colour " +
+    "against refined muted tones, real materials, natural daylight with character, crisp focus " +
+    "and empty space; a real camera photograph, not AI art: not cinematic, not 3D, no glow, " +
+    "no gold shine. " +
+    "The scene is completely empty of people. " +
     "No text, letters, numbers or logos anywhere (the caption is added separately).",
   photo: "Editorial news photograph, natural light, shallow depth of field, photorealistic.",
 } as const;
