@@ -13,10 +13,8 @@ import { db } from "@/lib/db";
 import { can } from "@/lib/roles";
 import { Prisma } from "@/generated/prisma/client";
 import type { SessionUser } from "@/lib/roles";
-import { apiUsage, backgroundStatus } from "@/features/research/background";
+import { backgroundStatus } from "@/features/research/background";
 import { workerEnv } from "@/lib/env";
-import { AdminTabs } from "../admin/admin-tabs";
-import { BackgroundPanel } from "./background-panel";
 import { RunActions, type RunState } from "./run-actions";
 
 export const metadata: Metadata = { title: "Research runs · Lemonn Newsroom" };
@@ -153,10 +151,10 @@ async function RunsView() {
     );
   const all = can(me.role, "runs:manage");
   const worker = workerEnv().RESEARCH_DRIVER === "worker";
-  const [status, usage] = all ? await Promise.all([backgroundStatus(), apiUsage()]) : [null, null];
+  // The schedule and the trigger have their own page (Settings → Schedule): here only a warning.
+  const status = all ? await backgroundStatus() : null;
   return (
     <>
-      {all && <AdminTabs active="/runs" />}
       <div>
         <h1 className="font-display text-3xl font-semibold tracking-tight sm:text-4xl">
           {all ? "Research runs" : "My research runs"}
@@ -174,7 +172,14 @@ async function RunsView() {
           .
         </p>
       </div>
-      {status && usage && <BackgroundPanel status={status} usage={usage} />}
+      {status?.tickStale && (
+        <p role="alert" className="rounded-2xl bg-warning-soft px-4 py-3 text-sm text-warning">
+          The background trigger isn&apos;t calling, so runs move only while their page is open.{" "}
+          <Link href="/settings/schedule" className="font-medium underline underline-offset-2">
+            Check the schedule
+          </Link>
+        </p>
+      )}
       <RunsList me={me} all={all} />
     </>
   );

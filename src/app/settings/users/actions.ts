@@ -60,7 +60,7 @@ export async function setRole(userId: string, role: string): Promise<RoleChangeR
     return null;
   });
   if (error) return { error };
-  revalidatePath("/admin/users");
+  revalidatePath("/settings/users");
   return { error: null };
 }
 
@@ -129,7 +129,7 @@ export async function setActive(userId: string, active: boolean): Promise<RoleCh
     return null;
   });
   if (error) return { error };
-  revalidatePath("/admin/users");
+  revalidatePath("/settings/users");
   return { error: null };
 }
 
@@ -172,6 +172,6 @@ export async function createUser(input: {
       return { error: "An account with this email already exists." };
     throw e;
   }
-  revalidatePath("/admin/users");
+  revalidatePath("/settings/users");
   return { error: null };
 }

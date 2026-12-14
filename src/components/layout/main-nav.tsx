@@ -36,9 +36,10 @@ function Links({ pathname, pillClassName, hrefs }: LinksProps & { pathname: stri
             <Link
               href={href}
               aria-current={current ? "page" : undefined}
+              title={label}
               className={cn(
                 pillClassName,
-                // Labels show from laptop width; phones and tablets get icon-only pills.
+                // Labels show from laptop width; narrower screens get icon-only pills, named on hover.
                 "text-sm whitespace-nowrap lg:pr-4 text-muted-foreground hover:text-foreground aria-[current=page]:text-foreground",
               )}
             >

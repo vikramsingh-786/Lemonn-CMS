@@ -81,7 +81,7 @@ test("there is no sign-up page; an added account signs in read-only", async ({ p
   await page.goto("/runs");
   await expect(page.getByText(/Read-only access\. Team members and admins manage/)).toBeVisible();
 
-  await page.goto("/admin/users");
+  await page.goto("/settings/users");
   await expect(page.getByText("Only admins can see and manage accounts.")).toBeVisible();
 
   // An address that doesn't exist: a 404 page with the way back.

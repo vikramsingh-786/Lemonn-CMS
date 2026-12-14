@@ -2,15 +2,15 @@ import Link from "next/link";
 import { cn } from "@/lib/utils";
 
 const TABS = [
-  { href: "/admin/users", label: "Users" },
-  { href: "/runs", label: "Research runs" },
-  { href: "/admin/sources", label: "Sources" },
+  { href: "/settings/sources", label: "Sources" },
+  { href: "/settings/users", label: "Users" },
+  { href: "/settings/schedule", label: "Schedule" },
 ] as const;
 
-/** Switches between the admin pages. */
-export function AdminTabs({ active }: { active: (typeof TABS)[number]["href"] }) {
+/** Switches between the settings pages (admins). */
+export function SettingsTabs({ active }: { active: (typeof TABS)[number]["href"] }) {
   return (
-    <nav aria-label="Admin" className="flex flex-wrap gap-2">
+    <nav aria-label="Settings" className="flex flex-wrap gap-2">
       {TABS.map((t) => (
         <Link
           key={t.href}

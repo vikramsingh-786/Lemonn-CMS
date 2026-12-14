@@ -29,7 +29,7 @@ const { can, toRole } = await import("@/lib/roles");
 const auth = await import("@/lib/auth");
 const { login } = await import("@/app/login/actions");
 const { changePassword } = await import("@/app/account/actions");
-const { setRole, setPassword, setActive, createUser } = await import("@/app/admin/users/actions");
+const { setRole, setPassword, setActive, createUser } = await import("@/app/settings/users/actions");
 const { db } = await import("@/lib/db");
 const { SESSION_COOKIE } = await import("@/lib/session-cookie");
 

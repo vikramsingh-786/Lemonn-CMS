@@ -3,28 +3,30 @@ import { describe, expect, it } from "vitest";
 import { isCurrent, navHrefsFor } from "@/components/layout/nav";
 
 describe("navHrefsFor", () => {
-  it("shows Runs only to roles that run research, and Sources and Admin only to admins", () => {
+  it("shows Runs only to roles that run research, and Usage and Settings only to admins", () => {
     expect(navHrefsFor("user")).toEqual(["/", "/articles"]);
     expect(navHrefsFor("team")).toEqual(["/", "/articles", "/runs"]);
     expect(navHrefsFor("admin")).toEqual([
       "/",
       "/articles",
       "/runs",
-      "/admin/sources",
-      "/admin/users",
+      "/usage",
+      "/settings/sources",
     ]);
     expect(navHrefsFor(null)).toEqual(["/", "/articles"]);
   });
 });
 
 describe("isCurrent", () => {
-  it("marks the Dashboard for run details, Sources for its page, and Admin for the other admin pages", () => {
+  it("marks the Dashboard for run details, and Settings for every settings page", () => {
     expect(isCurrent("/", "/research/abc")).toBe(true);
-    expect(isCurrent("/admin/sources", "/admin/sources")).toBe(true);
-    expect(isCurrent("/admin/users", "/admin/sources")).toBe(false);
-    expect(isCurrent("/admin/users", "/admin/runs")).toBe(true);
+    expect(isCurrent("/settings/sources", "/settings/sources")).toBe(true);
+    expect(isCurrent("/settings/sources", "/settings/users")).toBe(true);
+    expect(isCurrent("/settings/sources", "/settings/schedule")).toBe(true);
+    expect(isCurrent("/usage", "/usage")).toBe(true);
     expect(isCurrent("/runs", "/runs")).toBe(true);
     expect(isCurrent("/articles", "/articles/1")).toBe(true);
+    expect(isCurrent("/articles", "/articles/runs/abc")).toBe(true);
     expect(isCurrent("/", "/articles")).toBe(false);
   });
 });

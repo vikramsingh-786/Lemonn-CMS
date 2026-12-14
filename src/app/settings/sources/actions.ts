@@ -25,7 +25,7 @@ export async function setDefault(
   const parsed = schema.safeParse({ sourceId, enabled });
   if (!parsed.success || !(await setSourceDefault(parsed.data.sourceId, parsed.data.enabled)))
     return { error: "Unknown source." };
-  revalidatePath("/admin/sources");
+  revalidatePath("/settings/sources");
   return { error: null };
 }
 
@@ -51,7 +51,7 @@ export async function importCompanyList(_p: ImportState, form: FormData): Promis
       console.error("big company import failed", e);
       return { error: "Import failed. Try again.", done: null };
     }
-    revalidatePath("/admin/sources");
+    revalidatePath("/settings/sources");
     return {
       error: null,
       done: `Marked ${index.length} big companies: only their NSE and BSE filings become stories.`,
@@ -69,6 +69,6 @@ export async function importCompanyList(_p: ImportState, form: FormData): Promis
     console.error("company import failed", e);
     return { error: "Import failed. Try again.", done: null };
   }
-  revalidatePath("/admin/sources");
+  revalidatePath("/settings/sources");
   return { error: null, done: `Imported ${list.length} companies.` };
 }
