@@ -345,15 +345,28 @@ function istDayStart(now: number, daysAgo = 0): Date {
 
 /** In editing, approved and still to send, and sent to WordPress since midnight IST. */
 export async function articleCounts(now = Date.now()): Promise<ArticleCounts> {
+  return (await homeArticles(now)).counts;
+}
+
+/**
+ * Home's work queue and numbers: the articles in editing and the approved ones waiting for
+ * WordPress (oldest first: the longer one waits, the staler its news), and the counts.
+ */
+export async function homeArticles(
+  now = Date.now(),
+): Promise<{ counts: ArticleCounts; editing: ArticleSummary[]; toSend: ArticleSummary[] }> {
   const [articles, sentToday] = await Promise.all([
     listArticles(),
     db().article.count({ where: { wpSentAt: { gte: istDayStart(now) } } }),
   ]);
-  const views = articles.map(listView);
+  const oldest = (a: ArticleSummary, b: ArticleSummary) =>
+    Date.parse(a.approvedAt ?? a.updatedAt) - Date.parse(b.approvedAt ?? b.updatedAt);
+  const editing = articles.filter((a) => listView(a) === "draft").sort(oldest);
+  const toSend = articles.filter((a) => listView(a) === "to_send").sort(oldest);
   return {
-    editing: views.filter((v) => v === "draft").length,
-    toSend: views.filter((v) => v === "to_send").length,
-    sentToday,
+    counts: { editing: editing.length, toSend: toSend.length, sentToday },
+    editing,
+    toSend,
   };
 }
 

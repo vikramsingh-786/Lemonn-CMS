@@ -8,8 +8,8 @@ import type { UnreviewedDraft } from "@/features/articles/types";
 import { formatIst } from "./format";
 
 /**
- * Drafts from earlier runs (since yesterday) that nobody has opened yet, so none is missed when a
- * newer run takes over the dashboard. Opening one creates its article, as on the draft cards.
+ * Home: drafts of the runs since yesterday that nobody has opened yet, newest run first. Opening
+ * one creates its article, as on a run's drafts page.
  */
 export function UnreviewedDrafts({
   drafts,
@@ -52,11 +52,12 @@ export function UnreviewedDrafts({
     >
       <div className="border-b border-border px-5 py-4 sm:px-6 sm:py-5">
         <h2 id="unreviewed-heading" className="font-display text-lg font-semibold tracking-tight">
-          Not reviewed yet · earlier runs
+          Not reviewed yet{" "}
+          <span className="text-muted-foreground tabular-nums">{drafts.length}</span>
         </h2>
         <p className="mt-1.5 max-w-prose text-sm text-muted-foreground">
-          Drafts from runs since yesterday that nobody has opened. Unopened drafts are removed with
-          their run by the automatic cleanup, so review or skip them soon.
+          AI drafts from runs since yesterday that nobody has opened. Unopened drafts are removed
+          with their run by the automatic cleanup, so review them soon.
         </p>
         {error && (
           <p role="alert" className="mt-2 text-sm text-destructive">
