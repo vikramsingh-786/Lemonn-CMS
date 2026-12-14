@@ -30,11 +30,11 @@ export function navHrefsFor(role: Role | null): string[] {
 }
 
 /**
- * The nav item for the page at `pathname` (a run's research details count as the Dashboard; every
- * settings page counts as Settings).
+ * The nav item for the page at `pathname` (a run's pages count as Runs, every settings page as
+ * Settings).
  */
 export function isCurrent(href: string, pathname: string): boolean {
-  if (href === "/") return pathname === "/" || pathname.startsWith("/research/");
+  if (href === "/") return pathname === "/";
   if (href === "/settings/sources")
     return pathname === "/settings" || pathname.startsWith("/settings/");
   return pathname === href || pathname.startsWith(`${href}/`);

@@ -110,7 +110,7 @@ export function ScheduleCard({ status }: { status: BackgroundStatus }) {
                   <>
                     {" · "}
                     <Link
-                      href={`/research/${last.runId}?from=runs`}
+                      href={`/runs/${last.runId}`}
                       className="underline-offset-2 hover:underline"
                     >
                       {last.stage ? (STAGE_LABEL[last.stage as RunStage] ?? last.stage) : "Run"}

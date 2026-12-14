@@ -18,8 +18,9 @@ describe("navHrefsFor", () => {
 });
 
 describe("isCurrent", () => {
-  it("marks the Dashboard for run details, and Settings for every settings page", () => {
-    expect(isCurrent("/", "/research/abc")).toBe(true);
+  it("marks Runs for a run's pages, and Settings for every settings page", () => {
+    expect(isCurrent("/runs", "/runs/abc/stories")).toBe(true);
+    expect(isCurrent("/", "/runs/abc")).toBe(false);
     expect(isCurrent("/settings/sources", "/settings/sources")).toBe(true);
     expect(isCurrent("/settings/sources", "/settings/users")).toBe(true);
     expect(isCurrent("/settings/sources", "/settings/schedule")).toBe(true);

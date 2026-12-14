@@ -94,7 +94,7 @@ export function UnreviewedDrafts({
                 </button>
               ) : (
                 <Link
-                  href={`/research/${d.runId}`}
+                  href={`/articles/runs/${d.runId}`}
                   className="shrink-0 text-xs font-medium underline-offset-2 hover:underline"
                 >
                   View run

@@ -153,7 +153,7 @@ export function Dashboard({
           />
           {run && (
             <Link
-              href={`/research/${run.runId}`}
+              href={`/runs/${run.runId}`}
               className="surface-raised group flex items-center justify-between gap-3 rounded-lg border border-border bg-card px-5 py-4 text-sm transition-colors hover:bg-muted/50 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
             >
               <span>

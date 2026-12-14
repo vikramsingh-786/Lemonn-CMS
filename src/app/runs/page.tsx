@@ -98,7 +98,7 @@ async function RunsList({ me, all }: { me: SessionUser; all: boolean }) {
                 <tr key={r.id} className="align-top">
                   <td className="px-5 py-3">
                     <Link
-                      href={`/research/${r.id}?from=runs`}
+                      href={`/runs/${r.id}`}
                       title={`Run ${r.id}`}
                       className="font-medium underline-offset-2 hover:underline"
                     >

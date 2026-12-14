@@ -52,7 +52,7 @@ export function RunDrafts({
             <p className="mt-2 text-sm text-muted-foreground sm:text-base">{title}</p>
           </div>
           <Link
-            href={`/research/${runId}?from=articles`}
+            href={`/runs/${runId}`}
             className="inline-flex items-center gap-1.5 rounded text-sm text-muted-foreground hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
           >
             Full research details
