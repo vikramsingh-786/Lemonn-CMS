@@ -4,10 +4,11 @@
  */
 
 /**
- * Drafts per run: at most 8 (10 until Dec 2026), so a reviewer gets a set they can review well,
- * and at least DRAFT_MIN aimed for.
+ * Drafts per run: at most 5, the top of the draft queue (verified first, then the most trending),
+ * and at least DRAFT_MIN aimed for. 10 until Dec 2026, then 8; 5 since 14 Dec 2026, a steady
+ * daily volume for a new news section (Google's scaled content abuse policy).
  */
-export const DRAFT_TARGET = 8;
+export const DRAFT_TARGET = 5;
 /**
  * Claims that are searched for and decide a story's status: the headline's news and the next 2
  * most important facts (forecasts excluded). Until Dec 2026 every material claim (up to 6) had to be verified, so one
