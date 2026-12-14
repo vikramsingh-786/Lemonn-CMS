@@ -278,7 +278,8 @@ const RESULTS_HEADLINE =
   /\bQ[1-4]\b|\bH[12]\b|\bresults?\b|\bearnings\b|\bnet (?:profit|loss)\b|\bprofit (?:rises?|jumps?|falls?|declines?|drops?|surges?|grows?|doubles|plunges?)\b|\bquarter(?:ly)?\b/i;
 
 /**
- * Verification order: verifiable (official-announcement) stories first, then by rank, with at
+ * Verification order: verifiable (official-announcement) stories first, then the most trending on
+ * Google News (trending.ts; unmeasured after), then by rank, with at
  * most half of the first `limit` being results stories; the rest of those places go to the next
  * best other stories (deals, regulator actions, appointments, data). On 1 Nov 2026 results took
  * 10 of the 12 places. Same order on retries.
@@ -287,8 +288,13 @@ export function verifyOrder(
   run: Pick<ResearchRun, "candidates">,
   limit: number,
 ): CandidateReport[] {
+  // Verifiable first (only those can pass), then the most trending (measured at the end of
+  // ranking; unmeasured last), then rank.
   const sorted = [...run.candidates].sort(
-    (a, b) => Number(b.verifiable === true) - Number(a.verifiable === true) || a.rank - b.rank,
+    (a, b) =>
+      Number(b.verifiable === true) - Number(a.verifiable === true) ||
+      (b.trend?.score ?? -1) - (a.trend?.score ?? -1) ||
+      a.rank - b.rank,
   );
   const maxResults = Math.ceil(limit / 2);
   const slate: CandidateReport[] = [];
@@ -601,7 +607,6 @@ function resetForVerification(c: CandidateReport) {
   delete c.draftBlock;
   delete c.coveredBy;
   delete c.dedupChecked;
-  delete c.trend;
 }
 
 async function verifyCandidate(c: CandidateReport, ctx: Ctx): Promise<void> {

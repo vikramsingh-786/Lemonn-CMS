@@ -37,6 +37,20 @@ describe("verifyOrder", () => {
   });
 });
 
+describe("verifyOrder by trending", () => {
+  const trend = (score: number) => ({ googlePublishers: score, googleTrends: false, score });
+
+  it("checks the most trending verifiable stories first, unmeasured after, rank breaking ties", () => {
+    const a = { ...story(1, "Infosys wins deal"), trend: trend(2) };
+    const b = { ...story(2, "Sebi bars X"), trend: trend(14) };
+    const c = story(3, "RBI cancels licence"); // not measured
+    const d = { ...story(4, "Tata Steel appoints CFO"), trend: trend(14) };
+    const e = { ...story(5, "Market rally", false), trend: trend(40) };
+    const order = verifyOrder({ candidates: [a, b, c, d, e] }, 5).map((s) => s.rank);
+    expect(order).toEqual([2, 4, 1, 3, 5]);
+  });
+});
+
 describe("prepareStoryVerification", () => {
   const run = (stage: ResearchRun["stage"]): ResearchRun =>
     ({

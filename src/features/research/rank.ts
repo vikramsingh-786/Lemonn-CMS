@@ -2,6 +2,7 @@ import "server-only";
 import { FetchError } from "@/lib/safe-fetch";
 import { SCREEN_BATCH_SIZE, screenBatch, type ScreenVerdict } from "./gemini";
 import { GOOGLE_NEWS_FEEDS, googleNewsHeadlines } from "./google-news";
+import { measureTrending } from "./trending";
 import { normalizeCompany } from "./company-name";
 import { RANK_CONFIG as C } from "./rank-config";
 import { passIdFor } from "./operations";
@@ -328,6 +329,12 @@ export function scoreClusters(
 }
 
 /**
+ * Stories whose trending is measured before verification: the ones it may reach (the top 12, and
+ * up to 18 more if it extends). The rest are measured only if drafting needs them.
+ */
+export const TREND_BEFORE_VERIFY = 30;
+
+/**
  * Step 4c: each lead publisher keeps its best `cap` candidates by rules score (ties → newer), so
  * a busy source can't crowd out the rest and Gemini only screens what earned a place.
  */
@@ -517,6 +524,7 @@ export async function rankRun(run: ResearchRun, gemini: GeminiConfig): Promise<v
       c.rankReasons.push(`Gemini: ${v.reason}`);
       c.screenedBy = "rules+gemini";
       c.verifiable = v.verifiable;
+      if (v.subject?.trim()) c.subject = { name: v.subject.trim(), kind: v.subjectKind ?? "other" };
       return true;
     });
   }
@@ -524,5 +532,14 @@ export async function rankRun(run: ResearchRun, gemini: GeminiConfig): Promise<v
   run.candidates = ranked.map((r) => r.candidate).sort(byRank);
   run.candidates.forEach((c, i) => (c.rank = i + 1));
   run.counts.uniqueCandidates = run.candidates.length;
+  // How much the stories verification may reach are trending on Google: it checks the most-read
+  // first, so the run's limited searches go to what readers are looking for (trending.ts).
+  run.stageDetail = "Measuring how much the top stories are trending";
+  const likely = [...run.candidates]
+    .sort(
+      (a, b) => Number(b.verifiable === true) - Number(a.verifiable === true) || a.rank - b.rank,
+    )
+    .slice(0, TREND_BEFORE_VERIFY);
+  run.counts.trendMeasured = await measureTrending(run, likely).catch(() => 0);
   run.timings.push({ stage: "rank", ms: Date.now() - rankStarted });
 }

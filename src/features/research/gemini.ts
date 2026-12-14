@@ -216,6 +216,8 @@ export type ScreenInput = {
 
 const IMPACT = ["high", "medium", "low"] as const;
 
+export const AUTHORITY_KINDS = ["company", "regulator", "government", "exchange", "other"] as const;
+
 const verdictSchema = z.object({
   id: z.string(),
   relevant: z.boolean(),
@@ -223,6 +225,10 @@ const verdictSchema = z.object({
   impact: z.enum(IMPACT),
   verifiable: z.boolean(),
   reason: z.string().max(500),
+  // The organisation the story is about, for the trending lookup before verification (absent in
+  // older answers and test fixtures).
+  subject: z.string().max(200).catch("").optional(),
+  subjectKind: z.enum(AUTHORITY_KINDS).catch("other").optional(),
 });
 export type ScreenVerdict = z.infer<typeof verdictSchema>;
 
@@ -237,6 +243,8 @@ For EVERY candidate id, return:
 - impact: "high", "medium" or "low" likely impact on Indian investors.
 - verifiable: true ONLY if the core fact is an announcement or record that has ALREADY been officially published by the organisation itself (company results already declared, dividend, order win, deal, appointment, exchange filing, regulator circular or order, government decision, official data release). False for previews and expectations ("set to", "likely", "expected", results not yet declared), speeches, interviews or remarks not yet in an official document, demands or proposals by unions or other parties, analysis and commentary on earlier results, market moves and price action, and service notices (bank holidays, how-to updates).
 - reason: one short sentence explaining the judgement.
+- subject: the one organisation the story is mainly about, by its usual name (e.g. "Svatantra Microfin", "Reserve Bank of India", "Infosys"); "" when there is none (a market wrap, a general economy story).
+- subjectKind: "company", "regulator", "government", "exchange" or "other".
 
 Judge only from the given text. Do not invent facts.`;
 
@@ -259,11 +267,14 @@ export async function screenBatch(
           impact: enumOf(IMPACT),
           verifiable: bool,
           reason: str,
+          subject: str,
+          subjectKind: enumOf(AUTHORITY_KINDS),
         }),
       },
     }),
     output: z.object({ results: z.array(verdictSchema) }),
-    maxOutputTokens: 4096,
+    // 4096 until Dec 2026; two more fields per story, and the model's thinking counts as output.
+    maxOutputTokens: 8192,
   });
   return results;
 }
@@ -284,7 +295,6 @@ export const CLAIM_TYPES = [
   "market_movement",
   "other",
 ] as const;
-export const AUTHORITY_KINDS = ["company", "regulator", "government", "exchange", "other"] as const;
 export const DEAL_STAGES = [
   "proposed",
   "announced",

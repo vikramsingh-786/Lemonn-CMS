@@ -39,6 +39,11 @@ const news = (items: [string, string][]) =>
     .join("")}</channel></rss>`;
 
 describe("measuring how much a story is trending", () => {
+  it("names a story by its Gemini-screen subject before claims are extracted", () => {
+    const company = candidate({ subject: { name: "Svatantra Microfin", kind: "company" } });
+    expect(trendQuery(company)).toBe('"svatantra microfin"');
+  });
+
   const story = candidate({
     id: "s1",
     headline: "Ananya Birla-chaired Svatantra Microfin fixes price band for ₹2,115 crore IPO",

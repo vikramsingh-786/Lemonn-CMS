@@ -36,7 +36,7 @@ type Story = {
   /** Present once Step 4 has ranked the run. */
   ranked?: Pick<
     CandidateReport,
-    "id" | "rank" | "score" | "rankReasons" | "otherReports" | "screenedBy" | "status"
+    "id" | "rank" | "score" | "rankReasons" | "otherReports" | "screenedBy" | "status" | "trend"
   >;
 };
 
@@ -209,6 +209,9 @@ function StoryCard({
               {ranked.screenedBy === "rules" ? "Rules only" : "Rules + Gemini"}
               {ranked.otherReports.length > 0 &&
                 ` · also reported by ${ranked.otherReports.length}`}
+              {ranked.trend?.googlePublishers != null &&
+                ` · trending: ${ranked.trend.googlePublishers} on Google News`}
+              {ranked.trend?.googleTrends && " · in Google Trends"}
             </span>
             <span className="font-medium hover:underline">Why?</span>
           </summary>

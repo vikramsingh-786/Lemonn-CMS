@@ -6,10 +6,11 @@ import { withoutPublisher } from "./google-news";
 import type { CandidateReport, ResearchRun } from "./types";
 
 /**
- * How much the stories about to be drafted are trending, so the draft queue puts the most-read
- * news first within each tier (verified, then partially verified). Measured once per story just
- * before drafting, free (no Tavily): how many publishers Google News India shows on the story in
- * the last day, plus a bonus when it is among India's daily Google Trends searches.
+ * How much stories are trending, so verification checks the most-read news first (measured at
+ * the end of ranking, for the stories it may reach) and the draft queue puts it first within each
+ * tier (verified, then partially verified; stories not measured yet are measured before
+ * drafting). Once per story, free (no Tavily): how many publishers Google News India shows on the
+ * story in the last day, plus a bonus when it is among India's daily Google Trends searches.
  */
 
 const GOOGLE_NEWS_SEARCH = "https://news.google.com/rss/search";
@@ -43,11 +44,17 @@ const GENERIC = new Set(
  * grievance redress mechanism`). Null when no organisation is known: a bare headline search would
  * match unrelated stories.
  */
-export function trendQuery(c: Pick<CandidateReport, "headline" | "claims" | "entities">) {
+export function trendQuery(
+  c: Pick<CandidateReport, "headline" | "claims" | "entities" | "subject">,
+) {
+  // Before verification there are no claims yet: the Gemini screen's subject names the story.
   const main = mainClaim(c);
-  const org = normalizeCompany(main?.parentName || main?.authority || c.entities[0] || "");
+  const org = normalizeCompany(
+    main?.parentName || main?.authority || c.subject?.name || c.entities[0] || "",
+  );
   if (!org) return null;
-  if (main?.authorityKind === "company") return `"${org}"`;
+  const kind = main?.authorityKind ?? c.subject?.kind;
+  if (kind === "company") return `"${org}"`;
   const orgWords = new Set(org.split(" "));
   const words = (
     `${main?.claim ?? ""} ${c.headline}`.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []
@@ -133,7 +140,7 @@ export async function measureTrending(
     );
   if (failed > 0 && failed === todo.length) {
     const message =
-      "Google News couldn't be asked how much the stories are trending; drafts are ordered by how many sites ran each story.";
+      "Google News couldn't be asked how much the stories are trending; they are ordered by how many sites ran each story instead.";
     if (!run.warnings.includes(message)) run.warnings.push(message);
   }
   return todo.length;

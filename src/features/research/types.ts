@@ -210,6 +210,11 @@ export type CandidateReport = {
   screenedBy: "rules" | "rules+gemini";
   /** Gemini screen: core fact is an official announcement (undefined when not screened). */
   verifiable?: boolean;
+  /**
+   * The organisation the story is about, from the Gemini screen (Step 4): names the story for the
+   * trending lookup before verification, when its claims aren't extracted yet.
+   */
+  subject?: { name: string; kind: "company" | "regulator" | "government" | "exchange" | "other" };
   /** Step 5: entities the story is about and the official domains checked for them. */
   entities: string[];
   officialSources: OfficialSourceCheck[];
@@ -399,6 +404,8 @@ export type RunCounts = {
   pagesBlocked: number;
   /** Candidates Google News showed when ranking (trending points; absent in older runs). */
   trendingOnGoogle?: number;
+  /** Stories measured on Google News before verification (trending.ts); absent in older runs. */
+  trendMeasured?: number;
 };
 
 export type ResearchRun = {
