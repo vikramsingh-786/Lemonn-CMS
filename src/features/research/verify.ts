@@ -4,7 +4,13 @@ import { workerEnv, type ServerEnv } from "@/lib/env";
 import { pool } from "@/lib/pool";
 import { FetchError, fetchApproved, isWithinDomain } from "@/lib/safe-fetch";
 import { buildDraftQueue, verificationScore } from "./draft-score";
-import { articleText, documentText, namesOrganisationExactly, relevantExcerpt } from "./extract";
+import {
+  articleText,
+  documentText,
+  namesOrganisation,
+  namesOrganisationExactly,
+  relevantExcerpt,
+} from "./extract";
 import {
   CLAIM_AMOUNT,
   basisAndPeriod,
@@ -51,6 +57,8 @@ import {
   DRAFT_BACKUPS,
   DRAFT_MIN,
   DRAFT_TARGET,
+  KEY_CLAIMS,
+  decidesStory,
   type CandidateReport,
   type CandidateStatus,
   type ClaimAssessment,
@@ -196,6 +204,8 @@ type Claim = ExtractedClaim & {
   registryDomains?: string[];
   /** The listed parent that files with the exchanges for this (unlisted) subsidiary. */
   parentName?: string | null;
+  /** The company list's name for it ("State Bank of India" for "SBI"): documents use the full name. */
+  registryName?: string | null;
   /** Where verification looked for this claim (shared with its ClaimAssessment). */
   plan?: SearchStep[];
 };
@@ -210,10 +220,22 @@ const MAX_STORY_FAILURES = 10;
 
 /** The filing is the claim's company's, or its listed parent's (which files for a subsidiary). */
 const filedFor = (text: string, cl: Claim) =>
-  filedBy(text, cl.authority) || (!!cl.parentName && filedBy(text, cl.parentName));
+  filedBy(text, cl.authority) ||
+  (!!cl.registryName && filedBy(text, cl.registryName)) ||
+  (!!cl.parentName && filedBy(text, cl.parentName));
 const namesFor = (text: string, cl: Claim) =>
   namesOrganisationExactly(text, cl.authority) ||
+  (!!cl.registryName && namesOrganisationExactly(text, cl.registryName)) ||
   (!!cl.parentName && namesOrganisationExactly(text, cl.parentName));
+/**
+ * Every word of the company's name appears (any case, any order): for documents that print names
+ * in capitals after a title ("Red Herring Prospectus CARLSBERG INDIA LIMITED"), which the exact
+ * match reads as another name.
+ */
+const mentions = (text: string, cl: Claim) =>
+  [cl.authority, cl.registryName, cl.parentName].some(
+    (name) => !!name && namesOrganisation(text, name),
+  );
 
 /** A domain the company list already holds for this company (validated in an earlier run). */
 function registryDomain(cl: Claim): DomainCheck | null {
@@ -278,18 +300,42 @@ const RESULTS_HEADLINE =
   /\bQ[1-4]\b|\bH[12]\b|\bresults?\b|\bearnings\b|\bnet (?:profit|loss)\b|\bprofit (?:rises?|jumps?|falls?|declines?|drops?|surges?|grows?|doubles|plunges?)\b|\bquarter(?:ly)?\b/i;
 
 /**
- * Verification order: verifiable (official-announcement) stories first, then by rank, with at
- * most half of the first `limit` being results stories; the rest of those places go to the next
- * best other stories (deals, regulator actions, appointments, data). On 1 Nov 2026 results took
- * 10 of the 12 places. Same order on retries.
+ * Whether a story is checked without an editor asking: not one Gemini judged unverifiable (a
+ * preview, a price move, a remark: no official record exists yet, so its searches were spent for
+ * nothing), unless a regulator's or exchange's own feed published it (its document is the evidence).
+ */
+export function checkedAutomatically(c: Pick<CandidateReport, "verifiable" | "publisher">) {
+  return c.verifiable !== false || OFFICIAL_PUBLISHERS.has(c.publisher);
+}
+const NOT_VERIFIABLE =
+  "Gemini: no official record to check this against (a preview, price move or remark), so no searches were spent on it. Use “Verify this story” to check it anyway.";
+
+/**
+ * Verification order: verifiable (official-announcement) stories first (and official feeds' own),
+ * then unscreened ones, then the most trending on Google News (trending.ts; unmeasured after),
+ * then by rank, with at most half of the first `limit` being results stories; the rest of those
+ * places go to the next best other stories (deals, regulator actions, appointments, data). On
+ * 1 Nov 2026 results took 10 of the 12 places. Stories not checkedAutomatically come last, after
+ * every other (they're checked only to reach DRAFT_MIN). Same order on retries.
  */
 export function verifyOrder(
   run: Pick<ResearchRun, "candidates">,
   limit: number,
 ): CandidateReport[] {
-  const sorted = [...run.candidates].sort(
-    (a, b) => Number(b.verifiable === true) - Number(a.verifiable === true) || a.rank - b.rank,
+  // Verifiable first (only those can pass), then the most trending (measured at the end of
+  // ranking; unmeasured last), then rank.
+  const tier = (c: CandidateReport) =>
+    c.verifiable === true || OFFICIAL_PUBLISHERS.has(c.publisher)
+      ? 0
+      : c.verifiable === undefined
+        ? 1
+        : 2;
+  const all = [...run.candidates].sort(
+    (a, b) =>
+      tier(a) - tier(b) || (b.trend?.score ?? -1) - (a.trend?.score ?? -1) || a.rank - b.rank,
   );
+  const sorted = all.filter(checkedAutomatically);
+  const manualOnly = all.filter((c) => !checkedAutomatically(c));
   const maxResults = Math.ceil(limit / 2);
   const slate: CandidateReport[] = [];
   const waiting: CandidateReport[] = [];
@@ -303,7 +349,7 @@ export function verifyOrder(
   }
   // Too few other stories: results fill the remaining places, best first.
   while (slate.length < limit && waiting.length > 0) slate.push(waiting.shift()!);
-  return [...slate, ...waiting];
+  return [...slate, ...waiting, ...manualOnly];
 }
 
 /** Searches per story: the pass's share split evenly over the verified places (see MIN/MAX). */
@@ -348,9 +394,12 @@ export function beginVerifyPass(run: ResearchRun, env: ServerEnv, retry = false)
   const limit = env.NEWS_RESEARCH_MAX_VERIFY;
   const order = verifyOrder(run, limit);
   if (!retry)
-    for (const c of order.slice(limit))
-      markNotProcessed(c, `Not in the top ${limit} verified per run (NEWS_RESEARCH_MAX_VERIFY).`);
+    for (const c of order)
+      if (!checkedAutomatically(c)) markNotProcessed(c, NOT_VERIFIABLE);
+      else if (order.indexOf(c) >= limit)
+        markNotProcessed(c, `Not in the top ${limit} verified per run (NEWS_RESEARCH_MAX_VERIFY).`);
   for (const c of order.slice(0, limit)) {
+    if (!checkedAutomatically(c)) continue; // only towards DRAFT_MIN (verifyStep) or by an editor
     if (retry && !RETRYABLE.has(c.status)) continue;
     c.status = "queued";
     c.statusReason = "Waiting for verification.";
@@ -456,7 +505,11 @@ export async function verifyStep(run: ResearchRun, env: ServerEnv): Promise<bool
   const short =
     batch.length === 0 && !pass.stopReason && pass.extra < MAX_EXTRA && queued < DRAFT_TARGET;
   const belowMin = queued < DRAFT_MIN;
-  const next = () => order.slice(limit).filter((c) => c.status === "not_processed");
+  // Stories Gemini judged unverifiable only while below DRAFT_MIN (they come last in the order).
+  const next = () =>
+    order.filter(
+      (c, i) => c.status === "not_processed" && (checkedAutomatically(c) ? i >= limit : belowMin),
+    );
   if (short && searchesLeft(run) < MIN_STORY_SEARCHES) {
     // Checked without Tavily, a news story is rarely verified; an official story (SEBI, RBI, an
     // exchange) is checked from its own document, so those still go on towards the minimum.
@@ -601,7 +654,6 @@ function resetForVerification(c: CandidateReport) {
   delete c.draftBlock;
   delete c.coveredBy;
   delete c.dedupChecked;
-  delete c.trend;
 }
 
 async function verifyCandidate(c: CandidateReport, ctx: Ctx): Promise<void> {
@@ -637,6 +689,7 @@ async function verifyCandidate(c: CandidateReport, ctx: Ctx): Promise<void> {
         const found = await resolveCompany(cl.authority).catch(() => null);
         cl.registryDomains = found?.company?.domains ?? [];
         cl.parentName = found?.parentName ?? null;
+        cl.registryName = found?.company?.name ?? null;
       }
     c.claims = claims.map((cl): ClaimAssessment => ({
       id: cl.id,
@@ -670,7 +723,16 @@ async function verifyCandidate(c: CandidateReport, ctx: Ctx): Promise<void> {
     const material = claims
       .filter((cl) => cl.materiality !== "low")
       .sort((a, b) => weight(a) - weight(b));
-    if (material.length === 0) return finish(c, "No material claims found in the article.");
+    // Only the KEY_CLAIMS are searched for and decide the story: the headline's news and the next
+    // most important facts; a forecast never is (no one's record yet) unless it is the news. The
+    // other material claims are matched against the evidence those searches found (no searches of
+    // their own), so drafts can still use what it confirms.
+    const key = material
+      .filter((cl) => cl.id === main?.id || cl.basis !== "forecast")
+      .slice(0, KEY_CLAIMS);
+    for (const a of c.claims)
+      if (a.materiality !== "low" && !key.some((cl) => cl.id === a.id)) a.supporting = true;
+    if (key.length === 0) return finish(c, "No material claims found in the article.");
     // Same event as a story already drafted (an earlier run) or confirmed in this run: another
     // publisher's report of it would be a duplicate article, so its searches are saved.
     c.eventKeys = eventKeys(c);
@@ -688,7 +750,7 @@ async function verifyCandidate(c: CandidateReport, ctx: Ctx): Promise<void> {
     c.statusReason = "Collecting official evidence.";
     const domains = new Map<string, DomainCheck>();
     const evidence = new Map<string, Evidence>(); // by URL
-    for (const cl of material) await collectOfficial(c, cl, domains, evidence, ctx);
+    for (const cl of key) await collectOfficial(c, cl, domains, evidence, ctx);
     c.officialSources = [...domains.values()];
     // An official document found while searching for one claim is excerpted for every claim of the
     // same organisation: one results filing holds the profit, revenue and leadership claims alike,
@@ -702,7 +764,7 @@ async function verifyCandidate(c: CandidateReport, ctx: Ctx): Promise<void> {
     // (News stories keep the cross-check: their independent reports count in the draft queue.)
     const allOfficial =
       OFFICIAL_PUBLISHERS.has(c.publisher) &&
-      material.every((cl) =>
+      key.every((cl) =>
         [...evidence.values()].some(
           (e) =>
             e.claimIds.has(cl.id) &&
@@ -712,9 +774,17 @@ async function verifyCandidate(c: CandidateReport, ctx: Ctx): Promise<void> {
         ),
       );
     if (allOfficial)
-      for (const cl of material)
+      for (const cl of key)
         note(cl, "Other outlets", "skipped", "Every claim has a current official document.");
-    else await collectSecondary(c, material, evidence, ctx);
+    else await collectSecondary(c, key, evidence, ctx);
+    for (const cl of material)
+      if (!key.includes(cl))
+        note(
+          cl,
+          "Searches",
+          "skipped",
+          `A supporting detail: only matched against what the ${KEY_CLAIMS} key claims' searches found.`,
+        );
 
     const items = [...evidence.values()];
     items.forEach((e, i) => (e.record.id = `${c.id}-e${i + 1}`));
@@ -726,7 +796,7 @@ async function verifyCandidate(c: CandidateReport, ctx: Ctx): Promise<void> {
     );
     if (items.length === 0) {
       for (const a of c.claims)
-        if (a.materiality !== "low") a.explanation = `No evidence was retrieved. ${NOT_FALSE}`;
+        if (decidesStory(a)) a.explanation = `No evidence was retrieved. ${NOT_FALSE}`;
       return finish(c, "No official or independent evidence was retrieved.");
     }
 
@@ -805,7 +875,7 @@ async function verifyCandidate(c: CandidateReport, ctx: Ctx): Promise<void> {
     );
     c.status = "verification_failed";
     c.statusReason = `${e instanceof FetchError ? e.message : "Verification failed"}. ${NOT_FALSE}`;
-    for (const a of c.claims) if (a.materiality !== "low") a.status = "verification_failed";
+    for (const a of c.claims) if (decidesStory(a)) a.status = "verification_failed";
     c.claimCounts = countClaims(c.claims);
   }
 }
@@ -1413,6 +1483,16 @@ async function readOfficial(
     const own = page ? filedFor(text, cl) : namesFor(`${r.title} ${r.snippet}`, cl);
     if (!own) return false;
   }
+  // SEBI hosts every company's offer documents, orders and notices: one there is this company's
+  // only if it names it (an unread page: its title or snippet). 14 Dec 2026: another issuer's
+  // corrigendum and abridged prospectus were shown as Carlsberg India's official sources.
+  if (
+    isCompany &&
+    !isFiling &&
+    isWithinDomain(host(r.url), SEBI) &&
+    !mentions(page ? text : `${r.title} ${r.snippet}`, cl)
+  )
+    return false;
   // A company's group domain also hosts its subsidiaries (mahindra.com → Mahindra Holidays): a
   // page there that never names this company exactly is another company's, so it isn't collected
   // (or shown) as this company's official source.
@@ -1594,7 +1674,7 @@ export function figuresToCheck(cl: { text: string; figures: readonly string[] })
  * partially_verified if supported only by snippets, secondary news, another organisation's page,
  * a stale page, or with a figure/stage missing; otherwise unverified.
  *
- * Story roll-up (material = high + medium claims): any conflicting → conflicting_evidence;
+ * Story roll-up (key claims only: decidesStory; supporting claims are judged but don't count): any conflicting → conflicting_evidence;
  * all verified → verified; any verified/partial → partially_verified; else unverified.
  * Output that is unparseable or references unknown ids → verification_failed.
  *
@@ -1621,7 +1701,7 @@ export function gate(
   // used to fail the whole story. Only an answer with no usable link at all fails it.
   const valid = links.filter((l) => claimIds.has(l.claimId) && byId.has(l.evidenceId));
   if (links.length > 0 && valid.length === 0) {
-    for (const a of c.claims) if (a.materiality !== "low") a.status = "verification_failed";
+    for (const a of c.claims) if (decidesStory(a)) a.status = "verification_failed";
     c.claimCounts = countClaims(c.claims);
     c.status = "verification_failed";
     c.statusReason = `The AI matching output referenced unknown claims or evidence. ${NOT_FALSE}`;
@@ -1770,7 +1850,7 @@ const outcome = (r: { found: boolean; note: string }) => ({ passed: r.found, not
 
 /** Story status from its material claims (documented on gate()). */
 export function rollUp(c: CandidateReport) {
-  const statuses = c.claims.filter((a) => a.materiality !== "low").map((a) => a.status);
+  const statuses = c.claims.filter(decidesStory).map((a) => a.status);
   const verified = statuses.filter((s) => s === "verified").length;
   if (statuses.includes("conflicting_evidence")) {
     c.status = "conflicting_evidence";
@@ -1778,17 +1858,17 @@ export function rollUp(c: CandidateReport) {
       "An official source contradicts at least one material claim. Kept for editors.";
   } else if (statuses.length > 0 && verified === statuses.length) {
     c.status = "verified";
-    c.statusReason = `All ${statuses.length} material claim(s) confirmed by official sources, figures included.`;
+    c.statusReason = `All ${statuses.length} key claim(s) confirmed by official sources, figures included.`;
   } else if (statuses.some((s) => s === "verified" || s === "partially_verified")) {
     c.status = "partially_verified";
-    const high = c.claims.filter((a) => a.materiality === "high");
+    const high = c.claims.filter((a) => decidesStory(a) && a.materiality === "high");
     c.statusReason =
       high.length > 0 && high.every((a) => a.status === "verified")
         ? `Core verified: all ${high.length} high-importance claim(s) confirmed by official sources, figures included; ${statuses.length - verified} supporting claim(s) only partly supported.`
-        : `${verified} of ${statuses.length} material claim(s) fully verified; the rest have only partial support.`;
+        : `${verified} of ${statuses.length} key claim(s) fully verified; the rest have only partial support.`;
   } else {
     c.status = "unverified";
-    c.statusReason = `No material claim could be established from retrieved evidence. ${NOT_FALSE}`;
+    c.statusReason = `No key claim could be established from retrieved evidence. ${NOT_FALSE}`;
   }
   const { score, reasons } = verificationScore(c);
   c.verificationScore = score;
@@ -1803,7 +1883,7 @@ function countClaims(claims: readonly ClaimAssessment[]): Record<ClaimStatus, nu
     unverified: 0,
     verification_failed: 0,
   };
-  for (const a of claims) if (a.materiality !== "low") counts[a.status]++;
+  for (const a of claims) if (decidesStory(a)) counts[a.status]++;
   return counts;
 }
 

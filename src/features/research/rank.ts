@@ -2,6 +2,7 @@ import "server-only";
 import { FetchError } from "@/lib/safe-fetch";
 import { SCREEN_BATCH_SIZE, screenBatch, type ScreenVerdict } from "./gemini";
 import { GOOGLE_NEWS_FEEDS, googleNewsHeadlines } from "./google-news";
+import { measureTrending } from "./trending";
 import { normalizeCompany } from "./company-name";
 import { RANK_CONFIG as C } from "./rank-config";
 import { passIdFor } from "./operations";
@@ -328,8 +329,14 @@ export function scoreClusters(
 }
 
 /**
- * Step 4c: each lead publisher keeps its best `cap` candidates by rules score (ties → newer), so
- * a busy source can't crowd out the rest and Gemini only screens what earned a place.
+ * Stories whose trending is measured before verification: the ones it may reach (the top 12, and
+ * up to 18 more if it extends). The rest are measured only if drafting needs them.
+ */
+export const TREND_BEFORE_VERIFY = 30;
+
+/**
+ * Step 4c: each lead publisher keeps its best `cap` candidates by rank (ties → newer), so a busy
+ * source can't crowd out the rest: a wider cap before the Gemini screen, perSourceCap after it.
  */
 export function capPerSource(
   ranked: readonly RankedCandidate[],
@@ -374,6 +381,8 @@ export function addTrending(ranked: readonly RankedCandidate[], googleTitles: re
 export type GeminiConfig = { apiKey: string | undefined; model: string };
 
 const MAX_GEMINI_CALLS = 6;
+/** Stories screened per run: one Gemini call kept back for a retry after a crash. */
+const screenLimit = () => (MAX_GEMINI_CALLS - 1) * SCREEN_BATCH_SIZE;
 
 const SEEN_AT = new Intl.DateTimeFormat("en-IN", {
   timeZone: "Asia/Kolkata",
@@ -435,9 +444,14 @@ export async function rankRun(run: ResearchRun, gemini: GeminiConfig): Promise<v
   if (google.failed === GOOGLE_NEWS_FEEDS.length)
     run.warnings.push("Google News couldn't be read, so no story got trending points this run.");
   run.counts.trendingOnGoogle = addTrending(scored, google.titles);
-  const capped = capPerSource(scored, C.perSourceCap);
-  let ranked = capped.kept;
-  run.counts.belowSourceCap = capped.dropped;
+  // Gemini screens first and each publisher's cap comes after: until Dec 2026 the cap of 20 came
+  // first, so the places of the stories Gemini then rejected stayed empty while the publisher's
+  // 21st story was never seen (14 Dec 2026: 75 stories cut unscreened). Screened: each publisher's
+  // best screenPerSource, at most screenLimit() stories in all.
+  let ranked = capPerSource(scored, C.screenPerSource)
+    .kept.sort((a, b) => byRank(a.candidate, b.candidate))
+    .slice(0, screenLimit());
+  const notScreened = scored.length - ranked.length;
 
   if (!gemini.apiKey) {
     run.warnings.push(
@@ -517,12 +531,24 @@ export async function rankRun(run: ResearchRun, gemini: GeminiConfig): Promise<v
       c.rankReasons.push(`Gemini: ${v.reason}`);
       c.screenedBy = "rules+gemini";
       c.verifiable = v.verifiable;
+      if (v.subject?.trim()) c.subject = { name: v.subject.trim(), kind: v.subjectKind ?? "other" };
       return true;
     });
   }
 
-  run.candidates = ranked.map((r) => r.candidate).sort(byRank);
+  const capped = capPerSource(ranked, C.perSourceCap);
+  run.counts.belowSourceCap = notScreened + capped.dropped;
+  run.candidates = capped.kept.map((r) => r.candidate).sort(byRank);
   run.candidates.forEach((c, i) => (c.rank = i + 1));
   run.counts.uniqueCandidates = run.candidates.length;
+  // How much the stories verification may reach are trending on Google: it checks the most-read
+  // first, so the run's limited searches go to what readers are looking for (trending.ts).
+  run.stageDetail = "Measuring how much the top stories are trending";
+  const likely = [...run.candidates]
+    .sort(
+      (a, b) => Number(b.verifiable === true) - Number(a.verifiable === true) || a.rank - b.rank,
+    )
+    .slice(0, TREND_BEFORE_VERIFY);
+  run.counts.trendMeasured = await measureTrending(run, likely).catch(() => 0);
   run.timings.push({ stage: "rank", ms: Date.now() - rankStarted });
 }

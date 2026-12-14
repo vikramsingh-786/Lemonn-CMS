@@ -51,8 +51,13 @@ export const RANK_CONFIG = {
    * announcement bonus (a preview or tip about results is not the announcement itself).
    */
 
-  /** Each lead publisher keeps only its best this-many candidates by rules score. */
+  /**
+   * Each lead publisher keeps only its best this-many candidates, after the Gemini screen (so a
+   * place freed by an opinion piece or preview goes to its next real news story).
+   */
   perSourceCap: 20,
+  /** Each publisher's best this-many by rules score are screened by Gemini (then perSourceCap). */
+  screenPerSource: 40,
 
   /** [max age in hours, points], first match wins. */
   recency: [

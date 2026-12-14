@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { prepareStoryVerification } from "@/features/research/pipeline";
 import type { CandidateReport, ResearchRun } from "@/features/research/types";
-import { verifyOrder } from "@/features/research/verify";
+import { beginVerifyPass, checkedAutomatically, verifyOrder } from "@/features/research/verify";
+import type { ServerEnv } from "@/lib/env";
 import { candidate } from "./fixtures";
 
 const story = (rank: number, headline: string, verifiable = true): CandidateReport =>
@@ -21,9 +22,10 @@ describe("verifyOrder", () => {
       story(16, "Unverifiable market move", false),
     ];
     const order = verifyOrder({ candidates: [...others, ...results] }, 12).map((c) => c.rank);
-    expect(order.slice(0, 12).filter((r) => r <= 10)).toEqual([1, 2, 3, 4, 5, 6]);
-    expect(order.slice(0, 12)).toEqual(expect.arrayContaining([11, 12, 13, 14, 15, 16]));
-    expect(order.slice(12)).toEqual([7, 8, 9, 10]); // waiting, still in rank order
+    // Five other checkable stories: results fill the places left, the unverifiable one never does.
+    expect(order.slice(0, 12).filter((r) => r <= 10)).toEqual([1, 2, 3, 4, 5, 6, 7]);
+    expect(order.slice(0, 12)).toEqual(expect.arrayContaining([11, 12, 13, 14, 15]));
+    expect(order.slice(12)).toEqual([8, 9, 10, 16]); // waiting, the unverifiable one last
   });
 
   it("fills the places with results when there aren't enough other stories", () => {
@@ -34,6 +36,49 @@ describe("verifyOrder", () => {
       (c) => c.rank,
     );
     expect(order.slice(0, 6)).toEqual([1, 2, 3, 9, 4, 5]);
+  });
+});
+
+describe("verifyOrder by trending", () => {
+  const trend = (score: number) => ({ googlePublishers: score, googleTrends: false, score });
+
+  it("checks the most trending verifiable stories first, unmeasured after, rank breaking ties", () => {
+    const a = { ...story(1, "Infosys wins deal"), trend: trend(2) };
+    const b = { ...story(2, "Sebi bars X"), trend: trend(14) };
+    const c = story(3, "RBI cancels licence"); // not measured
+    const d = { ...story(4, "Tata Steel appoints CFO"), trend: trend(14) };
+    const e = { ...story(5, "Market rally", false), trend: trend(40) };
+    const order = verifyOrder({ candidates: [a, b, c, d, e] }, 5).map((s) => s.rank);
+    expect(order).toEqual([2, 4, 1, 3, 5]);
+  });
+});
+
+describe("stories Gemini judged unverifiable", () => {
+  it("are never in the verified places, even with places to spare", () => {
+    const order = verifyOrder(
+      { candidates: [story(1, "Infosys shares jump 4%", false), story(2, "Sebi bars X")] },
+      12,
+    );
+    expect(order.map((c) => c.rank)).toEqual([2, 1]);
+    expect(checkedAutomatically(order[1]!)).toBe(false);
+  });
+
+  it("are still checked when a regulator's or exchange's own feed published them", () => {
+    const own = candidate({ id: "o", rank: 3, verifiable: false, publisher: "RBI" });
+    expect(checkedAutomatically(own)).toBe(true);
+    expect(checkedAutomatically({ verifiable: undefined, publisher: "Mint" })).toBe(true);
+  });
+
+  it("are not queued when a pass starts; the editor is told how to check one", () => {
+    const run = {
+      candidates: [story(1, "Infosys shares jump 4%", false), story(2, "Sebi bars X")],
+      counts: { searchesUsed: 0, aiCallsUsed: 0 },
+    } as unknown as ResearchRun;
+    beginVerifyPass(run, { NEWS_RESEARCH_MAX_VERIFY: 12 } as ServerEnv);
+    const [shares, sebi] = run.candidates;
+    expect(sebi!.status).toBe("queued");
+    expect(shares!.status).toBe("not_processed");
+    expect(shares!.statusReason).toMatch(/Verify this story/);
   });
 });
 

@@ -1408,6 +1408,7 @@ function FactSheet({ context }: { context: ArticleContext }) {
                 )}
               >
                 {CLAIM_LABEL[a.status]}
+                {a.supporting && " · supporting detail"}
               </span>
               <p className="mt-0.5 text-foreground">{a.claim}</p>
               {links.map((e) => (

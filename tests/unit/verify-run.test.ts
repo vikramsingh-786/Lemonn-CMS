@@ -318,6 +318,14 @@ describe("the draft minimum", () => {
     const status = Object.fromEntries(run.candidates.map((c) => [c.id, c.status]));
     expect(status).toEqual({ c2: "verification_failed", c1: "verified", c3: "verified" });
   });
+  it("checks a story Gemini judged unverifiable only after the others, while below the minimum", async () => {
+    const run = makeRun();
+    run.candidates[0]!.verifiable = false; // c1 first by rank, but judged unverifiable
+    await verifyAll(run, { ...env, NEWS_RESEARCH_MAX_VERIFY: 1 });
+    const order = vi.mocked(gemini.extractClaims).mock.calls.map(([s]) => s.headline);
+    expect(order[order.length - 1]).toBe(run.candidates[0]!.headline); // checked last
+    expect(run.candidates[0]!.status).toBe("verified"); // still a backup towards DRAFT_MIN
+  });
 });
 
 describe("verification steps (mocked providers)", () => {
