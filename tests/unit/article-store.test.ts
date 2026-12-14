@@ -214,7 +214,7 @@ describe.skipIf(!hasDb)("article store (PostgreSQL)", () => {
       vi.unstubAllEnvs();
     });
 
-    const gemini = (fields: Record<string, string>) =>
+    const gemini = (fields: Record<string, unknown>) =>
       vi.fn(async () =>
         Response.json({
           candidates: [{ content: { parts: [{ text: JSON.stringify(fields) }] } }],
@@ -222,20 +222,15 @@ describe.skipIf(!hasDb)("article store (PostgreSQL)", () => {
         }),
       );
 
-    it("rewrites what the failing checks point at, re-checks it, and saves nothing", async () => {
+    it("rewrites only the sentence a failing check points at, re-checks it, and saves nothing", async () => {
       vi.stubEnv("GEMINI_API_KEY", "test-key");
       const a = (await store.articleForDraft(await makeRun(), "c1", userId))!;
       const invented = {
         ...fieldsOf(a),
         body: a.body + " Analysts expect revenue of Rs 9,999 crore.",
       };
-      const fetch = gemini({
-        headline: a.headline,
-        summary: a.summary,
-        body: a.body,
-        seoTitle: a.seoTitle,
-        seoDescription: a.seoDescription,
-      });
+      // The AI removes the sentence: nothing in the evidence says it.
+      const fetch = gemini({ fixes: [{ id: "S1", text: "" }] });
       vi.stubGlobal("fetch", fetch);
       const result = await fixArticle(a.id, { ...invented, checks: ["figures"] });
       expect(result).toMatchObject({
@@ -245,12 +240,19 @@ describe.skipIf(!hasDb)("article store (PostgreSQL)", () => {
         fields: { body: a.body.trim(), category: a.category },
       });
       expect(result.ok && result.checks.find((c) => c.check === "figures")?.passed).toBe(true);
-      // The problem and the story's evidence went to Gemini.
-      const sent = JSON.parse(
-        JSON.parse((fetch.mock.calls[0] as unknown as [string, { body: string }])[1].body)
-          .contents[0].parts[0].text,
+      // Only that sentence, its problem and the story's evidence went to Gemini, thinking little.
+      const request = JSON.parse(
+        (fetch.mock.calls[0] as unknown as [string, { body: string }])[1].body,
       );
-      expect(sent.problems).toEqual([{ check: "figures", note: expect.stringContaining("9,999") }]);
+      expect(request.generationConfig.thinkingConfig).toEqual({ thinkingLevel: "LOW" });
+      const sent = JSON.parse(request.contents[0].parts[0].text);
+      expect(sent.sentences).toEqual([
+        {
+          id: "S1",
+          text: "Analysts expect revenue of Rs 9,999 crore.",
+          problems: [expect.stringContaining("9,999")],
+        },
+      ]);
       expect(sent.claims[0]).toMatchObject({
         status: "verified",
         figures: ["52%", "Rs 1,377 crore"],
@@ -276,11 +278,7 @@ describe.skipIf(!hasDb)("article store (PostgreSQL)", () => {
         body: a.body + " Analysts expect revenue of Rs 9,999 crore.",
       };
       const fetch = gemini({
-        headline: a.headline,
-        summary: a.summary,
-        body: invented.body,
-        seoTitle: a.seoTitle,
-        seoDescription: a.seoDescription,
+        fixes: [{ id: "S1", text: "Analysts expect revenue of Rs 9,999 crore." }],
       });
       vi.stubGlobal("fetch", fetch);
       expect(await fixArticle(a.id, { ...invented, checks: ["figures"] })).toMatchObject({
@@ -289,6 +287,22 @@ describe.skipIf(!hasDb)("article store (PostgreSQL)", () => {
         remaining: ["figures"],
       });
       expect(fetch).toHaveBeenCalledTimes(2);
+    });
+
+    it("reports a failed AI call at once instead of retrying past the time limit", async () => {
+      vi.stubEnv("GEMINI_API_KEY", "test-key");
+      const a = (await store.articleForDraft(await makeRun(), "c1", userId))!;
+      const invented = {
+        ...fieldsOf(a),
+        body: a.body + " Analysts expect revenue of Rs 9,999 crore.",
+      };
+      const fetch = vi.fn(async () => new Response("busy", { status: 503 }));
+      vi.stubGlobal("fetch", fetch);
+      expect(await fixArticle(a.id, { ...invented, checks: ["figures"] })).toMatchObject({
+        ok: false,
+        status: 502,
+      });
+      expect(fetch).toHaveBeenCalledTimes(1);
     });
 
     it("refuses when nothing fails, without a key, and for an approved article", async () => {

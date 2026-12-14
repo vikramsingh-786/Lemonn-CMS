@@ -2,7 +2,7 @@ import { fixArticle } from "@/features/articles/fix";
 import type { ArticleFixResponse } from "@/features/articles/types";
 import { requireApi } from "@/lib/auth";
 
-/** Up to two Gemini rewrites (60 s each) and the checks. */
+/** Fix with AI: its own 115 s budget (fix.ts), so it ends before this limit and never 504s. */
 export const maxDuration = 150;
 
 const NO_STORE = { "Cache-Control": "no-store" };
