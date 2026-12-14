@@ -48,7 +48,7 @@ export function ResearchDetails({
     void load(runId);
   }, [load, runId]);
 
-  // Opened from "Drafts" on /articles (#articles): the section exists only once the run has loaded.
+  // A link to #articles (the drafts): the section exists only once the run has loaded.
   const loaded = run !== null;
   useEffect(() => {
     if (loaded && window.location.hash === "#articles")
