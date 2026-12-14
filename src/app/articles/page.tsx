@@ -1,7 +1,8 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
 import { AppShell } from "@/components/layout/app-shell";
-import { ArticlesList, isListFilter } from "@/features/articles/articles-list";
+import { ArticlesList } from "@/features/articles/articles-list";
+import { isListFilter } from "@/features/articles/list-view";
 import { RunCards } from "@/features/articles/run-cards";
 import { listArticles } from "@/features/articles/store";
 import { requireUser } from "@/lib/auth";

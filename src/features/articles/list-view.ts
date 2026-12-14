@@ -6,6 +6,15 @@ import type { ArticleSummary } from "./types";
  */
 export type ListView = "draft" | "to_send" | "sent" | "rejected";
 
+/**
+ * A /articles filter, as named in ?view= links. Here, not in the list (a client module): the
+ * page reads ?view= on the server, and a server can't call a client module's function (until
+ * Dec 2026 every ?view= link crashed with "This page couldn't load").
+ */
+export function isListFilter(value: string): value is ListView | "all" {
+  return ["all", "draft", "to_send", "sent", "rejected"].includes(value);
+}
+
 export function listView(
   a: Pick<ArticleSummary, "status" | "needsSend" | "wordpressStatus">,
 ): ListView {
