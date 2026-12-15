@@ -124,3 +124,19 @@ describe("sectionOf", () => {
     expect(sectionOf("Market reaction")).toBeNull();
   });
 });
+
+describe("empty sections and unanswered FAQs", () => {
+  it("names a heading with nothing under it and FAQ questions without answers", () => {
+    const body = model
+      .replace(
+        /## Background\n\n[\s\S]*?\n\n## Why it matters/,
+        "## Background\n\n## Why it matters",
+      )
+      .replace(/(### What is a green shoe option\?)\n\n[^\n]+/, "$1")
+      .replace(/(### What is the BSE Bond-EBP platform\?)\n\n[^\n]+/, "$1");
+    expect(bodyFormatProblems(body)).toEqual([
+      "empty sections: Background",
+      "2 FAQ questions without an answer",
+    ]);
+  });
+});

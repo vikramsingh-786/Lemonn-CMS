@@ -93,3 +93,24 @@ describe("applySentenceFixes", () => {
     expect(applySentenceFixes(fields, spans, [])).toEqual(fields);
   });
 });
+
+describe("never empties a paragraph", () => {
+  it("keeps a sentence that is its paragraph's only text, even when the fix removes it", () => {
+    const f = {
+      ...fields,
+      body: "## Background\n\nNBFCs lend money.\n\n## FAQs\n\n### What is an NBFC?\n\nA lender. It is regulated.",
+    };
+    const spans = sentencesToFix(
+      [failed("traceable", ["NBFCs lend money.", "It is regulated."])],
+      f,
+    )!;
+    const out = applySentenceFixes(
+      f,
+      spans,
+      spans.map((s) => ({ id: s.id, text: "" })),
+    );
+    expect(out.body).toBe(
+      "## Background\n\nNBFCs lend money.\n\n## FAQs\n\n### What is an NBFC?\n\nA lender.",
+    );
+  });
+});

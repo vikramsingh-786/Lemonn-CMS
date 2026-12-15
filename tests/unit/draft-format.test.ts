@@ -237,3 +237,24 @@ describe("SEO title follows the headline", () => {
     expect(lengths.note).toContain("SEO title differs from the headline");
   });
 });
+
+describe("tracing Background, What's next and FAQ answers", () => {
+  it("leaves their general sentences out, but still traces one with a figure", () => {
+    const body = [
+      "Intro.",
+      "## Background",
+      "Non-convertible debentures are debt instruments that cannot become shares.",
+      "The company raised Rs 999 crore in 2019.",
+      "## What's next",
+      "Listing on an exchange usually follows such an allotment.",
+      "## FAQs",
+      "### What is a green shoe option?",
+      "It lets an issuer accept more money than the base issue.",
+    ].join("\n\n");
+    const prose = proseForTrace(body);
+    expect(prose).not.toContain("debt instruments");
+    expect(prose).not.toContain("usually follows");
+    expect(prose).not.toContain("base issue");
+    expect(prose).toContain("Rs 999 crore");
+  });
+});

@@ -170,5 +170,18 @@ export function bodyFormatProblems(body: string): string[] {
     (a, b) => BODY_SECTIONS.indexOf(a as BodySection) - BODY_SECTIONS.indexOf(b as BodySection),
   );
   if (order.join("|") !== sorted.join("|")) problems.push("sections out of order");
+
+  // A heading with nothing under it, and an FAQ question without its answer.
+  const empty: string[] = [];
+  let unanswered = 0;
+  lines.forEach((line, i) => {
+    const next = lines.slice(i + 1).find((l) => l.trim());
+    const h2 = /^##\s+(.*)$/.exec(line);
+    if (h2 && (!next || /^##\s/.test(next))) empty.push(h2[1]!.trim());
+    if (/^###\s/.test(line) && (!next || /^#{2,3}\s/.test(next))) unanswered++;
+  });
+  if (empty.length) problems.push(`empty sections: ${empty.join(", ")}`);
+  if (unanswered)
+    problems.push(`${unanswered} FAQ question${unanswered === 1 ? "" : "s"} without an answer`);
   return problems;
 }
