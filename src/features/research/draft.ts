@@ -25,7 +25,9 @@ import {
 
 const CONCURRENCY = 2;
 /** Per drafting pass, retries included. */
-const MAX_GEMINI_CALLS = 16; // 5 drafts, backups and retries, plus the duplicate check
+// 5 drafts and 3 backups, each possibly drafted twice (a missing section or FAQ answer: draftOne),
+// plus the duplicate check and a retry after a crash. 16 until Dec 2026, before the second draft.
+const MAX_GEMINI_CALLS = 24;
 // Counted from the first drafting step; steps of CONCURRENCY drafts run back to back. A draft takes
 // about 2 minutes (4 Dec 2026: 5 drafts in 290 s), so 10 need about 10 minutes.
 const TIME_LIMIT_MS = 20 * 60_000;

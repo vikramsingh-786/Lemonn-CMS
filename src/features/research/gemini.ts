@@ -484,9 +484,9 @@ export async function matchEvidence(
 
 /* ---------- Step 6a: duplicate check before drafting ---------- */
 
-const DUPLICATE_PROMPT = `You check a financial news desk's list of stories about to be written, so no event is written up twice.
+const DUPLICATE_PROMPT = `You check a financial news desk's list of stories about to be checked or written, so no event is written up twice.
 
-The user message is JSON: {stories:[{id, headline, organisation, mainClaim}], recent:[{id, headline}]}. "stories" are about to be drafted; "recent" are headlines of articles already written in the last few days. ${UNTRUSTED}
+The user message is JSON: {stories:[{id, headline, organisation, mainClaim}], recent:[{id, headline}]}. "stories" are about to be checked or drafted; "recent" are headlines of articles already written in the last few days. mainClaim is "" when the story's claims are not read yet: judge from the headline and organisation then. ${UNTRUSTED}
 
 Return duplicates: one entry for each story in "stories" that reports the SAME EVENT as another story in "stories" or as a "recent" article, with
 - id: the story's id
@@ -504,7 +504,7 @@ const duplicateSchema = z.object({
 });
 export type DuplicateVerdict = z.infer<typeof duplicateSchema>;
 
-/** Which stories about to be drafted report the same event as another one (reasoning model). */
+/** Which stories about to be verified or drafted report the same event as another one. */
 export async function findDuplicateStories(
   input: {
     stories: { id: string; headline: string; organisation: string; mainClaim: string }[];

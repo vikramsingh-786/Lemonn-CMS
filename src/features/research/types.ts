@@ -254,6 +254,12 @@ export type CandidateReport = {
    * AI duplicate check): if that story's draft fails, this one is released to be drafted instead.
    */
   coveredBy?: string;
+  /**
+   * Set aside before verification by the AI duplicate check (verify-dedup.ts): the story in this
+   * run reporting the same event, verified instead. If that one can't be drafted, this one is
+   * queued for verification again.
+   */
+  aiDuplicateOf?: string;
   /** The AI duplicate check before drafting has seen this story (draft-dedup.ts). */
   dedupChecked?: boolean;
   /**
@@ -446,6 +452,8 @@ export type ResearchRun = {
     tavilyOut?: string;
     /** Searches one story may use: an even share of the pass's budget (storySearchCap). */
     storyCap?: number;
+    /** The AI duplicate check before verification (verify-dedup.ts) is still to run this pass. */
+    dedupPending?: boolean;
     /** Hosts that timed out this pass: not read again until the next pass (verify.ts fetchPage). */
     slowHosts?: string[];
   };
