@@ -1,5 +1,5 @@
 /**
- * Roles and what they may do. Admins change roles on /admin/users (or User.role in the
+ * Roles and what they may do. Admins change roles on /settings/users (or User.role in the
  * database). Unknown values count as "user" (read-only).
  */
 export const ROLES = ["admin", "team", "user"] as const;

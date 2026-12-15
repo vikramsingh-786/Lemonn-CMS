@@ -23,7 +23,7 @@ const DEFAULT_TOPIC: Record<OfficialFeed["source"], string> = {
   nse: "Company announcements",
 };
 
-/** The four official sources as admins see them on /admin/sources (each on unless switched off). */
+/** The four official sources as admins see them on /settings/sources (each on unless switched off). */
 export const OFFICIAL_SOURCES: readonly {
   id: string;
   source: OfficialFeed["source"];
@@ -181,7 +181,7 @@ export function officialItems(
 
 /**
  * Discovery from the official feeds (SEBI, RBI, NSE, BSE; each unless an admin switched it off on
- * /admin/sources, and the exchanges unless OFFICIAL_FEEDS_EXCHANGES=0): the
+ * /settings/sources, and the exchanges unless OFFICIAL_FEEDS_EXCHANGES=0): the
  * feeds are read (at most every 15 minutes), and their important entries in the run's window join
  * the news sites' stories, so a filing or decision can be found before any site reports it.
  * Returns the routine entries (as off-topic). A failure only means no official stories this run.

@@ -171,12 +171,23 @@ describe("FAQ count (at least 5)", () => {
   });
 
   it("flags FAQs and key takeaways other than 5 under lengths (advice only, never blocking)", () => {
+    // The body format's other sections (body-format.ts), around 520 words of text.
+    const prose = `${"word ".repeat(100)}\n\n${[
+      "What happened",
+      "Key details",
+      "Background",
+      "Why it matters",
+      "What it means for investors",
+      "What's next",
+    ]
+      .map((h) => `## ${h}\n\n${"word ".repeat(70)}`)
+      .join("\n\n")}`;
     const takeaways = (n: number) =>
       `## Key takeaways\n\n${Array.from({ length: n }, (_, i) => `- Point ${i + 1}.`).join("\n")}`;
     const draft = {
       headline: "H",
       summary: "S.",
-      body: `${"word ".repeat(520)}\n\n${takeaways(5)}\n\n## FAQs\n\n${faq(3)}`,
+      body: `${prose}\n\n${takeaways(5)}\n\n## FAQs\n\n${faq(3)}`,
       seoTitle: "H",
       seoDescription: "D",
       tags: ["a", "b"],
@@ -187,9 +198,9 @@ describe("FAQ count (at least 5)", () => {
       runDraftChecks({ ...draft, body: b }, ctx).find((c) => c.check === "lengths")!;
     expect(lengths(draft.body).note).toContain("3 FAQs (5 needed)");
     expect(lengths(draft.body).note).not.toContain("takeaways");
-    const good = `${"word ".repeat(520)}\n\n${takeaways(5)}\n\n## FAQs\n\n${faq(5)}`;
+    const good = `${prose}\n\n${takeaways(5)}\n\n## FAQs\n\n${faq(5)}`;
     expect(lengths(good).passed).toBe(true);
-    expect(lengths(`${"word ".repeat(520)}\n\n${takeaways(3)}\n\n## FAQs\n\n${faq(6)}`).note).toBe(
+    expect(lengths(`${prose}\n\n${takeaways(3)}\n\n## FAQs\n\n${faq(6)}`).note).toBe(
       "6 FAQs (5 needed); 3 key takeaways (5 needed)",
     );
   });

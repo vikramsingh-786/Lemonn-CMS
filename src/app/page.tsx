@@ -1,5 +1,5 @@
 import { Suspense } from "react";
-import { articleCounts, listUnreviewedDrafts } from "@/features/articles/store";
+import { homeArticles, listUnreviewedDrafts } from "@/features/articles/store";
 import { AppShell } from "@/components/layout/app-shell";
 import { Dashboard } from "@/features/dashboard/dashboard";
 import { nextSlot } from "@/features/research/schedule";
@@ -12,9 +12,9 @@ async function Home() {
   const env = workerEnv();
   const worker = env.RESEARCH_DRIVER === "worker";
   const next = worker ? nextSlot(new Date(), env.RESEARCH_SCHEDULE) : null;
-  const [defaultSources, counts, unreviewed] = await Promise.all([
+  const [defaultSources, articles, unreviewed] = await Promise.all([
     configuredSources(),
-    articleCounts(),
+    homeArticles(),
     listUnreviewedDrafts(),
   ]);
   return (
@@ -22,8 +22,9 @@ async function Home() {
       user={user}
       defaultSources={defaultSources}
       background={{ worker, nextRun: next && `${next.time} IST ${next.day}` }}
-      counts={counts}
+      counts={articles.counts}
       unreviewed={unreviewed}
+      queue={{ editing: articles.editing, toSend: articles.toSend }}
     />
   );
 }

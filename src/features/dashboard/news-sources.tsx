@@ -114,7 +114,7 @@ export function NewsSources({
             page; they reset when the page reloads. Scheduled runs always use the defaults.{" "}
             {canManage && (
               <Link
-                href="/admin/sources"
+                href="/settings/sources"
                 className="font-medium text-foreground underline-offset-2 hover:underline"
               >
                 Change the defaults

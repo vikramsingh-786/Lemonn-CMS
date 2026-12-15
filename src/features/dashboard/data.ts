@@ -3,7 +3,7 @@ export type NewsSource = {
   name: string;
   /** Starting URL only — not a feed or extraction endpoint. Research searches this domain via Tavily; it is never crawled. */
   url: string;
-  /** On by default when an admin hasn't chosen (admins choose on /admin/sources). */
+  /** On by default when an admin hasn't chosen (admins choose on /settings/sources). */
   enabled: boolean;
   /** Why an editor might leave it off, shown beside the switch. */
   note?: string;
@@ -15,7 +15,7 @@ export function sourceDomain(source: Pick<NewsSource, "url">): string {
 }
 
 // The eight news sites research reads (and four official sources: official-discovery.ts). Admins
-// switch any on or off on /admin/sources (a choice there overrides `enabled`).
+// switch any on or off on /settings/sources (a choice there overrides `enabled`).
 // Discovery reads a source's news sitemap and searches it with Tavily only when it has none or the
 // sitemap fails (each run's source coverage says which). Regulators' and exchanges' own feeds are
 // read as well (official-discovery.ts).

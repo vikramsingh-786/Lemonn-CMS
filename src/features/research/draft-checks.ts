@@ -1,3 +1,4 @@
+import { bodyFormatProblems } from "./body-format";
 import { checkFigure } from "./figures";
 import type { DraftCheck } from "./types";
 
@@ -238,6 +239,8 @@ export function runDraftChecks(draft: DraftText, ctx: CheckContext): DraftCheck[
       `${draft.tags.length} tags (${L.tagsMin}–${L.tagsMax})`,
     faqs !== L.faqs && `${faqs} FAQs (${L.faqs} needed)`,
     takeaways !== L.takeaways && `${takeaways} key takeaways (${L.takeaways} needed)`,
+    // The one body format lemonn-website renders (body-format.ts).
+    ...bodyFormatProblems(draft.body).map((p) => `body format: ${p}`),
   ].filter((x): x is string => typeof x === "string");
 
   return [

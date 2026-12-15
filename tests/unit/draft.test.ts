@@ -255,9 +255,19 @@ describe("drafting with verification's warnings, claim basis and dates", () => {
   });
   const sentence =
     "NHAI has issued a letter of intent to Larsen & Toubro for a Rs 2,500 crore project, the company told the exchanges in a filing.";
-  // Inside the body's word range (DRAFT_LIMITS), with the 5 key takeaways and 5 FAQs the prompt
-  // asks for.
-  const body = `${`${sentence} `.repeat(14)}\n\n## Key takeaways\n\n${`- ${sentence}\n`.repeat(5)}\n## FAQs\n\n${[
+  // Inside the body's word range (DRAFT_LIMITS), in the body format, with the 5 key takeaways and
+  // 5 FAQs the prompt asks for.
+  const sections = [
+    "What happened",
+    "Key details",
+    "Background",
+    "Why it matters",
+    "What it means for investors",
+    "What's next",
+  ]
+    .map((h) => `## ${h}\n\n${sentence} ${sentence}`)
+    .join("\n\n");
+  const body = `${sentence} ${sentence}\n\n${sections}\n\n## Key takeaways\n\n${`- ${sentence}\n`.repeat(5)}\n## FAQs\n\n${[
     "What did NHAI issue?",
     "Who received it?",
     "How large is the project?",

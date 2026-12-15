@@ -62,7 +62,7 @@ All variables are server-only. Validate new ones with Zod on the server and add 
   each deploy; it applies committed migrations only.
 - First admin: `node scripts/add-user.mjs you@example.com "Your Name" admin` (uses `DATABASE_URL`,
   asks for the password). There is no self sign-up: after that, admins add people and change
-  roles on `/admin/users`.
+  roles on `/settings/users`.
   Role changes apply on the next request; no sign-out needed.
 - The generated client lives in `src/generated/prisma` and is not committed.
 

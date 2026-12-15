@@ -65,7 +65,7 @@ export async function RunCards() {
                   ` · ${Number(r.approved)} approved · ${Number(r.sent)} in WordPress`}
               </p>
               <Link
-                href={`/research/${r.id}?from=articles#articles`}
+                href={`/articles/runs/${r.id}`}
                 className={`${buttonVariants({ variant: "outline", size: "sm" })} w-fit`}
               >
                 <FileText aria-hidden />

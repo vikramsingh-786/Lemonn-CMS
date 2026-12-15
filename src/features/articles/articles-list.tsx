@@ -3,10 +3,11 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ArrowRight, FileText, ImageIcon, Send, TriangleAlert } from "lucide-react";
+import { ArrowRight, Clock, FileText, ImageIcon, Search, Send, TriangleAlert } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
+import { ageOf } from "@/features/dashboard/article-queue";
 import { formatIst } from "@/features/dashboard/format";
 import { cn } from "@/lib/utils";
 import { listView, type ListView } from "./list-view";
@@ -30,11 +31,6 @@ const FILTERS: { value: ListView | "all"; label: string; empty: string }[] = [
   { value: "sent", label: "In WordPress", empty: "No article has been sent to WordPress yet." },
   { value: "rejected", label: "Rejected", empty: "No rejected articles." },
 ];
-
-/** A /articles filter, as named in ?view= links. */
-export function isListFilter(value: string): value is ListView | "all" {
-  return FILTERS.some((f) => f.value === value);
-}
 
 /**
  * Every edited article across research runs, newest edit first, filterable by where it stands:
@@ -64,6 +60,7 @@ export function ArticlesList({
   wordpress?: "browser" | "server" | "not_configured";
 }) {
   const [filter, setFilter] = useState<ListView | "all">(initialFilter);
+  const [query, setQuery] = useState("");
   const [confirming, setConfirming] = useState(false);
   const [progress, setProgress] = useState<{ done: number; total: number } | null>(null);
   const [report, setReport] = useState<Report | null>(null);
@@ -182,7 +179,10 @@ export function ArticlesList({
     });
     router.refresh();
   }
-  const visible = filter === "all" ? articles : articles.filter((a) => listView(a) === filter);
+  const words = query.toLowerCase().split(/\s+/).filter(Boolean);
+  const visible = (
+    filter === "all" ? articles : articles.filter((a) => listView(a) === filter)
+  ).filter((a) => words.every((w) => `${a.headline} ${a.category}`.toLowerCase().includes(w)));
   const count = (f: ListView | "all") =>
     f === "all" ? articles.length : articles.filter((a) => listView(a) === f).length;
 
@@ -259,6 +259,20 @@ export function ArticlesList({
             )}
           </div>
         </div>
+        <label className="relative block max-w-md">
+          <span className="sr-only">Search articles</span>
+          <Search
+            aria-hidden
+            className="pointer-events-none absolute top-1/2 left-3.5 size-4 -translate-y-1/2 text-muted-foreground"
+          />
+          <input
+            type="search"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder="Search by headline or category"
+            className="pill-inset h-10 w-full rounded-full bg-background/60 pr-4 pl-10 text-sm placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+          />
+        </label>
         {report && (
           <div
             role={report.kind === "error" ? "alert" : "status"}
@@ -292,12 +306,18 @@ export function ArticlesList({
             <FileText aria-hidden className="size-5" />
           </span>
           <h2 className="mt-3 text-sm font-semibold">
-            {articles.length === 0 ? "No articles yet" : "Nothing in this view"}
+            {articles.length === 0
+              ? "No articles yet"
+              : words.length > 0
+                ? "No article matches"
+                : "Nothing in this view"}
           </h2>
           <p className="mt-1 max-w-sm text-sm text-muted-foreground">
             {articles.length === 0
               ? "Open a draft from the Dashboard and press Review; it appears here as an article."
-              : FILTERS.find((f) => f.value === filter)?.empty}
+              : words.length > 0
+                ? "Try fewer or different words."
+                : FILTERS.find((f) => f.value === filter)?.empty}
           </p>
         </div>
       ) : (
@@ -336,11 +356,21 @@ export function ArticlesList({
                     {images && a.status === "ready" && a.oldImage && (
                       <Badge variant="outline">Old image style</Badge>
                     )}
-                    <span className="text-muted-foreground">
+                    <span
+                      className="text-muted-foreground"
+                      title={formatIst(a.approvedAt ?? a.updatedAt)}
+                      suppressHydrationWarning
+                    >
                       {a.approvedAt
-                        ? `Approved ${formatIst(a.approvedAt)} by ${a.approvedByName ?? "a removed account"}`
-                        : `Edited ${formatIst(a.updatedAt)}${a.updatedByName ? ` by ${a.updatedByName}` : ""}`}
+                        ? `Approved ${ageOf(a.approvedAt).label} by ${a.approvedByName ?? "a removed account"}`
+                        : `Edited ${ageOf(a.updatedAt).label}${a.updatedByName ? ` by ${a.updatedByName}` : ""}`}
                     </span>
+                    {a.needsSend && a.approvedAt && ageOf(a.approvedAt).stale && (
+                      <Badge variant="warning">
+                        <Clock aria-hidden className="size-3" />
+                        Over a day old: still news?
+                      </Badge>
+                    )}
                   </div>
                   <p className="mt-1.5 line-clamp-2 font-medium">{a.headline}</p>
                 </div>

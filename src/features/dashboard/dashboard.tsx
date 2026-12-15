@@ -2,23 +2,24 @@
 
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { ArrowRight } from "lucide-react";
-import type { ArticleCounts, UnreviewedDraft } from "@/features/articles/types";
+import { useRouter } from "next/navigation";
+import { ArrowRight, CircleCheck } from "lucide-react";
+import type { ArticleCounts, ArticleSummary, UnreviewedDraft } from "@/features/articles/types";
 import type { ConfiguredSource } from "@/features/research/types";
 import { can, type SessionUser } from "@/lib/roles";
-import { ArticleReview } from "./article-review";
+import { ArticleQueue } from "./article-queue";
 import { DashboardSummary } from "./dashboard-summary";
 import { NewsSources } from "./news-sources";
 import { ResearchControls } from "./research-controls";
+import { QuickLinks } from "./quick-links";
 import { ResearchPanel } from "./research-panel";
 import { UnreviewedDrafts } from "./unreviewed-drafts";
 import { useResearchRun } from "./use-research-run";
-import { useRunArticles } from "./use-run-articles";
 
 /**
- * Home: start research, follow its progress, and review the final drafts. The internal details
- * (discovered and ranked stories, verification) live on /research/[runId]. Approved articles go
- * to WordPress from /articles; the cards at the top count them across every run.
+ * Home: what needs the editor now (drafts nobody opened, articles in editing, approved ones
+ * waiting for WordPress, each with one action) and starting research. A run's own pages are
+ * /runs/[runId], its drafts /articles/runs/[runId]; the cards at the top count across every run.
  */
 export function Dashboard({
   user,
@@ -26,6 +27,7 @@ export function Dashboard({
   background = { worker: false, nextRun: null },
   counts = { editing: 0, toSend: 0, sentToday: 0 },
   unreviewed = [],
+  queue = { editing: [], toSend: [] },
 }: {
   user: SessionUser;
   /** Every source, on or off as an admin chose; the switches start from this. */
@@ -36,7 +38,10 @@ export function Dashboard({
   counts?: ArticleCounts;
   /** Unopened drafts of recent runs (the run shown here is left out below). */
   unreviewed?: UnreviewedDraft[];
+  /** Articles in editing and approved ones to send, oldest first (as of page load). */
+  queue?: { editing: ArticleSummary[]; toSend: ArticleSummary[] };
 }) {
+  const router = useRouter();
   const canRun = can(user.role, "research:run");
   const canEdit = can(user.role, "articles:edit");
   const [sources, setSources] = useState<ConfiguredSource[]>(defaultSources);
@@ -51,14 +56,15 @@ export function Dashboard({
     load,
     loadCurrent,
     start,
-    retry,
     cancel,
   } = useResearchRun(user);
-  const runId = run?.runId;
-  const draftCount = run?.drafts.length ?? 0;
 
-  // Which drafts already have an article (and its status), and opening one in the editor.
-  const { articles, opening, editError, editDraft } = useRunArticles(runId, draftCount);
+  // A run that finishes while this page is open: its drafts join the queue.
+  const wasRunning = useRef(false);
+  useEffect(() => {
+    if (wasRunning.current && !running) router.refresh();
+    wasRunning.current = running;
+  }, [running, router]);
 
   useEffect(() => {
     // Revisit / refresh: reload the run named in the URL; without one (new tab, refresh before
@@ -97,7 +103,8 @@ export function Dashboard({
     );
   }
 
-  const drafts = run?.drafts ?? [];
+  const nothingToDo =
+    unreviewed.length === 0 && queue.editing.length === 0 && queue.toSend.length === 0;
 
   return (
     <>
@@ -108,8 +115,7 @@ export function Dashboard({
             News Research Dashboard
           </h1>
           <p className="mt-2 max-w-xl text-sm text-muted-foreground sm:text-base">
-            Research market news, review the evidence-backed drafts, and send approved articles to
-            WordPress.
+            What needs you now, and new research. Each item has one action.
           </p>
         </div>
         <ResearchControls
@@ -134,9 +140,9 @@ export function Dashboard({
         </p>
       )}
 
-      {((status !== "error" && error) || editError) && (
+      {status !== "error" && error && (
         <p role="alert" className="text-sm text-destructive">
-          {editError ?? error}
+          {error}
         </p>
       )}
 
@@ -152,45 +158,65 @@ export function Dashboard({
             canRun={canRun}
           />
           {run && (
-            <Link
-              href={`/research/${run.runId}`}
-              className="surface-raised group flex items-center justify-between gap-3 rounded-lg border border-border bg-card px-5 py-4 text-sm transition-colors hover:bg-muted/50 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+            <section
+              aria-label="Latest run"
+              className="surface-raised flex flex-col divide-y divide-border rounded-lg border border-border bg-card text-sm"
             >
-              <span>
-                <span className="block font-medium">Internal research details</span>
-                <span className="text-xs text-muted-foreground">
-                  Discovered and ranked stories, verification evidence
-                </span>
-              </span>
-              <ArrowRight
-                aria-hidden
-                className="size-4 shrink-0 transition-transform group-hover:translate-x-0.5"
-              />
-            </Link>
+              {[
+                {
+                  href: `/articles/runs/${run.runId}`,
+                  label: `This run's drafts (${run.drafts.length})`,
+                  text: "Review and open them",
+                },
+                {
+                  href: `/runs/${run.runId}`,
+                  label: "This run's details",
+                  text: "Stories, verification evidence, off-topic",
+                },
+              ].map((l) => (
+                <Link
+                  key={l.href}
+                  href={l.href}
+                  className="group flex items-center justify-between gap-3 px-5 py-4 transition-colors first:rounded-t-lg last:rounded-b-lg hover:bg-muted/50 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                >
+                  <span>
+                    <span className="block font-medium">{l.label}</span>
+                    <span className="text-xs text-muted-foreground">{l.text}</span>
+                  </span>
+                  <ArrowRight
+                    aria-hidden
+                    className="size-4 shrink-0 transition-transform group-hover:translate-x-0.5"
+                  />
+                </Link>
+              ))}
+            </section>
           )}
         </aside>
 
         <div className="flex min-w-0 flex-col gap-5">
-          <UnreviewedDrafts
-            drafts={unreviewed.filter((d) => d.runId !== runId)}
-            canEdit={canEdit}
+          <h2 className="font-display text-xl font-semibold tracking-tight">Needs you now</h2>
+          {nothingToDo && (
+            <p className="surface-raised flex items-center gap-2 rounded-lg border border-border bg-card px-5 py-4 text-sm text-muted-foreground">
+              <CircleCheck aria-hidden className="size-4 text-success" />
+              Nothing waiting: every draft is opened and every approved article is in WordPress.
+            </p>
+          )}
+          <UnreviewedDrafts drafts={unreviewed} canEdit={canEdit} />
+          <ArticleQueue
+            id="queue-editing"
+            title="In editing"
+            note="Opened, not approved yet. Finish and approve them."
+            articles={queue.editing}
+            action="Continue"
+            viewAll="/articles?view=draft"
           />
-          <ArticleReview
-            drafts={drafts}
-            hasRun={status === "done" || (run !== null && !running)}
-            cancelled={status === "cancelled"}
-            articles={articles}
-            onEdit={(draft) => void editDraft(draft)}
-            canEdit={canEdit}
-            canRun={canRetry}
-            opening={opening}
-            pending={(run?.draftQueue ?? [])
-              .filter((q) => !drafts.some((d) => d.candidateId === q.candidateId))
-              // Backup stories: listed only while they may still be drafted.
-              .filter((q) => q.draftError || drafts.length < (run?.draftTarget ?? 10))
-              .map((q) => ({ headline: q.headline, reason: q.draftError ?? "Not drafted yet." }))}
-            onRetryDrafts={() => void retry("draft")}
-            busy={running}
+          <ArticleQueue
+            id="queue-to-send"
+            title="Ready to send"
+            note="Approved, not in WordPress yet. Send the fresh ones first; check older ones are still news."
+            articles={queue.toSend}
+            action="Open"
+            viewAll="/articles?view=to_send"
           />
           <NewsSources
             ref={sourcesRef}
@@ -205,6 +231,7 @@ export function Dashboard({
           />
         </div>
       </div>
+      <QuickLinks user={user} />
     </>
   );
 }
