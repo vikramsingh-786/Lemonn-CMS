@@ -39,8 +39,9 @@ export function sentenceAround(text: string, start: number, end: number): [numbe
   const lineEnd = nl < 0 ? text.length : nl;
   const min = lineStart + (LINE_MARKER.exec(text.slice(lineStart, lineEnd))?.[0].length ?? 0);
   let s = min;
-  for (const m of text.slice(min, Math.max(min, start)).matchAll(BREAK))
-    s = min + m.index + m[0].length;
+  // One character past `start`, so a break right before the spot sees the sentence it starts.
+  for (const m of text.slice(min, Math.max(min, start) + 1).matchAll(BREAK))
+    if (min + m.index + m[0].length <= start) s = min + m.index + m[0].length;
   let e = lineEnd;
   for (const m of text.slice(end, lineEnd).matchAll(BREAK)) {
     e = end + m.index + m[0].trimEnd().length;
@@ -103,10 +104,22 @@ export function applySentenceFixes(
     if (fix === undefined) continue;
     const value = out[span.field];
     let { start, end } = span;
+    // Never empty a whole paragraph, a section's only text or an FAQ answer: keep the sentence
+    // (its check stays failing, for the editor) rather than leave a heading with nothing under it.
+    if (fix === "" && wholeBlock(value, start, end)) continue;
     // A removed sentence takes one neighbouring space with it.
     if (fix === "" && value[end] === " ") end++;
     else if (fix === "" && start > 0 && value[start - 1] === " ") start--;
     out[span.field] = value.slice(0, start) + fix + value.slice(end);
   }
   return out;
+}
+
+/** The span is all the text of its paragraph or list item (nothing else on its line). */
+function wholeBlock(value: string, start: number, end: number): boolean {
+  const lineStart = value.lastIndexOf("\n", start - 1) + 1;
+  const nl = value.indexOf("\n", end);
+  const line = value.slice(lineStart, nl < 0 ? value.length : nl);
+  const rest = line.replace(value.slice(start, end), "").replace(LINE_MARKER, "").trim();
+  return rest === "";
 }

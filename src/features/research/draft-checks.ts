@@ -145,6 +145,16 @@ export function untraceableSentences(text: string, allowed: string): string[] {
 
 /** The article's analysis sections (draft prompt): explanation, not reported fact. */
 const ANALYSIS_HEADING = /^(?:why it matters|what it means for investors)\b/i;
+/**
+ * Sections where the draft prompt allows general, well-established explanation when the evidence
+ * has none (what an NBFC is, what typically follows, what a term means): their lines without a
+ * figure aren't the evidence's by design. A line with a number, or with words of reported news or
+ * forecasts (REPORTED), is still traced.
+ */
+const EXPLAIN_HEADING = /^(?:background|what's next|faqs)\b/i;
+/** Words of reported news or forecasts: such a sentence is traced even in those sections. */
+const REPORTED =
+  /\b(?:analysts?|experts?|economists?|sources?|said|says|told|reported|reports?|expects?|expected|likely|plans?|will|announced?|according)\b/i;
 
 /**
  * The body as the traceability check reads it: Markdown headings ("## Key takeaways", the FAQ
@@ -154,13 +164,19 @@ const ANALYSIS_HEADING = /^(?:why it matters|what it means for investors)\b/i;
 export function proseForTrace(body: string): string {
   // "Why it matters" and "What it means for investors" explain rather than report: their words
   // aren't the evidence's by design. The figures, advice, hype and copying checks still read them.
+  // 15 Dec 2026: tracing Background, What's next and the FAQ answers made Fix with AI delete
+  // their general explanations, leaving the sections empty.
   let analysis = false;
+  let explain = false;
   return body
     .split("\n")
     .filter((line) => {
       const h2 = /^\s*##\s+(.*)$/.exec(line);
-      if (h2 && !/^#/.test(h2[1]!)) analysis = ANALYSIS_HEADING.test(h2[1]!);
-      return !analysis;
+      if (h2 && !/^#/.test(h2[1]!)) {
+        analysis = ANALYSIS_HEADING.test(h2[1]!);
+        explain = EXPLAIN_HEADING.test(h2[1]!.replace(/[’`]/g, "'"));
+      }
+      return !analysis && !(explain && !/\d/.test(line) && !REPORTED.test(line));
     })
     .filter((line) => !/^\s*#{1,6}\s/.test(line))
     .map((line) => line.replace(/^\s*(?:[-*]|\d+[.)])\s+/, ""))

@@ -52,3 +52,25 @@ export function record(overrides: Partial<EvidenceRecord> = {}): EvidenceRecord 
     ...overrides,
   };
 }
+
+/**
+ * A draft body in the fixed format (body-format.ts) built from one sentence: every section filled,
+ * 5 key takeaways and 5 answered FAQs.
+ */
+export function formattedBody(sentence: string): string {
+  const sections = [
+    "What happened",
+    "Key details",
+    "Background",
+    "Why it matters",
+    "What it means for investors",
+    "What's next",
+  ]
+    .map((h) => `## ${h}\n\n${sentence} ${sentence}`)
+    .join("\n\n");
+  const takeaways = Array.from({ length: 5 }, () => `- ${sentence}`).join("\n");
+  const faqs = ["Who?", "What?", "When?", "Where?", "Why?"]
+    .map((q) => `### ${q}\n\n${sentence}`)
+    .join("\n\n");
+  return `${sentence} ${sentence}\n\n${sections}\n\n## Key takeaways\n\n${takeaways}\n\n## FAQs\n\n${faqs}`;
+}

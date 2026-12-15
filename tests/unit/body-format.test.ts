@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import {
   BODY_SECTIONS,
+  bodyHoles,
   bodyFormatProblems,
   normalizeBody,
   sectionOf,
@@ -122,5 +123,48 @@ describe("sectionOf", () => {
     expect(sectionOf("Impact on Investors")).toBe("What it means for investors");
     expect(sectionOf("FAQ")).toBe("FAQs");
     expect(sectionOf("Market reaction")).toBeNull();
+  });
+});
+
+describe("empty sections and unanswered FAQs", () => {
+  it("names a heading with nothing under it and FAQ questions without answers", () => {
+    const body = model
+      .replace(
+        /## Background\n\n[\s\S]*?\n\n## Why it matters/,
+        "## Background\n\n## Why it matters",
+      )
+      .replace(/(### What is a green shoe option\?)\n\n[^\n]+/, "$1")
+      .replace(/(### What is the BSE Bond-EBP platform\?)\n\n[^\n]+/, "$1");
+    expect(bodyFormatProblems(body)).toEqual([
+      "empty sections: Background",
+      "2 FAQ questions without an answer",
+    ]);
+  });
+});
+
+describe("bodyHoles", () => {
+  it("is empty for the model and names what a reader would see missing", () => {
+    expect(bodyHoles(model)).toEqual([]);
+    const holed = model
+      .replace(
+        /## What's next\n\n[\s\S]*?\n\n## Key takeaways/,
+        "## What's next\n\n## Key takeaways",
+      )
+      .replace(/## Background\n\n[\s\S]*?\n\n(## Why it matters)/, "$1")
+      .replace(/(### What is a green shoe option\?)\n\n[^\n]+/, "$1");
+    expect(bodyHoles(holed)).toEqual([
+      "missing sections: Background",
+      "empty sections: What's next",
+      "1 FAQ question without an answer",
+    ]);
+  });
+
+  it("leaves out what the format fixer repairs by itself (order)", () => {
+    const swapped = model
+      .replace("## Why it matters", "## TEMP")
+      .replace("## Background", "## Why it matters")
+      .replace("## TEMP", "## Background");
+    expect(bodyFormatProblems(swapped)).toContain("sections out of order");
+    expect(bodyHoles(swapped)).toEqual([]);
   });
 });

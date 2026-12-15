@@ -532,6 +532,11 @@ export async function findDuplicateStories(
 const CATEGORIES = TOPICS.map((t) => t.name);
 
 export type DraftInput = {
+  /**
+   * Set when drafting again: what the previous draft's body lacked (a missing or empty section, an
+   * FAQ without its answer). Absent on a first draft.
+   */
+  formatProblems?: string[];
   verifiedClaims: {
     id: string;
     claim: string;
@@ -613,6 +618,7 @@ Style:
 Return JSON:
 - headline: at most 110 characters, clear and specific, with the main figure or decision when there is one; no unconfirmed detail
 - summary: the subheadline, 1-2 sentences explaining the development
+- When the input has formatProblems, your previous draft of this story broke the format below (a missing or empty section, an FAQ question without its answer): write the whole article again with every section filled and every FAQ answered.
 - body: about 500-800 words in all, always in exactly this format, which the website renders (every article looks the same):
   - Markdown only: paragraphs, "## " section headings, "### " FAQ questions and "- " bullets, each separated from the next by one blank line (bullets of one list on consecutive lines). No other headings, no bold or italics, no numbered lists, tables, quotes or links.
   - Exactly these sections, with exactly these headings, in this order, every one of them present:

@@ -170,5 +170,29 @@ export function bodyFormatProblems(body: string): string[] {
     (a, b) => BODY_SECTIONS.indexOf(a as BodySection) - BODY_SECTIONS.indexOf(b as BodySection),
   );
   if (order.join("|") !== sorted.join("|")) problems.push("sections out of order");
+
+  // A heading with nothing under it, and an FAQ question without its answer.
+  const empty: string[] = [];
+  let unanswered = 0;
+  lines.forEach((line, i) => {
+    const next = lines.slice(i + 1).find((l) => l.trim());
+    const h2 = /^##\s+(.*)$/.exec(line);
+    if (h2 && (!next || /^##\s/.test(next))) empty.push(h2[1]!.trim());
+    if (/^###\s/.test(line) && (!next || /^#{2,3}\s/.test(next))) unanswered++;
+  });
+  if (empty.length) problems.push(`empty sections: ${empty.join(", ")}`);
+  if (unanswered)
+    problems.push(`${unanswered} FAQ question${unanswered === 1 ? "" : "s"} without an answer`);
   return problems;
+}
+
+/**
+ * The holes in a body that the reader would see on the website: a missing section, a heading with
+ * nothing under it, an FAQ question without its answer. (Order and other headings normalizeBody
+ * fixes on its own.) A draft with holes is drafted again; an article with holes isn't sent.
+ */
+export function bodyHoles(body: string): string[] {
+  return bodyFormatProblems(body).filter((p) =>
+    /^(missing sections|empty sections|no introduction)|without an answer$/.test(p),
+  );
 }
