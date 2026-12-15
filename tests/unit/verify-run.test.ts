@@ -4,7 +4,15 @@ import type { ResearchRun } from "@/features/research/types";
 import type { ServerEnv } from "@/lib/env";
 import { candidate } from "./fixtures";
 
-vi.mock("@/features/research/gemini", () => ({ extractClaims: vi.fn(), matchEvidence: vi.fn() }));
+vi.mock("@/features/research/gemini", () => ({
+  extractClaims: vi.fn(),
+  matchEvidence: vi.fn(),
+  findDuplicateStories: vi.fn(async () => []),
+}));
+vi.mock("@/features/research/draft-dedup", async (importActual) => ({
+  ...(await importActual<typeof import("@/features/research/draft-dedup")>()),
+  recentArticles: vi.fn(async () => []),
+}));
 vi.mock("@/features/research/tavily", () => ({ searchOfficial: vi.fn(), searchWeb: vi.fn() }));
 vi.mock("@/features/research/run-store", () => ({
   saveRun: vi.fn(async () => true),
@@ -465,6 +473,23 @@ describe("verification steps (mocked providers)", () => {
       "verified",
     ]);
     expect(run.draftQueue.map((d) => d.candidateId)).toEqual(["c1", "c3"]);
+  });
+
+  it("sets aside a repeat of one event before its searches, and verifies the next story instead", async () => {
+    vi.mocked(gemini.findDuplicateStories).mockResolvedValueOnce([
+      { id: "c2", sameAs: "c1", reason: "Same results." },
+    ]);
+    const run = makeRun();
+    await verifyAll(run, { ...env, NEWS_RESEARCH_MAX_VERIFY: 2 });
+    expect(gemini.findDuplicateStories).toHaveBeenCalledTimes(1);
+    expect(run.candidates.map((c) => c.status)).toEqual([
+      "verified",
+      "already_covered",
+      "verified",
+    ]);
+    // Meesho's story was never read or searched.
+    const read = vi.mocked(gemini.extractClaims).mock.calls.map(([i]) => i.headline);
+    expect(read).not.toContain("Meesho Q2 results");
   });
 
   it("stops at Gemini's first 402 (prepaid credits used up) instead of failing every story", async () => {

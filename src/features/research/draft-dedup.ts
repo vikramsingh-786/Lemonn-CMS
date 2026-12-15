@@ -122,7 +122,7 @@ export function releaseCovered(run: ResearchRun, failedId: string): boolean {
   return changed;
 }
 
-async function recentArticles(runId: string, now = Date.now()): Promise<RecentArticle[]> {
+export async function recentArticles(runId: string, now = Date.now()): Promise<RecentArticle[]> {
   return db().article.findMany({
     where: {
       runId: { not: runId },

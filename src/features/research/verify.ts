@@ -52,6 +52,7 @@ import { draftBlock, eventKeys, mainClaim, sameEvent } from "./event";
 import { saveEvidence, saveRun, stepInterrupted } from "./run-store";
 import { billingMonth, runsLeftThisMonth, tavilyShare } from "./tavily-budget";
 import { draftedEvents } from "./seen-stories";
+import { dedupBeforeVerify, releaseAiTwins } from "./verify-dedup";
 import { searchOfficial, searchWeb, type TavilyAccess } from "./tavily";
 import {
   DRAFT_BACKUPS,
@@ -410,6 +411,8 @@ export function beginVerifyPass(run: ResearchRun, env: ServerEnv, retry = false)
     aiCallsAtStart: run.counts.aiCallsUsed,
     extra: 0,
     stopReason: null,
+    // A retry re-checks failed stories only: the duplicate check already ran on the first pass.
+    ...(!retry && { dedupPending: true }),
   };
   delete run.passIds?.verify; // a new pass: its calls are journaled (and budgeted) afresh
   run.stage = "processing";
@@ -496,6 +499,43 @@ export async function verifyStep(run: ResearchRun, env: ServerEnv): Promise<bool
 
   if (!pass.stopReason && started > Date.parse(pass.startedAt) + TIME_LIMIT_MS)
     pass.stopReason = `Time limit (${TIME_LIMIT_MS / 60_000} min) reached.`;
+  // Every provider call of the pass is journaled and reserved against the pass's budget in the
+  // database before it is sent, so the budget holds across crashed and repeated steps.
+  const ledger: Ledger = {
+    runId: run.runId,
+    stage: "verify",
+    passId: await passIdFor(run, "verify"),
+    limits: { tavily: MAX_TAVILY_CALLS, gemini: MAX_GEMINI_CALLS },
+  };
+  const fast = {
+    apiKey: env.GEMINI_API_KEY!,
+    model: env.GEMINI_MODEL_FAST,
+    spendCall: () => void run.counts.aiCallsUsed++,
+    ledger,
+  };
+  if (pass.dedupPending && !pass.stopReason) {
+    // Two reports of one event: only the first in this order is verified (one fast-model call).
+    run.stageDetail = "Checking the stories for repeats of one event";
+    const pool = order.filter(
+      (c, i) =>
+        checkedAutomatically(c) &&
+        (c.status === "queued" || (i >= limit && c.status === "not_processed")),
+    );
+    try {
+      const freed = await dedupBeforeVerify(run, pool, fast);
+      // The places of queued stories set aside go to the next ones in the order.
+      for (const c of order
+        .filter((x, i) => i >= limit && x.status === "not_processed" && checkedAutomatically(x))
+        .slice(0, freed)) {
+        c.status = "queued";
+        c.statusReason =
+          "Waiting for verification (in place of a repeat of another story's event).";
+      }
+    } catch (e) {
+      pass.stopReason = `${e instanceof FetchError ? e.message : "Gemini failed"}.`;
+    }
+    delete pass.dedupPending;
+  }
   let batch = pass.stopReason
     ? []
     : order.filter((c) => PENDING.has(c.status)).slice(0, CONCURRENCY);
@@ -547,14 +587,6 @@ export async function verifyStep(run: ResearchRun, env: ServerEnv): Promise<bool
     return true;
   }
 
-  // Every provider call of the pass is journaled and reserved against the pass's budget in the
-  // database before it is sent, so the budget holds across crashed and repeated steps.
-  const ledger: Ledger = {
-    runId: run.runId,
-    stage: "verify",
-    passId: await passIdFor(run, "verify"),
-    limits: { tavily: MAX_TAVILY_CALLS, gemini: MAX_GEMINI_CALLS },
-  };
   const ctx: Ctx = {
     run,
     tavily: {
@@ -575,12 +607,7 @@ export async function verifyStep(run: ResearchRun, env: ServerEnv): Promise<bool
       },
       ledger,
     },
-    fast: {
-      apiKey: env.GEMINI_API_KEY!,
-      model: env.GEMINI_MODEL_FAST,
-      spendCall: () => void run.counts.aiCallsUsed++,
-      ledger,
-    },
+    fast,
     reasoning: {
       apiKey: env.GEMINI_API_KEY!,
       model: env.GEMINI_MODEL_REASONING,
@@ -608,6 +635,8 @@ export async function verifyStep(run: ResearchRun, env: ServerEnv): Promise<bool
     };
     await verifyCandidate(c, storyCtx);
     ctx.stopReason ??= storyCtx.stopReason;
+    // Its event can't be drafted from this report: another report set aside for it is checked.
+    if (FINISHED.has(c.status)) releaseAiTwins(run, c);
     summarise(run);
     // Finished stories survive a cut-off step; a failure here also fails the step's final save.
     void saveRun(run).catch((e: unknown) => console.error("saveRun failed", run.runId, e));
@@ -654,6 +683,7 @@ function resetForVerification(c: CandidateReport) {
   delete c.draftBlock;
   delete c.coveredBy;
   delete c.dedupChecked;
+  delete c.aiDuplicateOf;
 }
 
 async function verifyCandidate(c: CandidateReport, ctx: Ctx): Promise<void> {
