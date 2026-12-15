@@ -7,7 +7,7 @@ import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vites
 import { z } from "zod";
 import type { ResearchRun } from "@/features/research/types";
 import type { ServerEnv } from "@/lib/env";
-import { candidate, record } from "./fixtures";
+import { formattedBody, candidate, record } from "./fixtures";
 import { hasDb } from "./qa-db";
 
 const store = await import("@/features/research/run-store");
@@ -34,8 +34,9 @@ const DRAFT = {
   headline: "Equitas SFB CEO resigns: report",
   summary:
     "The chief executive of Equitas Small Finance Bank has resigned, according to media reports.",
-  body: "According to media reports, Equitas Small Finance Bank chief executive P N Vasudevan resigned on October 29. ".repeat(
-    8,
+  // In the fixed body format: a body with holes is drafted again (draft.ts).
+  body: formattedBody(
+    "According to media reports, Equitas Small Finance Bank chief executive P N Vasudevan resigned on October 29.",
   ),
   seoTitle: "Equitas SFB CEO resigns: report",
   seoDescription: "Equitas Small Finance Bank's CEO has resigned, according to media reports.",

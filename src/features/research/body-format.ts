@@ -185,3 +185,14 @@ export function bodyFormatProblems(body: string): string[] {
     problems.push(`${unanswered} FAQ question${unanswered === 1 ? "" : "s"} without an answer`);
   return problems;
 }
+
+/**
+ * The holes in a body that the reader would see on the website: a missing section, a heading with
+ * nothing under it, an FAQ question without its answer. (Order and other headings normalizeBody
+ * fixes on its own.) A draft with holes is drafted again; an article with holes isn't sent.
+ */
+export function bodyHoles(body: string): string[] {
+  return bodyFormatProblems(body).filter((p) =>
+    /^(missing sections|empty sections|no introduction)|without an answer$/.test(p),
+  );
+}

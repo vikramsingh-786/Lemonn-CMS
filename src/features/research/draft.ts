@@ -5,7 +5,7 @@ import { FetchError } from "@/lib/safe-fetch";
 import { claimFacts, runDraftChecks } from "./draft-checks";
 import { checkDuplicates, dedupPool, refreshQueue, releaseCovered } from "./draft-dedup";
 import { measureTrending } from "./trending";
-import { normalizeBody } from "./body-format";
+import { bodyHoles, normalizeBody } from "./body-format";
 import { PARTIAL_REASON } from "./draft-score";
 import { relevantExcerpt } from "./extract";
 import { mainClaim } from "./event";
@@ -312,9 +312,22 @@ async function draftOne(
       };
   }
 
-  const draft = await draftArticle(input, access);
   // The one body format lemonn-website renders, whatever layout the model chose.
-  const out = { ...draft, body: normalizeBody(draft.body) };
+  const first = await draftArticle(input, access);
+  let out = { ...first, body: normalizeBody(first.body) };
+  // A section without text or an FAQ without its answer would show on the website: draft once
+  // more, saying what was missing, and keep whichever draft has fewer holes.
+  const holes = bodyHoles(out.body);
+  if (holes.length > 0) {
+    try {
+      const again = await draftArticle({ ...input, formatProblems: holes }, access);
+      const second = { ...again, body: normalizeBody(again.body) };
+      if (bodyHoles(second.body).length < holes.length) out = second;
+    } catch (e) {
+      // Out of AI budget or the call failed: the first draft stays, its holes flagged by the checks.
+      if (!(e instanceof FetchError)) throw e;
+    }
+  }
   const passagesText = [
     ...all.flatMap((k) => k.texts.map((t) => t.passage)),
     ...(input.officialDocument ? [input.officialDocument.text] : []),

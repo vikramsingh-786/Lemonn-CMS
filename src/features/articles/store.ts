@@ -1,3 +1,4 @@
+import { bodyHoles } from "@/features/research/body-format";
 import "server-only";
 import { z } from "zod";
 import { claimFacts, runDraftChecks } from "@/features/research/draft-checks";
@@ -580,6 +581,14 @@ async function prepare(id: string, version: number) {
       ok: false as const,
       status: 422 as const,
       message: "Approve the article before sending it.",
+    };
+  // A heading with nothing under it, or an FAQ without its answer, would show on the website.
+  const holes = bodyHoles(article.body);
+  if (holes.length > 0)
+    return {
+      ok: false as const,
+      status: 422 as const,
+      message: `Fix the body before sending it: ${holes.join("; ")}. Fix with AI can fill them.`,
     };
   const context = await getArticleContext(article);
   if (!context)

@@ -322,6 +322,24 @@ describe("drafting with verification's warnings, claim basis and dates", () => {
     expect(run.drafts[0]!.readiness).toBe("ready_for_review");
   });
 
+  it("drafts once more when a section or an FAQ answer is missing, and keeps the full draft", async () => {
+    const holed = body
+      .replace(/## Background\n\n[^\n]+/, "## Background")
+      .replace(/(### Who received it\?)\n\n[^\n]+/, "$1");
+    const first = { ...(await gemini.draftArticle({} as never, {} as never)), body: holed };
+    vi.mocked(gemini.draftArticle).mockClear();
+    vi.mocked(gemini.draftArticle).mockResolvedValueOnce(first);
+    const run = lnt();
+    while (!(await draftStep(run, env)));
+    const calls = vi.mocked(gemini.draftArticle).mock.calls;
+    expect(calls).toHaveLength(2);
+    expect(calls[1]![0].formatProblems).toEqual([
+      "empty sections: Background",
+      "1 FAQ question without an answer",
+    ]);
+    expect(run.drafts[0]!.body).toBe(body);
+  });
+
   it("fails the no-hype check on a superlative the evidence doesn't use", async () => {
     vi.mocked(gemini.draftArticle).mockResolvedValueOnce({
       headline: "L&T receives its biggest letter of intent from NHAI",
