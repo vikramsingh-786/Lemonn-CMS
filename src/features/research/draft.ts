@@ -5,6 +5,7 @@ import { FetchError } from "@/lib/safe-fetch";
 import { claimFacts, runDraftChecks } from "./draft-checks";
 import { checkDuplicates, dedupPool, refreshQueue, releaseCovered } from "./draft-dedup";
 import { measureTrending } from "./trending";
+import { normalizeBody } from "./body-format";
 import { PARTIAL_REASON } from "./draft-score";
 import { relevantExcerpt } from "./extract";
 import { mainClaim } from "./event";
@@ -311,7 +312,9 @@ async function draftOne(
       };
   }
 
-  const out = await draftArticle(input, access);
+  const draft = await draftArticle(input, access);
+  // The one body format lemonn-website renders, whatever layout the model chose.
+  const out = { ...draft, body: normalizeBody(draft.body) };
   const passagesText = [
     ...all.flatMap((k) => k.texts.map((t) => t.passage)),
     ...(input.officialDocument ? [input.officialDocument.text] : []),

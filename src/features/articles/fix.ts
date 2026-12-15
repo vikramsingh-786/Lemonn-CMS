@@ -13,6 +13,7 @@ import { getRun, loadEvidence } from "@/features/research/run-store";
 import type { DraftCheck } from "@/features/research/types";
 import { serverEnv } from "@/lib/env";
 import { FetchError } from "@/lib/safe-fetch";
+import { normalizeBody } from "@/features/research/body-format";
 import { applySentenceFixes, sentencesToFix } from "./fix-spans";
 import { checkArticle, getArticle, saveSchema } from "./store";
 import type { ArticleFields, ArticleFixResponse } from "./types";
@@ -214,7 +215,7 @@ export async function fixArticle(id: string, input: unknown): Promise<FixResult>
       ...current,
       headline: next.headline.trim().slice(0, 200),
       summary: next.summary.trim().slice(0, 1000),
-      body: next.body.trim().slice(0, 20_000),
+      body: normalizeBody(next.body).slice(0, 20_000),
       seoTitle: next.seoTitle.trim().slice(0, 120),
       seoDescription: next.seoDescription.trim().slice(0, 320),
     };

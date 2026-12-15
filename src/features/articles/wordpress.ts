@@ -1,5 +1,6 @@
 import "server-only";
 import type { WordPressConfig } from "@/lib/env";
+import { normalizeBody } from "@/features/research/body-format";
 import { parseBlocks } from "./markdown";
 import type { WordPressFields, WordPressPayload } from "./wordpress-api";
 import type { Article, ArticleContext } from "./types";
@@ -126,7 +127,8 @@ export function buildPost(
   return {
     title: article.headline,
     content: [
-      bodyHtml(article.body),
+      // The one format lemonn-website renders, even for a body an editor laid out by hand.
+      bodyHtml(normalizeBody(article.body)),
       sourcesHtml(context),
       source,
       `<p><em>${escapeHtml(config.disclaimer)}</em></p>`,
