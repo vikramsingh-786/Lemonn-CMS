@@ -4,6 +4,7 @@ import { AppShell } from "@/components/layout/app-shell";
 import { Badge } from "@/components/ui/badge";
 import { formatIst } from "@/features/dashboard/format";
 import { requireUser } from "@/lib/auth";
+import { AUTOPILOT_EMAIL } from "@/features/articles/autopilot-settings";
 import { db } from "@/lib/db";
 import { ROLE_LABEL, can, toRole } from "@/lib/roles";
 import { SettingsTabs } from "../settings-tabs";
@@ -23,6 +24,8 @@ async function UsersList() {
       </p>
     );
   const users = await db().user.findMany({
+    // The autopilot's account (autopilot.ts) can't sign in and isn't managed here.
+    where: { email: { not: AUTOPILOT_EMAIL } },
     orderBy: { createdAt: "desc" },
     select: {
       id: true,

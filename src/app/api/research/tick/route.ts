@@ -1,9 +1,10 @@
 import { connection } from "next/server";
+import { autopilotStep } from "@/features/articles/autopilot";
 import { recordTick } from "@/features/research/background";
 import { driveRun } from "@/features/research/pipeline";
 import { pollOfficialFeeds } from "@/features/research/official-index";
 import { cleanupOldRuns } from "@/features/research/retention";
-import { activeRunId } from "@/features/research/run-store";
+import { activeRunId, FINISHED_STAGES } from "@/features/research/run-store";
 import { scheduledTick, type ScheduledAction } from "@/features/research/schedule";
 import { cronAuthorized } from "@/lib/cron-auth";
 import { serverEnv, workerEnv } from "@/lib/env";
@@ -12,6 +13,8 @@ import { serverEnv, workerEnv } from "@/lib/env";
 export const maxDuration = 300;
 /** No new step starts after this, so the last one has the rest of maxDuration to finish. */
 const START_STEPS_FOR_MS = 120_000;
+/** The autopilot's steps must end by this long into the tick (maxDuration less a margin). */
+const AUTOPILOT_UNTIL_MS = 285_000;
 
 const NO_STORE = { "Cache-Control": "no-store" };
 
@@ -25,6 +28,7 @@ const NO_STORE = { "Cache-Control": "no-store" };
  */
 export async function GET(request: Request) {
   await connection();
+  const started = Date.now();
   const worker = workerEnv();
   const { RESEARCH_DRIVER, CRON_SECRET } = worker;
   if (!cronAuthorized(request, CRON_SECRET))
@@ -36,7 +40,10 @@ export async function GET(request: Request) {
   // Every 3 days, on the first tick of the day: delete runs older than the previous run day.
   await cleanupOldRuns().catch((e: unknown) => console.error("cleaning up old runs failed", e));
   if (RESEARCH_DRIVER !== "worker")
-    return Response.json({ status: "browser_driver" }, { headers: NO_STORE });
+    return Response.json(
+      { status: "browser_driver", autopilot: await autopilot(started) },
+      { headers: NO_STORE },
+    );
   let runId = await activeRunId();
   let scheduled: ScheduledAction | null = null;
   if (!runId) {
@@ -47,7 +54,11 @@ export async function GET(request: Request) {
     });
     runId = scheduled?.runId ?? null;
   }
-  if (!runId) return Response.json({ status: "idle" }, { headers: NO_STORE });
+  if (!runId)
+    return Response.json(
+      { status: "idle", autopilot: await autopilot(started) },
+      { headers: NO_STORE },
+    );
   const result = await driveRun(runId, serverEnv(), Date.now() + START_STEPS_FOR_MS);
   return Response.json(
     {
@@ -55,7 +66,21 @@ export async function GET(request: Request) {
       status: result.status,
       ...(result.status === "done" && { stage: result.run.stage }),
       ...(scheduled && { scheduled: scheduled.action }),
+      // A run that just finished leaves the rest of the tick to the autopilot.
+      ...(result.status === "done" &&
+        FINISHED_STAGES.includes(result.run.stage) && { autopilot: await autopilot(started) }),
     },
     { headers: NO_STORE },
   );
+}
+
+/**
+ * The autopilot (articles/autopilot.ts) in what is left of the tick, when no research run is in
+ * progress. Its failures never fail the tick.
+ */
+async function autopilot(started: number) {
+  return autopilotStep(started + AUTOPILOT_UNTIL_MS).catch((e: unknown) => {
+    console.error("autopilot failed", e);
+    return { status: "error" as const, actions: [] };
+  });
 }
