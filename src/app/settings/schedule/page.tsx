@@ -1,11 +1,14 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
 import { AppShell } from "@/components/layout/app-shell";
+import { getAutopilot } from "@/features/articles/autopilot-settings";
 import { backgroundStatus } from "@/features/research/background";
+import { telegramConfig, wordpressConfig } from "@/lib/env";
 import { requireUser } from "@/lib/auth";
 import { can } from "@/lib/roles";
 import { ScheduleCard } from "../background-cards";
 import { SettingsTabs } from "../settings-tabs";
+import { AutopilotCard } from "./autopilot-card";
 
 export const metadata: Metadata = { title: "Schedule · Lemonn Newsroom" };
 
@@ -17,7 +20,22 @@ async function Schedule() {
         Only admins can see the research schedule.
       </p>
     );
-  return <ScheduleCard status={await backgroundStatus()} />;
+  const config = wordpressConfig();
+  const telegram = telegramConfig();
+  return (
+    <div className="flex flex-col gap-4">
+      <AutopilotCard
+        setting={await getAutopilot()}
+        wordpress={{
+          canSend: !!config && config.sendFrom === "server" && !!config.credentials,
+          postStatus: config?.status ?? "draft",
+          dryRun: config?.dryRun ?? false,
+        }}
+        telegram={{ configured: !!telegram, chats: telegram?.chatIds.length ?? 0 }}
+      />
+      <ScheduleCard status={await backgroundStatus()} />
+    </div>
+  );
 }
 
 /** When research runs by itself, and whether the background trigger is calling. */
@@ -28,8 +46,8 @@ export default function SchedulePage() {
       <div>
         <h1 className="font-display text-3xl font-semibold tracking-tight sm:text-4xl">Schedule</h1>
         <p className="mt-2 max-w-2xl text-sm text-muted-foreground sm:text-base">
-          When research runs by itself, and whether the background trigger that moves runs along is
-          working.
+          When research runs by itself, whether its drafts are published by themselves, and whether
+          the background trigger that moves runs along is working.
         </p>
       </div>
       <Suspense fallback={<p className="text-sm text-muted-foreground">Loading schedule…</p>}>

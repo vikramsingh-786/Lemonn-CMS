@@ -300,3 +300,39 @@ export function imageConfig(): ImageConfig | null {
 export function canMakeImages(config: ImageConfig | null): boolean {
   return config !== null && (config.style === "template" || config.gemini !== null);
 }
+
+const telegramSchema = z.object({
+  /** From @BotFather (/newbot). Unset: no Telegram. */
+  TELEGRAM_BOT_TOKEN: optional.refine(
+    (v) => v === undefined || /^\d+:[A-Za-z0-9_-]{30,}$/.test(v),
+    "TELEGRAM_BOT_TOKEN must be the token @BotFather gave (digits:letters)",
+  ),
+  /** Chats whose replies choose drafts, comma-separated ids (the bot answers /start with yours). */
+  TELEGRAM_CHAT_IDS: optional
+    .refine(
+      (v) => v === undefined || /^-?\d+(\s*,\s*-?\d+)*$/.test(v),
+      'TELEGRAM_CHAT_IDS must be chat ids like "123456789" or "123,-100456"',
+    )
+    .transform((v) => (v ? [...new Set(v.split(",").map((id) => id.trim()))] : [])),
+  /** Sent by Telegram with every update, so only Telegram can call the webhook. */
+  TELEGRAM_WEBHOOK_SECRET: optional.refine(
+    (v) => v === undefined || /^[A-Za-z0-9_-]{16,256}$/.test(v),
+    "TELEGRAM_WEBHOOK_SECRET must be 16-256 letters, digits, _ or -",
+  ),
+});
+
+export type TelegramConfig = { token: string; chatIds: string[]; secret: string };
+
+/**
+ * The Telegram bot that asks which drafts to publish (articles/telegram.ts). Null unless the token
+ * and the webhook secret are both set.
+ */
+export function telegramConfig(): TelegramConfig | null {
+  const env = telegramSchema.parse(process.env);
+  if (!env.TELEGRAM_BOT_TOKEN || !env.TELEGRAM_WEBHOOK_SECRET) return null;
+  return {
+    token: env.TELEGRAM_BOT_TOKEN,
+    chatIds: env.TELEGRAM_CHAT_IDS,
+    secret: env.TELEGRAM_WEBHOOK_SECRET,
+  };
+}
