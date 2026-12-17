@@ -127,6 +127,36 @@ describe("measuring how much a story is trending", () => {
     expect(other.trend).toEqual({ googlePublishers: null, googleTrends: false, score: 2 });
     expect(await measureTrending(run, [story, other])).toBe(0); // measured once
   });
+  it("asks Google News once more after a short wait when it rate-limits a lookup", async () => {
+    vi.useFakeTimers();
+    let calls = 0;
+    vi.mocked(safeFetch.fetchApproved).mockImplementation(async (url) => {
+      if (url.includes("trends.google.com")) throw new safeFetch.FetchError("timeout", "slow");
+      if (++calls === 1) throw new safeFetch.FetchError("rate_limit", "rate limited (HTTP 429)");
+      return {
+        url,
+        kind: "xml",
+        bytes: new TextEncoder().encode(
+          news([
+            ["a", "CNBC TV18"],
+            ["b", "Mint"],
+          ]),
+        ),
+      };
+    });
+    const fresh = candidate({
+      id: "s3",
+      headline: "Infosys board approves buyback",
+      claims: [claim("Infosys Limited", "Infosys approved a buyback")],
+    });
+    const run = { warnings: [], errorCounts: {} } as unknown as ResearchRun;
+    const measured = measureTrending(run, [fresh]);
+    await vi.advanceTimersByTimeAsync(2_000);
+    expect(await measured).toBe(1);
+    vi.useRealTimers();
+    expect(fresh.trend?.googlePublishers).toBe(2);
+    expect(run.errorCounts).toEqual({});
+  });
 });
 
 describe("the draft queue's order", () => {

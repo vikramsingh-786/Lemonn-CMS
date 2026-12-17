@@ -67,6 +67,11 @@ export function ResearchProgress({ run }: { run: ResearchRun }) {
   ] as const;
   const topics = Object.entries(run.topicCounts);
   const errors = Object.entries(run.errorCounts);
+  // The sites refusing our server most, so a source that keeps blocking stands out.
+  const blockedSites = Object.entries(run.blockedHosts ?? {})
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, 5)
+    .map(([host, n]) => `${host} ${n}`);
 
   return (
     <section
@@ -147,6 +152,7 @@ export function ResearchProgress({ run }: { run: ResearchRun }) {
               return `${n} ${PROVIDER_LABEL[provider ?? ""] ?? provider} ${ERROR_LABEL[kind ?? ""] ?? kind}`;
             })
             .join(", ")}
+          {blockedSites.length > 0 && `. Blocked by: ${blockedSites.join(", ")}`}
         </p>
       )}
 

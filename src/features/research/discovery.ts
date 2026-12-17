@@ -3,7 +3,9 @@ import { randomUUID } from "node:crypto";
 import { DEFAULT_SOURCES, sourceDomain, type NewsSource } from "@/features/dashboard/data";
 import { pool } from "@/lib/pool";
 import { FetchError, isWithinDomain } from "@/lib/safe-fetch";
-import type { ServerEnv } from "@/lib/env";
+import { db } from "@/lib/db";
+import { workerEnv, type ServerEnv } from "@/lib/env";
+import { freshFrom } from "./freshness";
 import { discoverOfficial } from "./official-discovery";
 import { passIdFor } from "./operations";
 import { saveOffTopic } from "./run-store";
@@ -82,9 +84,41 @@ export function newRun(
   return run;
 }
 
+/**
+ * Where the run's fresh stories start (freshness.ts): from the last run that completed before this
+ * one, scheduled or by hand; the schedule if that can't be read.
+ */
+async function freshStart(run: ResearchRun): Promise<string | undefined> {
+  let times: readonly string[] = [];
+  try {
+    times = workerEnv().RESEARCH_SCHEDULE;
+  } catch {
+    // A bad schedule is reported by the tick; without a previous run, the last 16 hours.
+  }
+  let previous: { createdAt: Date } | null = null;
+  try {
+    previous = await db().researchRun.findFirst({
+      where: {
+        id: { not: run.runId },
+        stage: "completed",
+        createdAt: { lt: new Date(run.startedAt) },
+      },
+      orderBy: { createdAt: "desc" },
+      select: { createdAt: true },
+    });
+  } catch {
+    // The database can't be read: the schedule decides.
+  }
+  return freshFrom(run.window, times, previous?.createdAt.getTime());
+}
+
 /** Step 3 on a run: every chosen source, 3 at a time; the run fails only if every source failed. */
 export async function discoverStep(run: ResearchRun, env: ServerEnv): Promise<void> {
   const started = Date.now();
+  if (!run.window.freshFrom) {
+    const from = await freshStart(run);
+    if (from) run.window.freshFrom = from;
+  }
   const sources = DEFAULT_SOURCES.filter((s) => run.sourceIds.includes(s.id));
   let done = 0;
   const offTopic: OffTopicItem[] = [];

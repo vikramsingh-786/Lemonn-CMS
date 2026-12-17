@@ -1,5 +1,6 @@
 import { sameEvent } from "./event";
 import { sameStory } from "./same-story";
+import { isFresh } from "./freshness";
 import { decidesStory, type CandidateReport, type DraftQueueItem } from "./types";
 
 /**
@@ -86,6 +87,12 @@ const bestFirst = (a: DraftQueueItem, b: DraftQueueItem) =>
 export function buildDraftQueue(
   candidates: readonly CandidateReport[],
   target: number,
+  /**
+   * Where the run's fresh stories start (freshness.ts freshSince). Given, every fresh story
+   * (verified, then partially verified) is queued before any older one, and older ones fill the
+   * places left, the latest first.
+   */
+  since?: number,
 ): DraftQueueItem[] {
   // A story whose headline news isn't the confirmed part, or is old, is never drafted (event.ts).
   const draftable = candidates.filter((c) => !c.draftBlock);
@@ -109,8 +116,15 @@ export function buildDraftQueue(
     .map((c) => item(c, "needs_recheck", PARTIAL_REASON))
     .sort(bestFirst);
   const byId = new Map(candidates.map((c) => [c.id, c]));
+  const fresh = (q: DraftQueueItem) => isFresh(byId.get(q.candidateId)!.publishedAt, since);
+  const published = (q: DraftQueueItem) => byId.get(q.candidateId)!.publishedAt ?? "";
+  const ordered = [...strong, ...partial];
+  const older = [
+    ...strong.filter((q) => !fresh(q)).sort((a, b) => published(b).localeCompare(published(a))),
+    ...partial.filter((q) => !fresh(q)).sort((a, b) => published(b).localeCompare(published(a))),
+  ];
   const queue: DraftQueueItem[] = [];
-  for (const q of [...strong, ...partial]) {
+  for (const q of [...ordered.filter(fresh), ...older]) {
     const c = byId.get(q.candidateId)!;
     const first = queue.find((p) => {
       const other = byId.get(p.candidateId)!;

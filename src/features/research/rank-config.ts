@@ -42,7 +42,7 @@ export const RANK_CONFIG = {
 
   /*
    * Score weights follow the editorial priority, highest max first:
-   * announcement (6) > topic (5) = coverage (up to 5) > recency (2).
+   * announcement (6) = recency (up to 6; −2 before the previous run) > topic (5) = coverage (up to 5).
    * Coverage replaced source credibility (4): every configured source is a major publisher, so
    * it added the same 4 to every story, and how many publishers ran a story is the best sign of
    * its importance (NTPC in 5 vs a small company in 1).
@@ -59,12 +59,19 @@ export const RANK_CONFIG = {
   /** Each publisher's best this-many by rules score are screened by Gemini (then perSourceCap). */
   screenPerSource: 40,
 
-  /** [max age in hours, points], first match wins. */
+  /**
+   * [max age in hours, points], first match wins: the latest stories first (freshness.ts). Up to
+   * the announcement points, so a fresh story outranks an older one on the same topic.
+   * Until Dec 2026: +2 up to 6 h, +1 up to 12 h.
+   */
   recency: [
-    [6, 2],
-    [12, 1],
-    [24, 0],
+    [3, 6],
+    [6, 5],
+    [10, 4],
+    [Infinity, 2],
   ] as const,
+  /** Published before the run's fresh part (before about the previous scheduled run). */
+  olderThanLastRun: -2,
 
   /** +1 per publisher beyond the first, up to coverageMax (6 sources: 5 extra publishers). */
   coveragePerPublisher: 1,

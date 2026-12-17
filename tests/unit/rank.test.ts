@@ -64,14 +64,16 @@ describe("Step 4b rule weights: announcement > topic = coverage > recency", () =
       title: "TVS Motor Q2 results: net profit rises 52%",
       publishedAt: hoursAgo(5),
     });
-    expect(c.score).toBe(6 + 5 + 2); // announcement + top topic + ≤6h
+    expect(c.score).toBe(6 + 5 + 5); // announcement + top topic + ≤6h
     expect(c.rankReasons).toEqual([
-      "recency +2 (5h old)",
+      "recency +5 (5h old)",
       "topic +5 (Company announcements)",
       "announcement +6",
     ]);
-    // Older than 12h earns no recency points.
-    expect(score({ title: "XYZ appoints new CFO", publishedAt: hoursAgo(20) }).score).toBe(6 + 5);
+    // Older than 10h earns 2 recency points (while since the previous run: see freshness).
+    expect(score({ title: "XYZ appoints new CFO", publishedAt: hoursAgo(20) }).score).toBe(
+      6 + 5 + 2,
+    );
   });
 
   it("ranks an old announcement above a fresh, widely covered market move", () => {
@@ -96,8 +98,16 @@ describe("Step 4b rule weights: announcement > topic = coverage > recency", () =
     const ranked = scoreClusters(clean(items, window1).clusters, window1)
       .map((r) => r.candidate)
       .sort(byRank);
-    expect(ranked.map((c) => c.score)).toEqual([11, 3 + 3 + 2]); // topic + 4 publishers + recency
+    expect(ranked.map((c) => c.score)).toEqual([13, 3 + 3 + 6]); // topic + 4 publishers + recency
     expect(ranked[0]!.headline).toBe("XYZ appoints new CFO");
+    // Published before the previous run, the announcement loses its recency and falls below.
+    const window2 = { ...window, freshFrom: hoursAgo(14) };
+    const fresh = scoreClusters(clean(items, window2).clusters, window2)
+      .map((r) => r.candidate)
+      .sort(byRank);
+    expect(fresh.map((c) => c.score)).toEqual([12, 6 + 5 - 2]);
+    expect(fresh[0]!.headline).toMatch(/^Sensex/);
+    expect(fresh[1]!.rankReasons[0]).toBe("recency −2 (20h old, before the previous run)");
   });
 
   it("catches results phrasing beyond 'Q2 results'", () => {
@@ -138,7 +148,7 @@ describe("Step 4b rule weights: announcement > topic = coverage > recency", () =
     });
     expect(tips.rankReasons).toContain("tips −6"); // plural "prices" is caught
     expect(tips.rankReasons).not.toContain("announcement +6"); // a tip is not the announcement
-    expect(tips.score).toBe(5 + 2 - 6);
+    expect(tips.score).toBe(5 + 6 - 6);
     const explainer = score({
       title: "What is open interest in F&O?",
       topics: ["F&O and derivatives"],
@@ -147,7 +157,7 @@ describe("Step 4b rule weights: announcement > topic = coverage > recency", () =
     expect(explainer.rankReasons).toEqual(
       expect.arrayContaining(["explainer −5", "question headline −4"]),
     );
-    expect(explainer.score).toBe(-4); // topic 3 + recency 2 − 5 − 4
+    expect(explainer.score).toBe(0); // topic 3 + recency 6 − 5 − 4
   });
 
   it("withholds the announcement bonus from previews and explainers of announcements", () => {
@@ -156,7 +166,7 @@ describe("Step 4b rule weights: announcement > topic = coverage > recency", () =
       publishedAt: hoursAgo(2),
     });
     expect(preview.rankReasons).toEqual([
-      "recency +2 (2h old)",
+      "recency +6 (2h old)",
       "topic +5 (Company announcements)",
       "live/preview −3",
     ]);
@@ -348,7 +358,7 @@ describe("ranking fixes from the 1 Nov 2026 live run", () => {
     );
     const [c] = scoreClusters(clean(items, window).clusters, window).map((r) => r.candidate);
     expect(c!.rankReasons).toContain("6 publishers +5");
-    expect(c!.score).toBe(6 + 5 + 5);
+    expect(c!.score).toBe(6 + 5 + 5 + 2);
   });
 });
 
