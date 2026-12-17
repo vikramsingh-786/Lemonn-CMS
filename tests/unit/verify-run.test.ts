@@ -526,12 +526,18 @@ describe("verification steps (mocked providers)", () => {
     expect(run.errorCounts["tavily:quota"] ?? 0).toBeLessThanOrEqual(1);
   });
 
-  it("gives a pass only its share of the monthly Tavily budget", async () => {
+  it("stops at the month's Tavily budget, not at an even share of it per run", async () => {
     const background = await import("@/features/research/background");
     vi.mocked(background.tavilyUsedThisMonth).mockResolvedValue(1000);
     const run = makeRun();
     await verifyAll(run, { ...env, TAVILY_MONTHLY_LIMIT: 1000 });
     expect(run.warnings.join(" ")).toMatch(/this month's Tavily budget \(1000 searches/);
+    // 40 left with many runs to come in the month: an even share was a couple of searches (the
+    // pass stopped verifying almost at once); now this pass may use all 40.
+    vi.mocked(background.tavilyUsedThisMonth).mockResolvedValue(960);
+    const next = makeRun();
+    await verifyAll(next, { ...env, TAVILY_MONTHLY_LIMIT: 1000 });
+    expect(next.warnings.join(" ")).not.toMatch(/Tavily/);
   });
 
   it("skips verification with a warning (stories stay queued) when a key is missing", async () => {

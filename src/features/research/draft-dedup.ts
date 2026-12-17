@@ -1,6 +1,7 @@
 import "server-only";
 import { db } from "@/lib/db";
 import { FetchError } from "@/lib/safe-fetch";
+import { freshSince } from "./freshness";
 import { buildDraftQueue } from "./draft-score";
 import { mainClaim } from "./event";
 import { findDuplicateStories, type DuplicateVerdict, type GeminiAccess } from "./gemini";
@@ -92,7 +93,11 @@ export function applyDuplicates(
 /** Rebuilds the draft queue from the candidates, keeping each story's earlier draft failure. */
 export function refreshQueue(run: ResearchRun) {
   const old = new Map(run.draftQueue.map((q) => [q.candidateId, q]));
-  run.draftQueue = buildDraftQueue(run.candidates, DRAFT_TARGET + DRAFT_BACKUPS).map((q) => {
+  run.draftQueue = buildDraftQueue(
+    run.candidates,
+    DRAFT_TARGET + DRAFT_BACKUPS,
+    freshSince(run),
+  ).map((q) => {
     const error = old.get(q.candidateId)?.draftError;
     return error ? { ...q, draftError: error } : q;
   });

@@ -1,6 +1,6 @@
 import "server-only";
 import { DEFAULT_SOURCES, sourceDomain } from "@/features/dashboard/data";
-import { workerEnv, type ServerEnv } from "@/lib/env";
+import type { ServerEnv } from "@/lib/env";
 import { pool } from "@/lib/pool";
 import { FetchError, fetchApproved, isWithinDomain } from "@/lib/safe-fetch";
 import { buildDraftQueue, verificationScore } from "./draft-score";
@@ -50,7 +50,8 @@ import { passIdFor, type Ledger } from "./operations";
 import { tavilyUsedThisMonth } from "./background";
 import { draftBlock, eventKeys, mainClaim, sameEvent } from "./event";
 import { saveEvidence, saveRun, stepInterrupted } from "./run-store";
-import { billingMonth, runsLeftThisMonth, tavilyShare } from "./tavily-budget";
+import { billingMonth } from "./tavily-budget";
+import { freshSince, isFresh } from "./freshness";
 import { draftedEvents } from "./seen-stories";
 import { dedupBeforeVerify, releaseAiTwins } from "./verify-dedup";
 import { searchOfficial, searchWeb, type TavilyAccess } from "./tavily";
@@ -74,7 +75,7 @@ const CONCURRENCY = 3;
 /** Per verification pass (a retry gets a fresh allowance). */
 // Sized for NEWS_RESEARCH_MAX_VERIFY stories plus up to MAX_EXTRA more (about 6.5 searches and 2.5
 // Gemini calls a story since the deeper search of Dec 2026), so a pass can still check up to 40
-// stories to reach DRAFT_MIN..DRAFT_TARGET drafts. The monthly share (TAVILY_MONTHLY_LIMIT) still
+// stories to reach DRAFT_MIN..DRAFT_TARGET drafts. The month's budget (TAVILY_MONTHLY_LIMIT) still
 // applies on top.
 const MAX_TAVILY_CALLS = 260;
 const MAX_GEMINI_CALLS = 100;
@@ -110,6 +111,15 @@ const OWN_DOC_TIMEOUT_MS = 25_000;
 const FEED_TEXT_MIN = 300;
 /** Official stories' own documents read this pass, by URL: claims and evidence use one copy. */
 const ownDocText = new Map<string, string>();
+/** A page's site for counting, without "www.". */
+function hostOf(url: string): string | null {
+  try {
+    return new URL(url).hostname.replace(/^www\./, "");
+  } catch {
+    return null;
+  }
+}
+
 /** Failed page fetches kept per run (reason: URL) to trace provider errors. */
 const MAX_FETCH_FAILURES = 30;
 /** Official sources dated this long before the story cannot confirm a new event. */
@@ -320,11 +330,14 @@ const NOT_VERIFIABLE =
  * every other (they're checked only to reach DRAFT_MIN). Same order on retries.
  */
 export function verifyOrder(
-  run: Pick<ResearchRun, "candidates">,
+  run: Pick<ResearchRun, "candidates"> & Partial<Pick<ResearchRun, "window">>,
   limit: number,
 ): CandidateReport[] {
-  // Verifiable first (only those can pass), then the most trending (measured at the end of
-  // ranking; unmeasured last), then rank.
+  // Fresh first (published since about the previous scheduled run, freshness.ts): every fresh
+  // story before any older one. Then verifiable (only those can pass), then the most trending
+  // (measured at the end of ranking; unmeasured last), then rank; older ones the latest first.
+  const since = freshSince(run);
+  const stale = (c: CandidateReport) => (isFresh(c.publishedAt, since) ? 0 : 1);
   const tier = (c: CandidateReport) =>
     c.verifiable === true || OFFICIAL_PUBLISHERS.has(c.publisher)
       ? 0
@@ -333,7 +346,12 @@ export function verifyOrder(
         : 2;
   const all = [...run.candidates].sort(
     (a, b) =>
-      tier(a) - tier(b) || (b.trend?.score ?? -1) - (a.trend?.score ?? -1) || a.rank - b.rank,
+      stale(a) - stale(b) ||
+      tier(a) - tier(b) ||
+      // Older stories: the latest first.
+      (stale(a) === 1 ? (b.publishedAt ?? "").localeCompare(a.publishedAt ?? "") : 0) ||
+      (b.trend?.score ?? -1) - (a.trend?.score ?? -1) ||
+      a.rank - b.rank,
   );
   const sorted = all.filter(checkedAutomatically);
   const manualOnly = all.filter((c) => !checkedAutomatically(c));
@@ -379,7 +397,7 @@ export function storyTavily(access: TavilyAccess, cap: number): TavilyAccess {
   };
 }
 
-/** Searches left in the pass's share of the monthly budget (Infinity with no monthly cap). */
+/** Searches left of the month's budget for this pass (Infinity with no monthly cap). */
 function searchesLeft(run: ResearchRun): number {
   const pass = run.verifyPass;
   if (!pass || pass.tavilyOut) return 0;
@@ -466,27 +484,19 @@ export async function verifyStep(run: ResearchRun, env: ServerEnv): Promise<bool
     beginVerifyPass(run, env);
   }
   const pass = run.verifyPass!;
-  // This pass's share of the month's Tavily budget, fixed when the pass starts (the month's searches
-  // then last the month instead of running out mid-month), and each story's share of it.
+  // What is left of the month's Tavily budget, fixed when the pass starts, and each story's share of
+  // it. Until Dec 2026 a pass got only an even share of it over the runs left in the month, which
+  // stopped runs mid-verification ("this run's share … 85 searches is used"); now a pass may use
+  // what is left (MAX_TAVILY_CALLS still caps one pass).
   if (pass.storyCap === undefined) {
     // Events earlier runs drafted: the same news from another publisher is not checked again.
     run.draftedEvents = await draftedEvents(run.runId).catch(() => run.draftedEvents ?? []);
     let share: number | undefined;
     if (env.TAVILY_MONTHLY_LIMIT !== undefined && pass.tavilyCap === undefined) {
       const used = await tavilyUsedThisMonth().catch(() => 0);
-      let times: readonly string[] = [];
-      try {
-        times = workerEnv().RESEARCH_SCHEDULE;
-      } catch {
-        // A bad schedule is reported by the tick; the share then assumes one run a day.
-      }
       // The billing month (the plan renews on the day it started, API_USAGE_FROM), not the calendar one.
       const cycle = billingMonth(new Date(), env.API_USAGE_FROM);
-      share = tavilyShare(
-        env.TAVILY_MONTHLY_LIMIT,
-        used,
-        runsLeftThisMonth(new Date(), times, undefined, cycle.end),
-      );
+      share = Math.max(0, env.TAVILY_MONTHLY_LIMIT - used);
       pass.tavilyCap = run.counts.searchesUsed + share;
       if (share === 0)
         pass.tavilyOut = `this month's Tavily budget (${env.TAVILY_MONTHLY_LIMIT} searches, TAVILY_MONTHLY_LIMIT) is used up; it renews on ${cycle.end}`;
@@ -562,7 +572,7 @@ export async function verifyStep(run: ResearchRun, env: ServerEnv): Promise<bool
     if (batch.length === 0)
       warnOnce(
         run,
-        `No further stories were verified: ${pass.tavilyOut ?? "this run's share of the monthly Tavily budget is used"}. Stories checked without searches are rarely verified.`,
+        `No further stories were verified: ${pass.tavilyOut ?? "this month's Tavily budget is used up"}. Stories checked without searches are rarely verified.`,
       );
   } else if (short && !belowMin && !extensionWorthwhile(run)) {
   } else if (short) {
@@ -598,7 +608,7 @@ export async function verifyStep(run: ResearchRun, env: ServerEnv): Promise<bool
           pass.tavilyCap !== undefined &&
           run.counts.searchesUsed >= pass.tavilyCap
         )
-          pass.tavilyOut = `this run's share of the monthly Tavily budget (${pass.tavilyCap - pass.searchesAtStart} searches) is used`;
+          pass.tavilyOut = `this month's Tavily budget (TAVILY_MONTHLY_LIMIT) is used up`;
         if (pass.tavilyOut) throw new FetchError("quota", `Tavily skipped: ${pass.tavilyOut}`);
         run.counts.searchesUsed++;
       },
@@ -663,7 +673,7 @@ function summarise(run: ResearchRun) {
   run.counts.held = processed.length - run.counts.verified;
   run.counts.notProcessed = run.candidates.filter((c) => c.status === "not_processed").length;
   // A few more than DRAFT_TARGET: a story whose draft fails is replaced by the next one.
-  run.draftQueue = buildDraftQueue(run.candidates, DRAFT_TARGET + DRAFT_BACKUPS);
+  run.draftQueue = buildDraftQueue(run.candidates, DRAFT_TARGET + DRAFT_BACKUPS, freshSince(run));
 }
 
 function resetForVerification(c: CandidateReport) {
@@ -1057,7 +1067,14 @@ async function fetchPage(
     pageCache.set(key, { text, until: Date.now() + 24 * 3_600_000 });
     return text;
   } catch (e) {
-    if (e instanceof FetchError && e.kind === "blocked") counts.pagesBlocked++;
+    if (e instanceof FetchError && e.kind === "blocked") {
+      counts.pagesBlocked++;
+      const host = hostOf(url);
+      if (host) {
+        const blocked = (ctx.run.blockedHosts ??= {});
+        blocked[host] = (blocked[host] ?? 0) + 1;
+      }
+    }
     if (e instanceof FetchError && e.kind === "timeout" && pass && site) {
       pass.slowHosts ??= [];
       if (!pass.slowHosts.includes(site)) pass.slowHosts.push(site);

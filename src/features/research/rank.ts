@@ -1,5 +1,6 @@
 import "server-only";
 import { FetchError } from "@/lib/safe-fetch";
+import { freshSince, isFresh } from "./freshness";
 import { SCREEN_BATCH_SIZE, screenBatch, type ScreenVerdict } from "./gemini";
 import { GOOGLE_NEWS_FEEDS, googleNewsHeadlines } from "./google-news";
 import { measureTrending } from "./trending";
@@ -226,7 +227,11 @@ export function clean(items: readonly DiscoveredItem[], window: ResearchRun["win
 }
 
 /** Step 4b: deterministic rule score with a reason per contribution. */
-function scoreCluster(cluster: Cluster, windowEnd: number): { score: number; reasons: string[] } {
+function scoreCluster(
+  cluster: Cluster,
+  windowEnd: number,
+  freshFrom: number | undefined,
+): { score: number; reasons: string[] } {
   const { lead } = cluster;
   const reasons: string[] = [];
   let score = 0;
@@ -237,8 +242,13 @@ function scoreCluster(cluster: Cluster, windowEnd: number): { score: number; rea
   };
 
   const ageHours = (windowEnd - Date.parse(lead.publishedAt)) / 3_600_000;
-  const recency = C.recency.find(([maxHours]) => ageHours <= maxHours);
-  if (recency) add(recency[1], `recency {p} (${Math.max(0, Math.round(ageHours))}h old)`);
+  const age = `${Math.max(0, Math.round(ageHours))}h old`;
+  if (freshFrom !== undefined && Date.parse(lead.publishedAt) < freshFrom)
+    add(C.olderThanLastRun, `recency {p} (${age}, before the previous run)`);
+  else {
+    const recency = C.recency.find(([maxHours]) => ageHours <= maxHours);
+    if (recency) add(recency[1], `recency {p} (${age})`);
+  }
 
   const publishers = new Set([lead, ...cluster.others].map((i) => i.publisher)).size;
   add(
@@ -276,15 +286,31 @@ export function byRank(a: CandidateReport, b: CandidateReport): number {
   return b.score - a.score || (b.publishedAt ?? "").localeCompare(a.publishedAt ?? "");
 }
 
+/**
+ * The run's order (freshness.ts): the stories since about the previous run first, by rank; then
+ * the older ones, the latest first. `since` undefined: byRank.
+ */
+export function byFreshRank(since: number | undefined) {
+  return (a: CandidateReport, b: CandidateReport): number => {
+    const fa = isFresh(a.publishedAt, since);
+    const fb = isFresh(b.publishedAt, since);
+    if (fa !== fb) return fa ? -1 : 1;
+    return fa
+      ? byRank(a, b)
+      : (b.publishedAt ?? "").localeCompare(a.publishedAt ?? "") || byRank(a, b);
+  };
+}
+
 /** Builds rules-only candidates (unranked numbering) from cleaned clusters. */
 export function scoreClusters(
   clusters: readonly Cluster[],
   window: ResearchRun["window"],
 ): RankedCandidate[] {
   const end = Date.parse(window.end);
+  const since = freshSince({ window });
   return clusters.map((cluster, i) => {
     const { lead, others } = cluster;
-    const { score, reasons } = scoreCluster(cluster, end);
+    const { score, reasons } = scoreCluster(cluster, end, since);
     return {
       snippet: lead.snippet,
       candidate: {
@@ -341,10 +367,11 @@ export const TREND_BEFORE_VERIFY = 30;
 export function capPerSource(
   ranked: readonly RankedCandidate[],
   cap: number,
+  order: (a: CandidateReport, b: CandidateReport) => number = byRank,
 ): { kept: RankedCandidate[]; dropped: number } {
   const perSource = new Map<string, number>();
   const kept: RankedCandidate[] = [];
-  for (const r of [...ranked].sort((a, b) => byRank(a.candidate, b.candidate))) {
+  for (const r of [...ranked].sort((a, b) => order(a.candidate, b.candidate))) {
     const n = (perSource.get(r.candidate.publisher) ?? 0) + 1;
     perSource.set(r.candidate.publisher, n);
     if (n <= cap) kept.push(r);
@@ -448,8 +475,11 @@ export async function rankRun(run: ResearchRun, gemini: GeminiConfig): Promise<v
   // first, so the places of the stories Gemini then rejected stayed empty while the publisher's
   // 21st story was never seen (14 Dec 2026: 75 stories cut unscreened). Screened: each publisher's
   // best screenPerSource, at most screenLimit() stories in all.
-  let ranked = capPerSource(scored, C.screenPerSource)
-    .kept.sort((a, b) => byRank(a.candidate, b.candidate))
+  // The run's order: the stories since about the previous run first (freshness.ts), so they are
+  // the ones screened, kept by each publisher's cap and verified first.
+  const order = byFreshRank(freshSince(run));
+  let ranked = capPerSource(scored, C.screenPerSource, order)
+    .kept.sort((a, b) => order(a.candidate, b.candidate))
     .slice(0, screenLimit());
   const notScreened = scored.length - ranked.length;
 
@@ -536,9 +566,9 @@ export async function rankRun(run: ResearchRun, gemini: GeminiConfig): Promise<v
     });
   }
 
-  const capped = capPerSource(ranked, C.perSourceCap);
+  const capped = capPerSource(ranked, C.perSourceCap, order);
   run.counts.belowSourceCap = notScreened + capped.dropped;
-  run.candidates = capped.kept.map((r) => r.candidate).sort(byRank);
+  run.candidates = capped.kept.map((r) => r.candidate).sort(order);
   run.candidates.forEach((c, i) => (c.rank = i + 1));
   run.counts.uniqueCandidates = run.candidates.length;
   // How much the stories verification may reach are trending on Google: it checks the most-read

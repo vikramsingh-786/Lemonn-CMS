@@ -465,7 +465,11 @@ export type ResearchRun = {
   passIds?: Partial<Record<"discover" | "rank" | "verify" | "draft", string>>;
   /** Drafting pass in progress, kept between step requests. */
   draftPass?: { startedAt: string; aiCallsAtStart: number; stopReason: string | null };
-  window: { start: string; end: string };
+  /**
+   * Discovery reads start to end (24 h). freshFrom: stories published from then on (since about the
+   * previous scheduled run, freshness.ts) come first at every step; absent on older runs.
+   */
+  window: { start: string; end: string; freshFrom?: string };
   stage: RunStage;
   /** Step currently being worked on; null when the run has finished. */
   currentStep: PipelineStep | null;
@@ -493,6 +497,8 @@ export type ResearchRun = {
   errorCounts: Record<string, number>;
   /** First failed page fetches as "reason: URL" (public URLs only; absent in older runs). */
   fetchFailures?: string[];
+  /** Pages refused to our server (403 and the like), by site ("moneycontrol.com": 20). */
+  blockedHosts?: Record<string, number>;
   timings: { stage: string; ms: number }[];
   /** Why fewer than DRAFT_TARGET drafts were produced (empty when the target was met). */
   shortfallReasons: string[];

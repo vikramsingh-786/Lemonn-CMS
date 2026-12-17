@@ -17,8 +17,13 @@ const GOOGLE_NEWS_SEARCH = "https://news.google.com/rss/search";
 const GOOGLE_TRENDS = "https://trends.google.com/trending/rss?geo=IN";
 /** One of the day's top Google searches in India: worth this many publishers. */
 export const TRENDS_BONUS = 10;
-/** Stories measured at a time: a handful of small feeds. */
-const CONCURRENCY = 4;
+/**
+ * Stories measured at a time: a handful of small feeds. 4 until Dec 2026, when Google News
+ * answered 429 (rate limited) to a few lookups of the 17 Dec morning run.
+ */
+const CONCURRENCY = 2;
+/** A rate-limited lookup is asked once more after this wait. */
+const RATE_LIMIT_WAIT_MS = 2_000;
 const TIMEOUT_MS = 10_000;
 
 const STOP = new Set(
@@ -121,7 +126,12 @@ export async function measureTrending(
         if (query)
           try {
             const url = `${GOOGLE_NEWS_SEARCH}?q=${encodeURIComponent(`${query} when:1d`)}&hl=en-IN&gl=IN&ceid=IN:en`;
-            publishers = publishersIn(await feedText(url, "news.google.com"));
+            const text = await feedText(url, "news.google.com").catch(async (e: unknown) => {
+              if (!(e instanceof FetchError && e.kind === "rate_limit")) throw e;
+              await new Promise((r) => setTimeout(r, RATE_LIMIT_WAIT_MS));
+              return feedText(url, "news.google.com");
+            });
+            publishers = publishersIn(text);
           } catch (e) {
             failed++;
             const kind = e instanceof FetchError ? e.kind : "unavailable";
