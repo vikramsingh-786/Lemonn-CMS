@@ -3,13 +3,14 @@ import { randomUUID } from "node:crypto";
 import { bodyHoles } from "@/features/research/body-format";
 import { getRun } from "@/features/research/run-store";
 import { db } from "@/lib/db";
-import { publisherToken, telegramConfig, wordpressConfig } from "@/lib/env";
+import { publisherToken, telegramConfig, websiteNewsUrl, wordpressConfig } from "@/lib/env";
 import { hashPassword } from "@/lib/password";
 import { AUTOPILOT_EMAIL, ensureTelegramDefault, getAutopilot } from "./autopilot-settings";
 
 export { AUTOPILOT_EMAIL };
 import { fixArticle } from "./fix";
 import { isChosen, notifyDrafts, tellChats } from "./telegram";
+import { slugOf } from "./wordpress";
 import {
   articleForDraft,
   generateArticleImage,
@@ -287,10 +288,23 @@ async function image(article: Article, userId: string): Promise<string> {
   return `image failed (${article.headline})`;
 }
 
+/**
+ * The link the chats get once an article is sent: where lemonn-website shows it (lemonn_news has no
+ * WordPress page), or, for a test run's WordPress draft, the post in wp-admin.
+ */
+function sentLink(article: Article, postId: number | undefined, test: boolean): string | null {
+  if (test) {
+    const wp = wordpressConfig()?.url;
+    return wp && postId ? `${wp}/wp-admin/post.php?post=${postId}&action=edit` : null;
+  }
+  const slug = slugOf(article.headline);
+  return slug ? `${websiteNewsUrl()}/${slug}` : null;
+}
+
 async function send(article: Article, userId: string, test = false): Promise<string> {
   const sent = await sendToWordPress(article.id, article.version, userId, { asDraft: test });
   if (sent.ok) {
-    const link = sent.article.wordpress?.link;
+    const link = sentLink(article, sent.article.wordpress?.postId, test);
     await tellChats(
       `${test ? "Published (test, saved as a WordPress draft)" : "Published"}: ${article.headline}${link ? `\n${link}` : ""}`,
     );
@@ -467,7 +481,7 @@ export async function publisherResult(
     if (!saved.ok) return { recorded: false, trash: input.result.created, message: saved.message };
     await setTick(PUBLISHER_BLOCKED_ROW, 0); // it reaches WordPress again
     await tellChats(
-      `${test ? "Published (test, saved as a WordPress draft)" : "Published"}: ${article.headline}\n${input.result.link}`,
+      `${test ? "Published (test, saved as a WordPress draft)" : "Published"}: ${article.headline}\n${sentLink(article, input.result.postId, test) ?? input.result.link}`,
     );
     return { recorded: true, trash: false };
   }
