@@ -65,7 +65,7 @@ export async function notifyDrafts(since: string): Promise<boolean> {
   await setTelegramList(list);
   await broadcastTelegram(
     config,
-    `Drafts of the ${formatIst(latest.createdAt.toISOString())} run (${drafts.length}). ` +
+    `${run?.test ? "[TEST] " : ""}Drafts of the ${formatIst(latest.createdAt.toISOString())} ${run?.test ? "test run (sample drafts, saved in WordPress as drafts only)" : "run"} (${drafts.length}). ` +
       'Tap Publish under the ones to put on the website, or reply with their numbers ("1 2 5", ' +
       '"all", "none"). You can add more until the next run\'s list. They go live one every 5 ' +
       "minutes.",

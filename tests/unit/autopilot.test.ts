@@ -16,6 +16,7 @@ let enabled: boolean;
 let wpServer: boolean;
 let mode: "all" | "telegram";
 let told: string[];
+let testRun: boolean;
 const AUTOPILOT = "Autopilot";
 
 const check = (name: DraftCheck["check"], passed: boolean): DraftCheck =>
@@ -71,6 +72,7 @@ vi.mock("@/lib/password", () => ({ hashPassword: async () => "hash" }));
 vi.mock("@/features/research/run-store", () => ({
   getRun: vi.fn(async () => ({
     drafts: [...articles.values()].map((a) => ({ candidateId: a.candidateId })),
+    ...(testRun && { test: true }),
   })),
 }));
 vi.mock("@/lib/db", () => ({
@@ -148,6 +150,7 @@ beforeEach(() => {
   wpServer = true;
   mode = "all";
   told = [];
+  testRun = false;
   vi.mocked(fixArticle).mockImplementation(async (id) => {
     const a = [...articles.values()].find((x) => x.id === id)!;
     return {
@@ -298,6 +301,16 @@ describe("autopilot", () => {
     articles.set("c1", makeArticle("c1", { checks: [check("no_advice", false)] }));
     await tick();
     expect(told[0]).toMatch(/^Held for an editor: Story c1\n.*no advice/);
+  });
+
+  it("on a test run calls no AI, makes no banner and sends a WordPress draft", async () => {
+    testRun = true;
+    articles.set("c1", makeArticle("c1", { checks: [check("traceable", false)] }));
+    expect((await tick()).actions).toEqual(["approved (Story c1)", "sent (Story c1)"]);
+    expect(fixArticle).not.toHaveBeenCalled();
+    expect(store.generateArticleImage).not.toHaveBeenCalled();
+    expect(vi.mocked(store.sendToWordPress).mock.calls[0]![3]).toEqual({ asDraft: true });
+    expect(told[0]).toMatch(/^Published \(test, saved as a WordPress draft\): Story c1/);
   });
 
   it("starts no step it can't finish before the tick ends", async () => {

@@ -88,7 +88,7 @@ export function newRun(
  * Where the run's fresh stories start (freshness.ts): from the last run that completed before this
  * one, scheduled or by hand; the schedule if that can't be read.
  */
-async function freshStart(run: ResearchRun): Promise<string | undefined> {
+export async function freshStart(run: ResearchRun): Promise<string | undefined> {
   let times: readonly string[] = [];
   try {
     times = workerEnv().RESEARCH_SCHEDULE;
@@ -102,6 +102,8 @@ async function freshStart(run: ResearchRun): Promise<string | undefined> {
         id: { not: run.runId },
         stage: "completed",
         createdAt: { lt: new Date(run.startedAt) },
+        // A test run (test-run.ts) researched nothing: it isn't the previous run.
+        NOT: { data: { path: ["test"], equals: true } },
       },
       orderBy: { createdAt: "desc" },
       select: { createdAt: true },

@@ -130,18 +130,21 @@ async function note(article: Article, text: string, userId: string): Promise<voi
   });
 }
 
+type DraftRef = { runId: string; candidateId: string; test: boolean };
+
 /** The drafts the autopilot takes up, oldest run first, each run's drafts in its queue order. */
-async function drafts(enabledAt: string): Promise<{ runId: string; candidateId: string }[]> {
+async function drafts(enabledAt: string): Promise<DraftRef[]> {
   const since = Math.max(Date.parse(enabledAt), Date.now() - MAX_RUN_AGE_MS);
   const runs = await db().researchRun.findMany({
     where: { stage: "completed", createdAt: { gte: new Date(since) } },
     orderBy: { createdAt: "asc" },
     select: { id: true },
   });
-  const out: { runId: string; candidateId: string }[] = [];
+  const out: DraftRef[] = [];
   for (const { id } of runs) {
     const run = await getRun(id);
-    for (const d of run?.drafts ?? []) out.push({ runId: id, candidateId: d.candidateId });
+    for (const d of run?.drafts ?? [])
+      out.push({ runId: id, candidateId: d.candidateId, test: run?.test === true });
   }
   return out;
 }
@@ -157,9 +160,9 @@ async function lastSend(userId: string): Promise<number | null> {
 }
 
 type Step =
-  | { kind: "fix"; article: Article }
-  | { kind: "image"; article: Article }
-  | { kind: "send"; article: Article };
+  | { kind: "fix"; article: Article; test: boolean }
+  | { kind: "image"; article: Article; test: boolean }
+  | { kind: "send"; article: Article; test: boolean };
 
 /** The next thing to do on `article`, or null (done, held, or an editor's). */
 function nextStep(
@@ -167,17 +170,19 @@ function nextStep(
   canSend: boolean,
   sendDue: boolean,
   onlyChosen: boolean,
+  /** A test run's article: no banner (no Gemini), sent as a WordPress draft. */
+  test = false,
 ): Step | null {
   if (held(article) || article.status === "rejected") return null;
   if (article.status === "draft")
     return editorWorking(article) || (onlyChosen && !isChosen(article))
       ? null
-      : { kind: "fix", article };
+      : { kind: "fix", article, test };
   if (article.wordpress) return null; // sent: done
-  if (!article.image && tries(article, "Banner image") < MAX_IMAGE_TRIES)
-    return { kind: "image", article };
+  if (!test && !article.image && tries(article, "Banner image") < MAX_IMAGE_TRIES)
+    return { kind: "image", article, test };
   if (!canSend || !sendDue) return null;
-  return { kind: "send", article };
+  return { kind: "send", article, test };
 }
 
 /** Stops the autopilot on an article: an editor takes it from here (the chats are told). */
@@ -187,7 +192,7 @@ async function hold(article: Article, reason: string, userId: string): Promise<v
 }
 
 /** Fix with AI, then approve. Holds the article when it can't be approved. */
-async function fixAndApprove(article: Article, userId: string): Promise<string> {
+async function fixAndApprove(article: Article, userId: string, test = false): Promise<string> {
   const failing = article.checks.filter((c) => !c.passed);
   let fields = {
     headline: article.headline,
@@ -199,7 +204,8 @@ async function fixAndApprove(article: Article, userId: string): Promise<string> 
     tags: article.tags,
   };
   const holesBefore = bodyHoles(article.body);
-  if (failing.length > 0 || holesBefore.length > 0) {
+  // A test run's sample text isn't in any evidence: no AI is called on it (test-run.ts).
+  if (!test && (failing.length > 0 || holesBefore.length > 0)) {
     const fixed = await fixArticle(article.id, fields);
     if (fixed.ok) fields = fixed.fields;
     else if (fixed.status !== 422) {
@@ -260,11 +266,13 @@ async function image(article: Article, userId: string): Promise<string> {
   return `image failed (${article.headline})`;
 }
 
-async function send(article: Article, userId: string): Promise<string> {
-  const sent = await sendToWordPress(article.id, article.version, userId);
+async function send(article: Article, userId: string, test = false): Promise<string> {
+  const sent = await sendToWordPress(article.id, article.version, userId, { asDraft: test });
   if (sent.ok) {
     const link = sent.article.wordpress?.link;
-    await tellChats(`Published: ${article.headline}${link ? `\n${link}` : ""}`);
+    await tellChats(
+      `${test ? "Published (test, saved as a WordPress draft)" : "Published"}: ${article.headline}${link ? `\n${link}` : ""}`,
+    );
     return `sent (${article.headline})`;
   }
   if (sent.status === 409) return `changed meanwhile (${article.headline})`;
@@ -305,7 +313,7 @@ export async function autopilotStep(deadline: number, now = Date.now): Promise<A
       for (const d of list) {
         const article = await articleForDraft(d.runId, d.candidateId, userId);
         if (!article) continue;
-        step = nextStep(article, canSend, sendDue, setting.mode === "telegram");
+        step = nextStep(article, canSend, sendDue, setting.mode === "telegram", d.test);
         if (
           step &&
           !tried.has(`${article.id}:${step.kind}`) &&
@@ -317,9 +325,9 @@ export async function autopilotStep(deadline: number, now = Date.now): Promise<A
       if (!step) break;
       tried.add(`${step.article.id}:${step.kind}`);
       try {
-        if (step.kind === "fix") actions.push(await fixAndApprove(step.article, userId));
+        if (step.kind === "fix") actions.push(await fixAndApprove(step.article, userId, step.test));
         else if (step.kind === "image") actions.push(await image(step.article, userId));
-        else actions.push(await send(step.article, userId));
+        else actions.push(await send(step.article, userId, step.test));
       } catch (e) {
         console.error("autopilot step failed", step.kind, step.article.id, e);
         const what = { fix: "Fix with AI", image: "Banner image", send: "Send to WordPress" };

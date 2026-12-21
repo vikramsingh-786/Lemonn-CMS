@@ -68,6 +68,41 @@ describe.skipIf(!hasDb)("autopilot switch and account (PostgreSQL)", () => {
     await db().$executeRaw`DELETE FROM "AppSetting" WHERE "key" = 'telegram-list'`;
   });
 
+  it("makes a test run its articles open from, which isn't the previous run for freshness", async () => {
+    const { createTestRun } = await import("@/features/research/test-run");
+    const { newRun, freshStart } = await import("@/features/research/discovery");
+    const { createRun, getRun } = await import("@/features/research/run-store");
+    const { articleForDraft, getArticleContext } = await import("@/features/articles/store");
+    const admin = await db().user.create({
+      data: { email: `tr-${email}`, name: "Asha", passwordHash: "x", role: "admin" },
+    });
+    // A real run that finished a while ago, then the test run.
+    const real = newRun([], { start: "", end: "" }, "Scheduled");
+    real.stage = "completed";
+    await createRun(real);
+    const realAt = new Date(Date.now() - 3 * 3_600_000);
+    await db()
+      .$executeRaw`UPDATE "ResearchRun" SET "createdAt" = ${realAt} WHERE "id" = ${real.runId}::uuid`;
+    const testId = await createTestRun("Asha (test run)", admin.id);
+    const test = (await getRun(testId))!;
+    expect(test).toMatchObject({ test: true, stage: "completed" });
+
+    const article = await articleForDraft(testId, test.drafts[0]!.candidateId, admin.id);
+    expect(article?.headline).toMatch(/^\[TEST\] /);
+    expect(await getArticleContext(article!)).not.toBeNull();
+
+    const next = newRun([], {
+      start: new Date(Date.now() - 24 * 3_600_000).toISOString(),
+      end: new Date().toISOString(),
+    });
+    next.startedAt = new Date().toISOString();
+    const from = await freshStart(next);
+    expect(Date.parse(from!)).toBeLessThanOrEqual(realAt.getTime() - 60 * 60_000 + 1000);
+
+    await db().researchRun.deleteMany({ where: { id: { in: [real.runId, testId] } } });
+    await db().user.delete({ where: { id: admin.id } });
+  });
+
   it("acts as one deactivated account", async () => {
     const id = await autopilotUserId();
     expect(await autopilotUserId()).toBe(id);
