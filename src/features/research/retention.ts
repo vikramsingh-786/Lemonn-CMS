@@ -1,5 +1,4 @@
 import { Prisma } from "@/generated/prisma/client";
-import { hasOpenWork } from "@/features/articles/list-view";
 import { db } from "@/lib/db";
 import { ACTIVE_MS, FINISHED_STAGES } from "./run-store";
 
@@ -13,11 +12,6 @@ export const CLEANUP_EVERY_DAYS = 3;
  * and the Tavily budget this calendar month.
  */
 export const OPERATION_KEEP_DAYS = 40;
-/**
- * A run whose articles editors are still working on (in editing, or approved and not yet in
- * WordPress as they are now) is kept this long, so nobody loses an approved article to cleanup.
- */
-export const OPEN_WORK_KEEP_DAYS = 14;
 /** The WorkerTick row that records the last cleanup (the "tick" row is the trigger's heartbeat). */
 const CLEANUP_ROW = "cleanup";
 
@@ -46,9 +40,10 @@ export function cleanupDueAfter(lastCleanup: Date | null, now: number): boolean 
  * Deletes old research runs, every CLEANUP_EVERY_DAYS days, on the first tick of the day it is due.
  * Kept: today's runs and the runs of the most recent earlier day that had any (normally yesterday;
  * on a Monday, Friday). Everything before that day is deleted, with its articles, banner images
- * and history (cascade); posts already sent to WordPress stay in WordPress. A run still going is
- * never deleted, and neither is a run with open work (an article in editing, or approved and not
- * yet in WordPress as it is now) for up to OPEN_WORK_KEEP_DAYS days. Provider-call records stay (their run link becomes null) so usage counts and the
+ * and history (cascade), whatever their state: drafts, articles in editing and approved articles
+ * not yet sent go too (until 21 Dec 2026 such a run was kept up to 14 days, and only opening a
+ * draft was enough to keep it). Posts already sent to WordPress stay in WordPress. Only a run
+ * still going is never deleted. Provider-call records stay (their run link becomes null) so usage counts and the
  * Tavily monthly budget stay right; their saved results are emptied, and records older than
  * OPERATION_KEEP_DAYS are deleted.
  *
@@ -83,16 +78,9 @@ export async function cleanupOldRuns(
         },
       ],
     };
-    const candidates = await db().researchRun.findMany({
-      where: old,
-      select: { id: true, createdAt: true },
-    });
-    const keep = await runsWithOpenWork(
-      candidates
-        .filter((r) => r.createdAt.getTime() >= now - OPEN_WORK_KEEP_DAYS * DAY_MS)
-        .map((r) => r.id),
+    const ids = (await db().researchRun.findMany({ where: old, select: { id: true } })).map(
+      (r) => r.id,
     );
-    const ids = candidates.map((r) => r.id).filter((id) => !keep.has(id));
     if (ids.length > 0) {
       await db().operationResult.updateMany({
         where: { runId: { in: ids } },
@@ -110,32 +98,4 @@ export async function cleanupOldRuns(
     update: { at: new Date(now) },
   });
   return { ran: true, runs, keptFrom, operations };
-}
-
-/** Of `runIds`, the runs that have an article with open work (see hasOpenWork). */
-async function runsWithOpenWork(runIds: string[]): Promise<Set<string>> {
-  if (runIds.length === 0) return new Set();
-  const articles = await db().article.findMany({
-    where: { runId: { in: runIds }, status: { in: ["draft", "ready"] } },
-    select: {
-      runId: true,
-      status: true,
-      version: true,
-      wpPostId: true,
-      image: { select: { wpMediaId: true } },
-      events: {
-        where: { kind: "sent" },
-        orderBy: { at: "desc" },
-        take: 1,
-        select: { version: true },
-      },
-    },
-  });
-  return new Set(
-    articles
-      .filter(({ events, ...a }) =>
-        hasOpenWork({ ...a, lastSentVersion: events[0]?.version ?? null }),
-      )
-      .map((a) => a.runId),
-  );
 }

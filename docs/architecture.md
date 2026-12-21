@@ -104,9 +104,9 @@ every 10 s with `?since=<X-Run-Version>`; when nothing was saved since, the answ
 small columns instead of the whole run (`unchangedSince` in `run-store.ts`). Every 3 days, on the
 first tick of the day, `cleanupOldRuns` (`retention.ts`) deletes the runs from before the most
 recent earlier day that had runs (normally yesterday; Friday on a Monday), with their articles and
-images; posts already in WordPress stay there, and a run still going is never deleted. A run with
-open work (an article in editing, or approved and not yet in WordPress as it is now: `hasOpenWork`
-in `list-view.ts`) is kept for up to 14 days (`OPEN_WORK_KEEP_DAYS`). Deleted runs'
+images; posts already in WordPress stay there, and a run still going is never deleted. Drafts, articles in
+editing and approved articles not yet sent go with their run, whatever their state (until 21 Dec
+2026 a run with such work was kept up to 14 days, and only opening a draft was enough to keep it). Deleted runs'
 provider-call records stay with a null run link (results emptied) so the usage card and the Tavily
 monthly budget still count them, until they are 40 days old. The last cleanup is the `cleanup` row
 of `WorkerTick`.
