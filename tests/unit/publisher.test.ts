@@ -71,6 +71,7 @@ describe("Mac publisher", () => {
       "POST /wp-json/wp/v2/media",
       "POST /wp-json/wp/v2/media/77",
       "POST /wp-json/wp/v2/lemonn_news",
+      "POST /wp-json/wp/v2/lemonn_news/501",
       "POST /wp-json/acf/v3/lemonn_news/501",
     ]);
     expect(JSON.parse(String(wp.calls[2]!.body))).toMatchObject({ featured_media: 77 });

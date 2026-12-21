@@ -234,6 +234,22 @@ export async function pushPost(
   };
   if (Object.keys(fields).length === 0) return result;
   try {
+    // ACF's own REST API first: with "Show in REST API" on the field group (ACF 5.11+, free too),
+    // the post's endpoint takes the fields under `acf` and answers with them. A separate request,
+    // so a field WordPress rejects never stops the post itself.
+    const native = await call(
+      target,
+      postsPath(target, data.id),
+      { method: "POST", body: { acf: fields } },
+      fetchFn,
+    );
+    let nativeError: string | null = null;
+    if (native.ok) {
+      const body = (await native.json().catch(() => null)) as { acf?: unknown } | null;
+      if (body?.acf && typeof body.acf === "object" && !Array.isArray(body.acf))
+        return { ...result, fieldsSaved: true };
+    } else nativeError = (await failure(native, target.postType)).message;
+    // Else the "ACF to REST-API" plugin, where a site has it instead.
     const saved = await call(
       target,
       `/acf/v3/${target.postType}/${data.id}`,
@@ -246,9 +262,10 @@ export async function pushPost(
       ...result,
       fieldsSaved: false,
       fieldsError:
-        saved.status === 404
-          ? 'The "ACF to REST-API" plugin didn\'t answer (404): is it active?'
-          : error.message,
+        nativeError ??
+        (saved.status === 404
+          ? 'WordPress took no SEO fields: turn on "Show in REST API" on the Lemonn News field group (ACF), or activate the "ACF to REST-API" plugin.'
+          : error.message),
     };
   } catch (e) {
     return {

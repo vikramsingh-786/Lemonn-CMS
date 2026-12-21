@@ -179,7 +179,7 @@ export type WordPressPrepared = {
   /** The post type's REST base (WORDPRESS_POST_TYPE), e.g. lemonn_news. */
   postType: string;
   post: WordPressPayload;
-  /** ACF fields written after the post (e.g. seo), through the ACF to REST-API plugin. */
+  /** ACF fields written after the post (e.g. seo), through ACF's REST API (or the ACF to REST-API plugin). */
   fields: WordPressFields;
   /** WORDPRESS_DRY_RUN: show the request, send nothing. */
   dryRun: boolean;

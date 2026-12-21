@@ -358,7 +358,7 @@ describe("the lemonn_news post type", () => {
     expect(buildFields(seoArticle, config)).toEqual({});
   });
 
-  it("creates the post under /wp/v2/lemonn_news, then writes the fields through ACF to REST-API", async () => {
+  it("creates the post under /wp/v2/lemonn_news, then writes the fields through ACF's REST API", async () => {
     const { fn, calls } = fakeFetch(
       {
         status: 201,
@@ -368,7 +368,7 @@ describe("the lemonn_news post type", () => {
           status: "draft",
         },
       },
-      { status: 200, body: { acf: {} } },
+      { status: 200, body: { id: 77, acf: { category: "markets" } } },
     );
     const fields = buildFields(seoArticle, news);
     const result = await pushPost(
@@ -381,14 +381,38 @@ describe("the lemonn_news post type", () => {
     expect(result).toMatchObject({ postId: 77, created: true, fieldsSaved: true });
     expect(calls.map((c) => c.url.split("/wordpress")[1])).toEqual([
       "/wp-json/wp/v2/lemonn_news",
+      "/wp-json/wp/v2/lemonn_news/77",
+    ]);
+    expect(JSON.parse(calls[1]!.init.body as string)).toEqual({ acf: fields });
+  });
+
+  it("falls back to the ACF to REST-API plugin when the field group isn't in the REST API", async () => {
+    const { fn, calls } = fakeFetch(
+      { status: 201, body: { id: 77, link: "l", status: "draft" } },
+      { status: 200, body: { id: 77 } }, // no acf: WordPress ignored the fields
+      { status: 200, body: { acf: {} } },
+    );
+    const fields = buildFields(seoArticle, news);
+    const result = await pushPost(
+      newsTarget,
+      buildPost(article, { story, draft }, news),
+      null,
+      fn,
+      fields,
+    );
+    expect(result).toMatchObject({ postId: 77, fieldsSaved: true });
+    expect(calls.map((c) => c.url.split("/wordpress")[1])).toEqual([
+      "/wp-json/wp/v2/lemonn_news",
+      "/wp-json/wp/v2/lemonn_news/77",
       "/wp-json/acf/v3/lemonn_news/77",
     ]);
-    expect(JSON.parse(calls[1]!.init.body as string)).toEqual({ fields });
+    expect(JSON.parse(calls[2]!.init.body as string)).toEqual({ fields });
   });
 
   it("keeps the post when the fields can't be saved, and says why", async () => {
     const { fn } = fakeFetch(
       { status: 201, body: { id: 78, link: "l", status: "draft" } },
+      { status: 200, body: { id: 78 } },
       { status: 404, body: { code: "rest_no_route" } },
     );
     vi.spyOn(console, "error").mockImplementation(() => {});
@@ -400,7 +424,7 @@ describe("the lemonn_news post type", () => {
       buildFields(seoArticle, news),
     );
     expect(result).toMatchObject({ postId: 78, fieldsSaved: false });
-    expect(result.fieldsError).toMatch(/ACF to REST-API/);
+    expect(result.fieldsError).toMatch(/Show in REST API/);
     vi.restoreAllMocks();
   });
 

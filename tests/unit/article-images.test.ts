@@ -334,13 +334,13 @@ describe("withImage", () => {
   it("sends featured_media with the post", async () => {
     const { fn, calls } = fakeFetch(
       { status: 201, body: { id: 5, link: "https://example.com/wordpress/?p=5", status: "draft" } },
-      { status: 200, body: {} },
+      { status: 200, body: { acf: { blog_banner_image: 812 } } },
     );
     const { post: withMedia, fields } = withImage(post, {}, 812, "lemonn_news");
     await pushPost(target, withMedia, null, fn, fields);
     expect(JSON.parse(calls[0]!.init.body as string).featured_media).toBe(812);
     expect(JSON.parse(calls[1]!.init.body as string)).toEqual({
-      fields: { blog_banner_image: 812 },
+      acf: { blog_banner_image: 812 },
     });
   });
 });
