@@ -336,3 +336,19 @@ export function telegramConfig(): TelegramConfig | null {
     secret: env.TELEGRAM_WEBHOOK_SECRET,
   };
 }
+
+const publisherSchema = z.object({
+  /**
+   * The Mac publisher's key (scripts/publisher.ts): set, with WORDPRESS_SEND_FROM=browser, the
+   * autopilot's sends are made by that machine on the company VPN instead of the server.
+   */
+  PUBLISHER_TOKEN: optional.refine(
+    (v) => v === undefined || /^[A-Za-z0-9_-]{32,256}$/.test(v),
+    "PUBLISHER_TOKEN must be 32-256 letters, digits, _ or - (openssl rand -hex 32)",
+  ),
+});
+
+/** The publisher's key, or null when there is no publisher. */
+export function publisherToken(): string | null {
+  return publisherSchema.parse(process.env).PUBLISHER_TOKEN ?? null;
+}

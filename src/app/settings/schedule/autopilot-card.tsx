@@ -14,6 +14,11 @@ export type TelegramReadiness = {
 export type WordPressReadiness = {
   /** WORDPRESS_SEND_FROM=server with WORDPRESS_USERNAME and WORDPRESS_APP_PASSWORD. */
   canSend: boolean;
+  /**
+   * The Mac publisher sends instead (WORDPRESS_SEND_FROM=browser with PUBLISHER_TOKEN), and when
+   * it last called (null: never).
+   */
+  publisher: { lastSeen: string | null; away: boolean; cutOff: boolean } | null;
   /** WORDPRESS_POST_STATUS: publish (live) or draft. */
   postStatus: string;
   dryRun: boolean;
@@ -66,7 +71,9 @@ export function AutopilotCard({
             {setting.updatedAt && (
               <span className="ml-2 text-xs font-normal text-muted-foreground">
                 since {formatIst(setting.updatedAt)}
-                {setting.updatedBy && ` · by ${setting.updatedBy}`}
+                {setting.updatedBy
+                  ? ` · by ${setting.updatedBy}`
+                  : setting.enabled && " · on by default once Telegram was set up"}
               </span>
             )}
           </dd>
@@ -74,11 +81,31 @@ export function AutopilotCard({
         <div className="grid gap-1 py-3 sm:grid-cols-[11rem_1fr] sm:gap-4">
           <dt className="text-muted-foreground">WordPress</dt>
           <dd className="font-medium">
-            {!wordpress.canSend ? (
+            {wordpress.publisher ? (
+              <span>
+                Sent by the publisher Mac on the company VPN, one every {SEND_GAP_MS / 60_000}{" "}
+                minutes (WORDPRESS_POST_STATUS={wordpress.postStatus}).{" "}
+                <span
+                  className={
+                    wordpress.publisher.away ? "text-warning" : "font-normal text-muted-foreground"
+                  }
+                >
+                  {wordpress.publisher.lastSeen
+                    ? `Last seen ${formatIst(wordpress.publisher.lastSeen)}`
+                    : "Not seen yet: run scripts/install-publisher.sh on the Mac"}
+                  {wordpress.publisher.cutOff
+                    ? ": it can't reach WordPress (not on the VPN?), so articles wait"
+                    : wordpress.publisher.lastSeen &&
+                      wordpress.publisher.away &&
+                      ": it's off or not on the VPN, so articles wait"}
+                  .
+                </span>
+              </span>
+            ) : !wordpress.canSend ? (
               <span className="text-warning">
                 Can&apos;t publish: set WORDPRESS_SEND_FROM=server with WORDPRESS_USERNAME and
-                WORDPRESS_APP_PASSWORD in Vercel. Until then it only fixes, approves and makes
-                images.
+                WORDPRESS_APP_PASSWORD in Vercel, or run the publisher Mac (PUBLISHER_TOKEN). Until
+                then it only fixes, approves and makes images.
               </span>
             ) : wordpress.dryRun ? (
               <span className="text-warning">Dry run (WORDPRESS_DRY_RUN=1): nothing is sent.</span>

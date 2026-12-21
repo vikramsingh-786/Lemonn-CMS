@@ -53,10 +53,31 @@ export async function getAutopilot(): Promise<AutopilotSetting> {
 
 export async function setAutopilot(
   enabled: boolean,
-  userId: string,
+  /** Null: the app itself (the default turned on, ensureTelegramDefault). */
+  userId: string | null,
   mode: AutopilotMode = "all",
 ): Promise<void> {
   await write(KEY, { enabled, mode }, userId);
+}
+
+/**
+ * On by default in Telegram mode (21 Dec 2026): when the Telegram bot is set up
+ * (`telegramReady`) and no admin has ever switched the autopilot, it is switched on as
+ * "Chosen on Telegram" from now, so the next finished run's drafts come to the chats; nothing
+ * is published until someone taps Publish. An admin's choice, Off included, is never changed:
+ * once the setting exists this does nothing. Returns the setting to use.
+ */
+export async function ensureTelegramDefault(
+  setting: AutopilotSetting,
+  telegramReady: boolean,
+): Promise<AutopilotSetting> {
+  if (setting.updatedAt || !telegramReady) return setting;
+  // Only the first caller writes it (two ticks at once keep one start time).
+  await db().$executeRaw`
+    INSERT INTO "AppSetting" ("key", "value", "updatedAt", "updatedById")
+    VALUES (${KEY}, ${JSON.stringify({ enabled: true, mode: "telegram" })}::jsonb, now(), NULL)
+    ON CONFLICT ("key") DO NOTHING`;
+  return getAutopilot();
 }
 
 /**

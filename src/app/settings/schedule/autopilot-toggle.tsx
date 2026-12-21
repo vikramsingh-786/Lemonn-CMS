@@ -3,7 +3,7 @@
 import { useState, useTransition } from "react";
 import { Button } from "@/components/ui/button";
 import type { AutopilotMode } from "@/features/articles/autopilot-settings";
-import { connectTelegram, switchAutopilot } from "./actions";
+import { connectTelegram, sendTestRun, switchAutopilot } from "./actions";
 
 type Choice = "off" | AutopilotMode;
 const LABEL: Record<Choice, string> = {
@@ -53,6 +53,25 @@ export function AutopilotToggle({
     });
   }
 
+  function test() {
+    if (
+      !window.confirm(
+        "Send a test run? Three sample [TEST] drafts, made with no AI or search calls. Chosen ones go to WordPress as drafts only, never live.",
+      )
+    )
+      return;
+    setError(null);
+    setNotice(null);
+    startTransition(async () => {
+      const result = await sendTestRun().catch(() => ({
+        error: "Couldn't make the test run. Try again.",
+        notice: undefined,
+      }));
+      if (result.error) setError(result.error);
+      else setNotice(result.notice ?? null);
+    });
+  }
+
   return (
     <div className="flex flex-col items-start gap-2">
       <div role="radiogroup" aria-label="Autopilot" className="flex flex-wrap gap-2">
@@ -71,11 +90,18 @@ export function AutopilotToggle({
           </Button>
         ))}
       </div>
-      {telegramReady && (
-        <Button type="button" variant="ghost" size="sm" disabled={pending} onClick={connect}>
-          Connect Telegram
-        </Button>
-      )}
+      <div className="flex flex-wrap gap-2">
+        {telegramReady && (
+          <Button type="button" variant="ghost" size="sm" disabled={pending} onClick={connect}>
+            Connect Telegram
+          </Button>
+        )}
+        {current !== "off" && (
+          <Button type="button" variant="ghost" size="sm" disabled={pending} onClick={test}>
+            Send a test run
+          </Button>
+        )}
+      </div>
       {pending && <p className="text-xs text-muted-foreground">Saving…</p>}
       {notice && <p className="text-xs text-muted-foreground">{notice}</p>}
       {error && (
