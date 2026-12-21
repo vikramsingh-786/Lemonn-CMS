@@ -348,6 +348,24 @@ const publisherSchema = z.object({
   ),
 });
 
+/**
+ * Where lemonn-website shows a news article: WEBSITE_NEWS_URL + "/" + its slug. lemonn_news is
+ * headless (WordPress serves no page for it), so the chats get this link, not WordPress's.
+ */
+const websiteSchema = z.object({
+  WEBSITE_NEWS_URL: optional
+    .refine(
+      (v) => v === undefined || /^https:\/\/[^\s?#]+$/.test(v),
+      "WEBSITE_NEWS_URL must be an https address, like https://lemonn.co.in/news",
+    )
+    .transform((v) => (v ?? "https://lemonn.co.in/news").replace(/\/+$/, "")),
+});
+
+/** The website's news address (no trailing slash). */
+export function websiteNewsUrl(): string {
+  return websiteSchema.parse(process.env).WEBSITE_NEWS_URL;
+}
+
 /** The publisher's key, or null when there is no publisher. */
 export function publisherToken(): string | null {
   return publisherSchema.parse(process.env).PUBLISHER_TOKEN ?? null;

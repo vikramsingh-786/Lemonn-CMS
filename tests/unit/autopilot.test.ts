@@ -65,7 +65,9 @@ vi.mock("@/features/articles/autopilot-settings", () => ({
 vi.mock("@/lib/env", () => ({
   telegramConfig: () => null,
   publisherToken: () => (publisher ? "t".repeat(40) : null),
+  websiteNewsUrl: () => "https://lemonn.co.in/news",
   wordpressConfig: () => ({
+    url: "https://zing.trade/blog",
     sendFrom: wpServer ? "server" : "browser",
     credentials: wpServer ? { username: "u", password: "p" } : null,
     dryRun: false,
@@ -315,7 +317,7 @@ describe("autopilot", () => {
       "sent (Story c2)",
     ]);
     expect(articles.get("c1")!.status).toBe("draft");
-    expect(told).toEqual(["Published: Story c2\nhttps://lemonn.co.in/news/c2"]);
+    expect(told).toEqual(["Published: Story c2\nhttps://lemonn.co.in/news/story-c2"]);
   });
 
   it("tells the chats when it holds an article", async () => {
@@ -331,7 +333,10 @@ describe("autopilot", () => {
     expect(fixArticle).not.toHaveBeenCalled();
     expect(store.generateArticleImage).not.toHaveBeenCalled();
     expect(vi.mocked(store.sendToWordPress).mock.calls[0]![3]).toEqual({ asDraft: true });
-    expect(told[0]).toMatch(/^Published \(test, saved as a WordPress draft\): Story c1/);
+    // A draft has no page on the website: the chats get the post in wp-admin.
+    expect(told[0]).toBe(
+      "Published (test, saved as a WordPress draft): Story c1\nhttps://zing.trade/blog/wp-admin/post.php?post=1&action=edit",
+    );
   });
 
   describe("with the Mac publisher (WordPress only reachable on the company VPN)", () => {
@@ -365,7 +370,7 @@ describe("autopilot", () => {
         },
       });
       expect(ok).toEqual({ recorded: true, trash: false });
-      expect(told).toEqual(["Published: Story c1\nhttps://lemonn.co.in/news/x"]);
+      expect(told).toEqual(["Published: Story c1\nhttps://lemonn.co.in/news/story-c1"]);
       expect(await nextForPublisher(now)).toEqual({ waitMs: SEND_GAP_MS - 30_000 });
       clock += SEND_GAP_MS;
       expect(await nextForPublisher(now)).toMatchObject({ article: { candidateId: "c2" } });
@@ -408,7 +413,7 @@ describe("autopilot", () => {
           created: true,
         },
       });
-      expect(told.at(-1)).toBe("Published: Story c1\nhttps://lemonn.co.in/news/x");
+      expect(told.at(-1)).toBe("Published: Story c1\nhttps://lemonn.co.in/news/story-c1");
     });
 
     it("tells the chats, once an hour, when articles wait and the Mac is away", async () => {
