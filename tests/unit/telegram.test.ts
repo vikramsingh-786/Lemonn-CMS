@@ -1,0 +1,239 @@
+// Choosing drafts on Telegram: the numbered list, replies like "1 2 5" (and "4" later), and who
+// may choose.
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { Article } from "@/features/articles/types";
+
+let list: { runId: string; candidateIds: string[]; headlines: string[]; sentAt: string } | null;
+let articles: Map<string, Article>;
+let sent: { chatId: string; text: string; buttons?: { text: string; callback_data: string }[][] }[];
+let edits: { messageId: number; text: string; buttons: unknown[] }[];
+let answers: string[];
+let chatIds: string[];
+let latestRun: { id: string; createdAt: Date } | null;
+
+vi.mock("@/lib/env", () => ({
+  telegramConfig: () => ({ token: "1:x", chatIds, secret: "s".repeat(20) }),
+}));
+vi.mock("@/lib/telegram", () => ({
+  sendTelegram: vi.fn(async (_c: unknown, chatId: string, text: string) => {
+    sent.push({ chatId, text });
+  }),
+  broadcastTelegram: vi.fn(
+    async (_c: unknown, text: string, buttons?: { text: string; callback_data: string }[][]) => {
+      for (const chatId of chatIds) sent.push({ chatId, text, buttons });
+      return chatIds.length;
+    },
+  ),
+  editTelegram: vi.fn(
+    async (
+      _c: unknown,
+      _chat: string,
+      messageId: number,
+      text: string,
+      buttons: unknown[] = [],
+    ) => {
+      edits.push({ messageId, text, buttons });
+    },
+  ),
+  answerTelegramButton: vi.fn(async (_c: unknown, _id: string, text: string) => {
+    answers.push(text);
+  }),
+}));
+vi.mock("@/features/articles/autopilot-settings", () => ({
+  getTelegramList: vi.fn(async () => list),
+  setTelegramList: vi.fn(async (l: typeof list) => void (list = l)),
+}));
+vi.mock("@/features/research/run-store", () => ({
+  getRun: vi.fn(async () => ({
+    drafts: [
+      { candidateId: "c1", headline: "RBI holds the repo rate" },
+      { candidateId: "c2", headline: "SEBI warns PNB's former CFO" },
+      { candidateId: "c3", headline: "Camlin plans a rights issue" },
+    ],
+  })),
+}));
+vi.mock("@/features/articles/store", () => ({
+  articleForDraft: vi.fn(async (_run: string, id: string) => {
+    if (!articles.has(id))
+      articles.set(id, {
+        id: `a-${id}`,
+        candidateId: id,
+        status: "draft",
+        version: 1,
+        history: [],
+        wordpress: null,
+      } as unknown as Article);
+    return articles.get(id)!;
+  }),
+}));
+vi.mock("@/lib/db", () => ({
+  db: () => ({
+    researchRun: { findFirst: async () => latestRun },
+    articleEvent: {
+      create: async ({ data }: { data: { articleId: string; note: string } }) => {
+        const a = [...articles.values()].find((x) => x.id === data.articleId)!;
+        a.history.push({ kind: "autopilot", note: data.note } as Article["history"][number]);
+      },
+    },
+  }),
+}));
+
+const { parseChoice, notifyDrafts, handleTelegramUpdate, isChosen, verifyTelegramSecret } =
+  await import("@/features/articles/telegram");
+
+const ME = "111";
+const say = (text: string, chatId = ME) =>
+  handleTelegramUpdate(
+    { message: { text, chat: { id: Number(chatId) }, from: { first_name: "Vikram" } } },
+    async () => "autopilot-user",
+  );
+const lastReply = () => sent.at(-1)!.text;
+
+beforeEach(() => {
+  list = null;
+  articles = new Map();
+  sent = [];
+  edits = [];
+  answers = [];
+  chatIds = [ME];
+  latestRun = { id: "run1", createdAt: new Date("2026-12-17T13:00:00Z") };
+});
+
+describe("reading a reply", () => {
+  it("takes numbers in any form, all and none", () => {
+    expect(parseChoice("1 2 5")).toEqual([1, 2, 5]);
+    expect(parseChoice("1,2 aur 5")).toEqual([1, 2, 5]);
+    expect(parseChoice("4")).toEqual([4]);
+    expect(parseChoice("All")).toEqual({ all: true });
+    expect(parseChoice("sab publish karo")).toEqual({ all: true });
+    expect(parseChoice("kuch nahi")).toEqual({ none: true });
+    expect(parseChoice("hello")).toBeNull();
+  });
+
+  it("accepts only Telegram's secret", () => {
+    const config = { token: "1:x", chatIds: [], secret: "s".repeat(20) };
+    expect(verifyTelegramSecret("s".repeat(20), config)).toBe(true);
+    expect(verifyTelegramSecret("t".repeat(20), config)).toBe(false);
+    expect(verifyTelegramSecret(null, config)).toBe(false);
+  });
+});
+
+describe("the draft list", () => {
+  it("is sent once per finished run: a heading, then each draft with its buttons", async () => {
+    expect(await notifyDrafts("2026-12-17T00:00:00Z")).toBe(true);
+    expect(sent.map((m) => m.text)).toEqual([
+      expect.stringMatching(/^Drafts of the .* run \(3\)\. Tap Publish .*"1 2 5"/),
+      "1. RBI holds the repo rate",
+      "2. SEBI warns PNB's former CFO",
+      "3. Camlin plans a rights issue",
+    ]);
+    expect(sent[0]!.buttons).toBeUndefined();
+    expect(sent[2]!.buttons).toEqual([
+      [
+        { text: "✅ Publish", callback_data: "p:run1:2" },
+        { text: "❌ Skip", callback_data: "s:run1:2" },
+      ],
+    ]);
+    expect(await notifyDrafts("2026-12-17T00:00:00Z")).toBe(false); // same run: not again
+    expect(sent).toHaveLength(4);
+  });
+
+  it("isn't sent without a finished run or without chats", async () => {
+    latestRun = null;
+    expect(await notifyDrafts("2026-12-17T00:00:00Z")).toBe(false);
+    latestRun = { id: "run1", createdAt: new Date() };
+    chatIds = [];
+    expect(await notifyDrafts("2026-12-17T00:00:00Z")).toBe(false);
+  });
+});
+
+describe("choosing drafts", () => {
+  beforeEach(async () => {
+    await notifyDrafts("2026-12-17T00:00:00Z");
+    sent = [];
+  });
+
+  it("chooses the numbers replied, and more later from the same list", async () => {
+    await say("1 3");
+    expect(isChosen(articles.get("c1")!)).toBe(true);
+    expect(articles.has("c2")).toBe(false);
+    expect(isChosen(articles.get("c3")!)).toBe(true);
+    expect(articles.get("c1")!.history[0]!.note).toBe("Autopilot: chosen on Telegram by Vikram.");
+    expect(lastReply()).toMatch(/^Chosen: 1, 3\. Publishing starts within 5 minutes/);
+    await say("2 3 7");
+    expect(isChosen(articles.get("c2")!)).toBe(true);
+    expect(lastReply()).toBe(
+      "Chosen: 2. Publishing starts within 5 minutes, then one every 5 minutes.\n" +
+        "Already chosen: 3.\nNot in the list (1-3): 7.",
+    );
+  });
+
+  it("all chooses every draft; a published one isn't chosen again", async () => {
+    await say("2");
+    articles.get("c2")!.wordpress = { postId: 1 } as Article["wordpress"];
+    await say("all");
+    expect(lastReply()).toMatch(/^Chosen: 1, 3\.[^]*\nAlready published or rejected: 2\.$/);
+  });
+
+  it("answers /start with the chat id, and ignores other chats", async () => {
+    await say("/start", "999");
+    expect(lastReply()).toMatch(/Your chat id is 999\. Add it to TELEGRAM_CHAT_IDS/);
+    sent = [];
+    await say("1", "999");
+    expect(sent).toEqual([]);
+    expect(articles.size).toBe(0);
+  });
+
+  const tap = (data: string, chatId = ME) =>
+    handleTelegramUpdate(
+      {
+        callback_query: {
+          id: "cb1",
+          data,
+          from: { first_name: "Vikram" },
+          message: { message_id: 42, chat: { id: Number(chatId) } },
+        },
+      },
+      async () => "autopilot-user",
+    );
+
+  it("Publish under a draft chooses it and says so in its message", async () => {
+    await tap("p:run1:2");
+    expect(isChosen(articles.get("c2")!)).toBe(true);
+    expect(answers).toEqual(["Chosen by Vikram: published within 5 minutes of the one before"]);
+    expect(edits).toEqual([
+      {
+        messageId: 42,
+        text: "2. SEBI warns PNB's former CFO\n✅ Chosen by Vikram: published within 5 minutes of the one before",
+        buttons: [],
+      },
+    ]);
+    await tap("p:run1:2"); // a second tap
+    expect(answers.at(-1)).toBe("Already chosen");
+  });
+
+  it("Skip leaves it, with a button to publish it after all", async () => {
+    await tap("s:run1:1");
+    expect(articles.has("c1")).toBe(false);
+    expect(edits[0]).toEqual({
+      messageId: 42,
+      text: "1. RBI holds the repo rate\n❌ Skipped by Vikram",
+      buttons: [[{ text: "✅ Publish after all", callback_data: "p:run1:1" }]],
+    });
+    await tap("p:run1:1");
+    expect(isChosen(articles.get("c1")!)).toBe(true);
+  });
+
+  it("ignores buttons of an older list and taps from other chats", async () => {
+    await tap("p:oldrun00:1");
+    expect(answers).toEqual(["This list is old: a newer run's list replaced it."]);
+    await tap("p:run1:1", "999");
+    expect(answers.at(-1)).toBe("This chat can't choose drafts.");
+    expect(articles.size).toBe(0);
+  });
+
+  it("explains what to reply to anything else", async () => {
+    await say("kya hua?");
+    expect(lastReply()).toMatch(/Tap Publish under a draft, or reply with the numbers/);
+  });
+});

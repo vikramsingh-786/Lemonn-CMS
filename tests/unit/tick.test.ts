@@ -5,7 +5,13 @@ vi.mock("next/server", () => ({ connection: async () => {} }));
 vi.mock("@/features/research/pipeline", () => ({
   driveRun: vi.fn(async () => ({ status: "done", run: { stage: "processing" } })),
 }));
-vi.mock("@/features/research/run-store", () => ({ activeRunId: vi.fn(async () => null) }));
+vi.mock("@/features/research/run-store", () => ({
+  activeRunId: vi.fn(async () => null),
+  FINISHED_STAGES: ["completed", "failed", "cancelled"],
+}));
+vi.mock("@/features/articles/autopilot", () => ({
+  autopilotStep: vi.fn(async () => ({ status: "off", actions: [] })),
+}));
 vi.mock("@/features/research/official-index", () => ({
   pollOfficialFeeds: vi.fn(async () => []),
 }));
@@ -35,6 +41,25 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllEnvs());
 
 describe("GET /api/research/tick", () => {
+  it("leaves the rest of the tick to the autopilot only with no run in progress", async () => {
+    const autopilot = await import("@/features/articles/autopilot");
+    await call(`Bearer ${SECRET}`);
+    expect(autopilot.autopilotStep).toHaveBeenCalledTimes(1);
+    vi.mocked(store.activeRunId).mockResolvedValueOnce("r1");
+    const body = await (await call(`Bearer ${SECRET}`)).json();
+    expect(body.autopilot).toBeUndefined(); // the run is still processing
+    expect(autopilot.autopilotStep).toHaveBeenCalledTimes(1);
+    vi.mocked(store.activeRunId).mockResolvedValueOnce("r1");
+    vi.mocked(pipeline.driveRun).mockResolvedValueOnce({
+      status: "done",
+      run: { stage: "completed" },
+    } as never);
+    expect((await (await call(`Bearer ${SECRET}`)).json()).autopilot).toEqual({
+      status: "off",
+      actions: [],
+    });
+  });
+
   it("polls the official feeds only for an authenticated tick, in either driver mode", async () => {
     await call();
     expect(feeds.pollOfficialFeeds).not.toHaveBeenCalled();
@@ -57,12 +82,18 @@ describe("GET /api/research/tick", () => {
   it("does nothing in browser mode (the default)", async () => {
     vi.stubEnv("RESEARCH_DRIVER", "");
     const res = await call(`Bearer ${SECRET}`);
-    expect(await res.json()).toEqual({ status: "browser_driver" });
+    expect(await res.json()).toEqual({
+      status: "browser_driver",
+      autopilot: { status: "off", actions: [] },
+    });
     expect(store.activeRunId).not.toHaveBeenCalled();
   });
 
   it("is idle without a run in progress, and drives the active run otherwise", async () => {
-    expect(await (await call(`Bearer ${SECRET}`)).json()).toEqual({ status: "idle" });
+    expect(await (await call(`Bearer ${SECRET}`)).json()).toEqual({
+      status: "idle",
+      autopilot: { status: "off", actions: [] },
+    });
     vi.mocked(store.activeRunId).mockResolvedValueOnce("run-1");
     const body = await (await call(`Bearer ${SECRET}`)).json();
     expect(body).toEqual({ runId: "run-1", status: "done", stage: "processing" });
@@ -98,6 +129,9 @@ describe("GET /api/research/tick", () => {
     await call(`Bearer ${SECRET}`);
     expect(schedule.scheduledTick).not.toHaveBeenCalled();
     vi.mocked(schedule.scheduledTick).mockRejectedValueOnce(new Error("db down"));
-    expect(await (await call(`Bearer ${SECRET}`)).json()).toEqual({ status: "idle" });
+    expect(await (await call(`Bearer ${SECRET}`)).json()).toEqual({
+      status: "idle",
+      autopilot: { status: "off", actions: [] },
+    });
   });
 });

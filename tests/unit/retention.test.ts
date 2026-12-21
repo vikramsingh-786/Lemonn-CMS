@@ -123,7 +123,7 @@ describe.skipIf(!hasDb)("cleanupOldRuns (PostgreSQL)", () => {
     expect((await store.getRun(fri))?.runId).toBe(fri);
   });
 
-  it("keeps runs with articles still in editing or not yet sent, for up to 14 days", async () => {
+  it("deletes old runs whatever their articles' state (drafts, in editing, approved, sent)", async () => {
     const now = at("2031-02-20T08:00:00").getTime();
     const article = (runId: string, status: string, extra: object = {}) =>
       db().article.create({
@@ -154,14 +154,14 @@ describe.skipIf(!hasDb)("cleanupOldRuns (PostgreSQL)", () => {
     });
     const rejected = await make(at("2031-02-12T12:00:00"), "completed");
     await article(rejected, "rejected");
-    // Open work, but older than 14 days: deleted anyway.
     const stale = await make(at("2031-02-01T09:00:00"), "completed");
     await article(stale, "draft");
     await make(at("2031-02-19T09:00:00"), "completed");
 
     await cleanupOldRuns(now);
-    expect((await store.getRun(editing))?.runId).toBe(editing);
-    expect((await store.getRun(approved))?.runId).toBe(approved);
+    // Until 21 Dec 2026 a run with a draft or an unsent approved article was kept 14 days.
+    expect(await store.getRun(editing)).toBeUndefined();
+    expect(await store.getRun(approved)).toBeUndefined();
     expect(await store.getRun(sent)).toBeUndefined();
     expect(await store.getRun(rejected)).toBeUndefined();
     expect(await store.getRun(stale)).toBeUndefined();

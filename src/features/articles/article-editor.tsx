@@ -1203,6 +1203,7 @@ const EVENT_LABEL: Record<ArticleEvent["kind"], string> = {
   reopened: "Back to editing",
   sent: "Sent to WordPress",
   image: "Banner image",
+  autopilot: "Autopilot",
 };
 
 /** Who did what and when, newest first: the approval record. */

@@ -26,7 +26,9 @@ export type ArticleEventKind =
   /** Sent to WordPress (created or updated the post). */
   | "sent"
   /** A banner image was generated (or regenerated). */
-  | "image";
+  | "image"
+  /** What the autopilot did or why it stopped (autopilot.ts). */
+  | "autopilot";
 
 export type ArticleEvent = {
   kind: ArticleEventKind;

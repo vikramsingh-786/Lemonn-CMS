@@ -300,3 +300,13 @@ model Company {
 
   @@index([normalized])
 }
+
+/// A setting an admin changes in the app (not in Vercel), by key. "autopilot": { enabled }.
+/// Read and written with SQL (autopilot-settings.ts).
+model AppSetting {
+  key         String   @id
+  value       Json
+  updatedAt   DateTime @default(now()) @updatedAt
+  /// Who changed it last (null once the account is deleted).
+  updatedById String?  @db.Uuid
+}
