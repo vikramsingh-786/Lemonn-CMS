@@ -13,3 +13,11 @@ function sameSecret(given: string, expected: string): boolean {
 export function cronAuthorized(request: Request, secret: string | undefined): boolean {
   return !!secret && sameSecret(request.headers.get("authorization") ?? "", `Bearer ${secret}`);
 }
+
+/**
+ * The Mac publisher's authentication (scripts/publisher.ts): `Authorization: Bearer
+ * PUBLISHER_TOKEN`. Always false when PUBLISHER_TOKEN is unset.
+ */
+export function publisherAuthorized(request: Request, token: string | null): boolean {
+  return !!token && sameSecret(request.headers.get("authorization") ?? "", `Bearer ${token}`);
+}

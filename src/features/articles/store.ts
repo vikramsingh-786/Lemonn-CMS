@@ -746,8 +746,10 @@ export async function sendToWordPress(
 export async function prepareWordPressSend(
   id: string,
   version: number,
+  /** asDraft: saved in WordPress as a draft whatever WORDPRESS_POST_STATUS says (a test run). */
+  opts: { asDraft?: boolean } = {},
 ): Promise<{ ok: true; prepared: WordPressPrepared } | Failure> {
-  const ready = await prepare(id, version);
+  const ready = await prepare(id, version, opts.asDraft);
   if (!ready.ok) return ready;
   if (ready.config.sendFrom !== "browser")
     return {

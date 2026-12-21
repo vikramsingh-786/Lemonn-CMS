@@ -44,12 +44,13 @@ export type WordPressTarget = {
 
 /** A failed WordPress call, with a message safe to show editors (no response bodies, no secrets). */
 export class WordPressError extends Error {
-  constructor(
-    message: string,
-    readonly httpStatus: number | null,
-  ) {
+  // A plain field, not a constructor parameter property: the Mac publisher runs this file with
+  // Node's type stripping (scripts/publisher.ts), which doesn't support those.
+  readonly httpStatus: number | null;
+  constructor(message: string, httpStatus: number | null) {
     super(message);
     this.name = "WordPressError";
+    this.httpStatus = httpStatus;
   }
 }
 
