@@ -106,6 +106,16 @@ describe("Mac publisher", () => {
     expect(report).toHaveBeenCalledWith(expect.not.objectContaining({ unreachable: true }));
   });
 
+  it("counts a timeout as a try: WordPress may have made the post, so it isn't re-sent endlessly", async () => {
+    const report = vi.fn(async () => ({ recorded: true, trash: false }));
+    const slow = (async () => {
+      throw new DOMException("The operation timed out.", "TimeoutError");
+    }) as unknown as typeof fetch;
+    const line = await sendJob(settings, job({ imageBase64: null }), slow, report);
+    expect(line).toMatch(/^failed "SEBI eases rules": WordPress didn't answer within/);
+    expect(report).toHaveBeenCalledWith(expect.not.objectContaining({ unreachable: true }));
+  });
+
   it("removes the post again when the CMS couldn't record it (the article changed)", async () => {
     const wp = wordpress();
     const line = await sendJob(settings, job({ imageBase64: null }), wp.fetchFn, async () => ({

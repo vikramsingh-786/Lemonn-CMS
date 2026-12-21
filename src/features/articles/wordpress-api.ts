@@ -150,6 +150,9 @@ async function call(
           ? "Couldn't reach WordPress from this browser. Connect to the company VPN and try again."
           : "Couldn't reach WordPress. Check WORDPRESS_URL and that the site is open to the internet.",
       null,
+      // A timeout isn't "unreachable": WordPress may have made the post and only answered late,
+      // so it counts as a try (held after three) instead of being re-sent every minute.
+      !timeout,
     );
   }
 }
