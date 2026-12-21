@@ -51,6 +51,7 @@ const event = (a: Article, kind: string, note: string, userName = AUTOPILOT) =>
 
 vi.mock("@/features/articles/autopilot-settings", () => ({
   AUTOPILOT_EMAIL: "autopilot@x",
+  ensureTelegramDefault: vi.fn(async (setting: unknown) => setting),
   getAutopilot: vi.fn(async () => ({
     enabled,
     mode,
@@ -59,6 +60,7 @@ vi.mock("@/features/articles/autopilot-settings", () => ({
   })),
 }));
 vi.mock("@/lib/env", () => ({
+  telegramConfig: () => null,
   wordpressConfig: () => ({
     sendFrom: wpServer ? "server" : "browser",
     credentials: wpServer ? { username: "u", password: "p" } : null,

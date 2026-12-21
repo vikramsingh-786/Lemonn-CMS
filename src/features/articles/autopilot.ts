@@ -3,9 +3,9 @@ import { randomUUID } from "node:crypto";
 import { bodyHoles } from "@/features/research/body-format";
 import { getRun } from "@/features/research/run-store";
 import { db } from "@/lib/db";
-import { wordpressConfig } from "@/lib/env";
+import { telegramConfig, wordpressConfig } from "@/lib/env";
 import { hashPassword } from "@/lib/password";
-import { AUTOPILOT_EMAIL, getAutopilot } from "./autopilot-settings";
+import { AUTOPILOT_EMAIL, ensureTelegramDefault, getAutopilot } from "./autopilot-settings";
 
 export { AUTOPILOT_EMAIL };
 import { fixArticle } from "./fix";
@@ -279,7 +279,10 @@ async function send(article: Article, userId: string): Promise<string> {
  * Never throws for one article: its failure is in its history and the others go on.
  */
 export async function autopilotStep(deadline: number, now = Date.now): Promise<AutopilotReport> {
-  const setting = await getAutopilot();
+  const setting = await ensureTelegramDefault(
+    await getAutopilot(),
+    (telegramConfig()?.chatIds.length ?? 0) > 0,
+  );
   if (!setting.enabled || !setting.updatedAt) return { status: "off", actions: [] };
   if (!(await lock())) return { status: "busy", actions: [] };
   const actions: string[] = [];

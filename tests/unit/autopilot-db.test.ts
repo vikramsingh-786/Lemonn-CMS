@@ -37,6 +37,26 @@ describe.skipIf(!hasDb)("autopilot switch and account (PostgreSQL)", () => {
     expect((await getAutopilot()).enabled).toBe(false);
   });
 
+  it("turns itself on in Telegram mode once Telegram is set up, but never over an admin's choice", async () => {
+    const { ensureTelegramDefault } = await import("@/features/articles/autopilot-settings");
+    await db().$executeRaw`DELETE FROM "AppSetting" WHERE "key" = 'autopilot'`;
+    const never = await getAutopilot();
+    expect(await ensureTelegramDefault(never, false)).toEqual(never); // no Telegram: stays off
+    const on = await ensureTelegramDefault(never, true);
+    expect(on).toMatchObject({ enabled: true, mode: "telegram", updatedBy: null });
+    expect(on.updatedAt).not.toBeNull();
+    // An admin turned it off: the default doesn't turn it back on.
+    const admin = await db().user.create({
+      data: { email: `off-${email}`, name: "Asha", passwordHash: "x", role: "admin" },
+    });
+    await setAutopilot(false, admin.id);
+    const off = await getAutopilot();
+    expect(await ensureTelegramDefault(off, true)).toMatchObject({ enabled: false });
+    expect((await getAutopilot()).enabled).toBe(false);
+    await db().user.delete({ where: { id: admin.id } });
+    await db().$executeRaw`DELETE FROM "AppSetting" WHERE "key" = 'autopilot'`;
+  });
+
   it("keeps the Telegram list the replies' numbers point into", async () => {
     const { getTelegramList, setTelegramList } =
       await import("@/features/articles/autopilot-settings");

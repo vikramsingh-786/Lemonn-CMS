@@ -66,7 +66,9 @@ export function AutopilotCard({
             {setting.updatedAt && (
               <span className="ml-2 text-xs font-normal text-muted-foreground">
                 since {formatIst(setting.updatedAt)}
-                {setting.updatedBy && ` · by ${setting.updatedBy}`}
+                {setting.updatedBy
+                  ? ` · by ${setting.updatedBy}`
+                  : setting.enabled && " · on by default once Telegram was set up"}
               </span>
             )}
           </dd>
