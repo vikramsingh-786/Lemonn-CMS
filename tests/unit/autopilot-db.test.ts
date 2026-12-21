@@ -96,8 +96,9 @@ describe.skipIf(!hasDb)("autopilot switch and account (PostgreSQL)", () => {
       end: new Date().toISOString(),
     });
     next.startedAt = new Date().toISOString();
-    const from = await freshStart(next);
-    expect(Date.parse(from!)).toBeLessThanOrEqual(realAt.getTime() - 60 * 60_000 + 1000);
+    // Exactly an hour before the real run: the schedule fallback (the bug where the filter
+    // dropped every run without a "test" key) gives another time.
+    expect(await freshStart(next)).toBe(new Date(realAt.getTime() - 60 * 60_000).toISOString());
 
     await db().researchRun.deleteMany({ where: { id: { in: [real.runId, testId] } } });
     await db().user.delete({ where: { id: admin.id } });

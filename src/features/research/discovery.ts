@@ -1,6 +1,7 @@
 import "server-only";
 import { randomUUID } from "node:crypto";
 import { DEFAULT_SOURCES, sourceDomain, type NewsSource } from "@/features/dashboard/data";
+import { Prisma } from "@/generated/prisma/client";
 import { pool } from "@/lib/pool";
 import { FetchError, isWithinDomain } from "@/lib/safe-fetch";
 import { db } from "@/lib/db";
@@ -102,8 +103,12 @@ export async function freshStart(run: ResearchRun): Promise<string | undefined> 
         id: { not: run.runId },
         stage: "completed",
         createdAt: { lt: new Date(run.startedAt) },
-        // A test run (test-run.ts) researched nothing: it isn't the previous run.
-        NOT: { data: { path: ["test"], equals: true } },
+        // A test run (test-run.ts) researched nothing: it isn't the previous run. Real runs have no
+        // "test" key, and on PostgreSQL a missing key is NULL, which NOT alone would drop too.
+        OR: [
+          { data: { path: ["test"], equals: Prisma.AnyNull } },
+          { NOT: { data: { path: ["test"], equals: true } } },
+        ],
       },
       orderBy: { createdAt: "desc" },
       select: { createdAt: true },
