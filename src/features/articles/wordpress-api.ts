@@ -47,10 +47,17 @@ export class WordPressError extends Error {
   // A plain field, not a constructor parameter property: the Mac publisher runs this file with
   // Node's type stripping (scripts/publisher.ts), which doesn't support those.
   readonly httpStatus: number | null;
-  constructor(message: string, httpStatus: number | null) {
+  /**
+   * WordPress itself never answered: it couldn't be reached, or a firewall in front of it refused
+   * (403 without a WordPress error code). From the Mac publisher this means "off the VPN", not a
+   * problem with the article.
+   */
+  readonly unreachable: boolean;
+  constructor(message: string, httpStatus: number | null, unreachable = httpStatus === null) {
     super(message);
     this.name = "WordPressError";
     this.httpStatus = httpStatus;
+    this.unreachable = unreachable;
   }
 }
 
@@ -172,6 +179,7 @@ async function failure(response: Response, postType: string): Promise<WordPressE
   return new WordPressError(
     describeFailure(response.status, code, inBrowser(), postType),
     response.status,
+    response.status === 403 && code === undefined,
   );
 }
 
@@ -271,7 +279,11 @@ export async function uploadMedia(
   const response = await call(target, "/wp/v2/media", { method: "POST", file }, fetchFn);
   if (!response.ok) {
     const error = await failure(response, "media");
-    throw new WordPressError(`Uploading the image failed: ${error.message}`, error.httpStatus);
+    throw new WordPressError(
+      `Uploading the image failed: ${error.message}`,
+      error.httpStatus,
+      error.unreachable,
+    );
   }
   const data = (await response.json().catch(() => null)) as { id?: unknown } | null;
   if (typeof data?.id !== "number")

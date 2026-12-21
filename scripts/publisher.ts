@@ -147,8 +147,18 @@ export async function sendJob(
     result = await pushPost(target, post, prepared.existingId, fetchFn, fields);
   } catch (e) {
     const message = e instanceof WordPressError ? e.message : "Sending to WordPress failed.";
-    await report({ id: job.id, version: job.version, ok: false, message });
-    return `failed "${job.headline}": ${message}`;
+    // WordPress never answered (off the VPN, firewall): not the article's fault, it waits.
+    const unreachable = e instanceof WordPressError && e.unreachable;
+    await report({
+      id: job.id,
+      version: job.version,
+      ok: false,
+      message,
+      ...(unreachable && { unreachable: true }),
+    });
+    return unreachable
+      ? `can't reach WordPress (is the VPN on?), "${job.headline}" waits: ${message}`
+      : `failed "${job.headline}": ${message}`;
   }
   const answer = await report({
     id: job.id,
@@ -180,13 +190,21 @@ async function round(s: Settings): Promise<void> {
   log(await sendJob(s, next.job));
 }
 
-/** --check: can this Mac reach the CMS and WordPress? Sends nothing. */
-async function check(s: Settings): Promise<void> {
-  const next = await cms<{ job?: Job; waitMs?: number; idle?: boolean }>(
-    s,
-    "/api/publisher/next",
-    {},
-  ).catch((e: unknown) => {
+/**
+ * --check: can this Mac reach the CMS, and WordPress's REST API with its login? Sends nothing.
+ * Throws (so the install stops) when either fails.
+ */
+export async function check(
+  s: Settings,
+  fetchFn: typeof fetch = fetch,
+  ask = () =>
+    cms<{ job?: Job; waitMs?: number; idle?: boolean; wordpressUrl?: string }>(
+      s,
+      "/api/publisher/next",
+      {},
+    ),
+): Promise<void> {
+  const next = await ask().catch((e: unknown) => {
     throw new Error(`CMS: ${e instanceof Error ? e.message : e}`);
   });
   log(
@@ -197,10 +215,26 @@ async function check(s: Settings): Promise<void> {
         ? "(waiting for the 5-minute gap)"
         : "(nothing to send)",
   );
-  const wp = next.job?.prepared.url;
-  if (!wp) return log("WordPress: not tried (no article waiting to tell its address).");
-  const res = await fetch(`${wp}/wp-json/`, { signal: AbortSignal.timeout(20_000) });
-  log(`WordPress ${wp}/wp-json/: HTTP ${res.status}`, res.ok ? "OK" : "(blocked? is the VPN on?)");
+  const wp = next.wordpressUrl ?? next.job?.prepared.url;
+  if (!wp) throw new Error("WordPress: the CMS has no WORDPRESS_URL.");
+  // The logged-in user: the same firewall path and login a send uses, and it changes nothing.
+  const res = await fetchFn(`${wp}/wp-json/wp/v2/users/me`, {
+    headers: {
+      Authorization: `Basic ${Buffer.from(`${s.username}:${s.appPassword}`).toString("base64")}`,
+      Accept: "application/json",
+    },
+    signal: AbortSignal.timeout(20_000),
+  }).catch(() => null);
+  if (!res) throw new Error(`WordPress ${wp}: can't be reached. Is the VPN on?`);
+  const body = (await res.json().catch(() => null)) as { name?: unknown; code?: unknown } | null;
+  if (res.ok) return log(`WordPress: OK, logged in as ${String(body?.name ?? s.username)}`);
+  throw new Error(
+    res.status === 401
+      ? "WordPress refused WORDPRESS_USERNAME / WORDPRESS_APP_PASSWORD (401)."
+      : res.status === 403 && typeof body?.code !== "string"
+        ? "WordPress: a firewall refused this Mac (403). Is the VPN on? If it is, the firewall needs an exception."
+        : `WordPress answered HTTP ${res.status}${typeof body?.code === "string" ? ` (${body.code})` : ""}.`,
+  );
 }
 
 async function main() {

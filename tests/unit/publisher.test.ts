@@ -2,7 +2,7 @@
 // machine on the company VPN and reports what WordPress answered.
 import { describe, expect, it, vi } from "vitest";
 import { publisherAuthorized } from "@/lib/cron-auth";
-import { readSettings, sendJob } from "../../scripts/publisher.ts";
+import { check, readSettings, sendJob } from "../../scripts/publisher.ts";
 
 const settings = {
   cms: "https://cms.test",
@@ -84,13 +84,26 @@ describe("Mac publisher", () => {
     });
   });
 
-  it("reports WordPress's refusal as a failed try", async () => {
+  it("reports a firewall's refusal (off the VPN) as unreachable: the article waits", async () => {
     const report = vi.fn(async () => ({ recorded: true, trash: false }));
     const line = await sendJob(settings, job(), wordpress(403).fetchFn, report);
-    expect(line).toMatch(/^failed "SEBI eases rules": Uploading the image failed: A firewall/);
+    expect(line).toMatch(/^can't reach WordPress \(is the VPN on\?\), "SEBI eases rules" waits/);
     expect(report).toHaveBeenCalledWith(
-      expect.objectContaining({ ok: false, message: expect.stringMatching(/firewall/) }),
+      expect.objectContaining({
+        ok: false,
+        unreachable: true,
+        message: expect.stringMatching(/firewall/),
+      }),
     );
+  });
+
+  it("reports WordPress's own refusal (it answered) as a failed try", async () => {
+    const report = vi.fn(async () => ({ recorded: true, trash: false }));
+    const refused = (async () =>
+      Response.json({ code: "rest_cannot_create" }, { status: 403 })) as unknown as typeof fetch;
+    const line = await sendJob(settings, job({ imageBase64: null }), refused, report);
+    expect(line).toMatch(/^failed "SEBI eases rules": This WordPress user isn't allowed/);
+    expect(report).toHaveBeenCalledWith(expect.not.objectContaining({ unreachable: true }));
   });
 
   it("removes the post again when the CMS couldn't record it (the article changed)", async () => {
@@ -103,6 +116,33 @@ describe("Mac publisher", () => {
     expect(wp.calls.at(-1)).toMatchObject({
       method: "DELETE",
       url: "https://wp.lemonn.test/wp-json/wp/v2/lemonn_news/501",
+    });
+  });
+
+  describe("install check", () => {
+    const ask = async () => ({ idle: true, wordpressUrl: "https://wp.lemonn.test" });
+    it("tries WordPress's REST API with the login even with nothing to send", async () => {
+      const seen: string[] = [];
+      const ok = (async (url: string | URL | Request) => {
+        seen.push(String(url));
+        return Response.json({ name: "lemonn-cms" });
+      }) as unknown as typeof fetch;
+      await expect(check(settings, ok, ask)).resolves.toBeUndefined();
+      expect(seen).toEqual(["https://wp.lemonn.test/wp-json/wp/v2/users/me"]);
+    });
+    it("fails (stopping the install) when a firewall refuses the Mac or the VPN is off", async () => {
+      const blocked = (async () =>
+        new Response("<html>blocked</html>", { status: 403 })) as unknown as typeof fetch;
+      await expect(check(settings, blocked, ask)).rejects.toThrow(/a firewall refused this Mac/);
+      const down = (async () => {
+        throw new TypeError("fetch failed");
+      }) as unknown as typeof fetch;
+      await expect(check(settings, down, ask)).rejects.toThrow(
+        /can't be reached\. Is the VPN on\?/,
+      );
+      const wrong = (async () =>
+        Response.json({ code: "rest_not_logged_in" }, { status: 401 })) as unknown as typeof fetch;
+      await expect(check(settings, wrong, ask)).rejects.toThrow(/refused WORDPRESS_USERNAME/);
     });
   });
 

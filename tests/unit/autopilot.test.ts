@@ -381,6 +381,36 @@ describe("autopilot", () => {
       expect(await nextForPublisher(now)).toBeNull();
     });
 
+    it("lets an article wait, without counting tries, while the Mac can't reach WordPress", async () => {
+      articles.set("c1", makeArticle("c1", { status: "ready", image: {} as Article["image"] }));
+      await publisherSeen(clock);
+      for (let i = 0; i < 5; i++)
+        await publisherResult(
+          { id: "a-c1", version: 1, ok: false, message: "A firewall…", unreachable: true },
+          now,
+        );
+      expect(articles.get("c1")!.history).toEqual([]); // no tries, not held
+      expect(await nextForPublisher(now)).toMatchObject({ article: { candidateId: "c1" } });
+      await tick();
+      expect(told).toEqual([
+        expect.stringMatching(/the Mac can't reach WordPress\. Connect it to the company VPN/),
+      ]);
+      // Back on the VPN: the send goes through and the warning stops.
+      await publisherResult({
+        id: "a-c1",
+        version: 1,
+        ok: true,
+        existingId: null,
+        result: {
+          postId: 9,
+          link: "https://lemonn.co.in/news/x",
+          status: "publish",
+          created: true,
+        },
+      });
+      expect(told.at(-1)).toBe("Published: Story c1\nhttps://lemonn.co.in/news/x");
+    });
+
     it("tells the chats, once an hour, when articles wait and the Mac is away", async () => {
       articles.set("c1", makeArticle("c1", { status: "ready", image: {} as Article["image"] }));
       await publisherSeen(clock - 20 * 60_000); // last heard 20 minutes ago

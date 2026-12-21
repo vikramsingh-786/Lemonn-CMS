@@ -18,7 +18,7 @@ export type WordPressReadiness = {
    * The Mac publisher sends instead (WORDPRESS_SEND_FROM=browser with PUBLISHER_TOKEN), and when
    * it last called (null: never).
    */
-  publisher: { lastSeen: string | null; away: boolean } | null;
+  publisher: { lastSeen: string | null; away: boolean; cutOff: boolean } | null;
   /** WORDPRESS_POST_STATUS: publish (live) or draft. */
   postStatus: string;
   dryRun: boolean;
@@ -93,9 +93,11 @@ export function AutopilotCard({
                   {wordpress.publisher.lastSeen
                     ? `Last seen ${formatIst(wordpress.publisher.lastSeen)}`
                     : "Not seen yet: run scripts/install-publisher.sh on the Mac"}
-                  {wordpress.publisher.lastSeen &&
-                    wordpress.publisher.away &&
-                    ": it's off or not on the VPN, so articles wait"}
+                  {wordpress.publisher.cutOff
+                    ? ": it can't reach WordPress (not on the VPN?), so articles wait"
+                    : wordpress.publisher.lastSeen &&
+                      wordpress.publisher.away &&
+                      ": it's off or not on the VPN, so articles wait"}
                   .
                 </span>
               </span>

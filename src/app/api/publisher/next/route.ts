@@ -3,7 +3,7 @@ import { nextForPublisher, publisherSeen } from "@/features/articles/autopilot";
 import { prepareWordPressSend } from "@/features/articles/store";
 import { publisherAuthorized } from "@/lib/cron-auth";
 import { db } from "@/lib/db";
-import { publisherToken } from "@/lib/env";
+import { publisherToken, wordpressConfig } from "@/lib/env";
 
 const NO_STORE = { "Cache-Control": "no-store" };
 
@@ -17,9 +17,12 @@ export async function POST(request: Request) {
   await connection();
   if (!publisherAuthorized(request, publisherToken())) return new Response(null, { status: 401 });
   await publisherSeen();
+  // Where WordPress is, every time: the publisher's install check tries it with nothing to send.
+  const wordpressUrl = wordpressConfig()?.url ?? null;
   const job = await nextForPublisher();
-  if (!job) return Response.json({ idle: true }, { headers: NO_STORE });
-  if (!("article" in job)) return Response.json({ waitMs: job.waitMs }, { headers: NO_STORE });
+  if (!job) return Response.json({ idle: true, wordpressUrl }, { headers: NO_STORE });
+  if (!("article" in job))
+    return Response.json({ waitMs: job.waitMs, wordpressUrl }, { headers: NO_STORE });
   const { article, test } = job;
   const ready = await prepareWordPressSend(article.id, article.version, { asDraft: test });
   if (!ready.ok)
@@ -36,6 +39,7 @@ export async function POST(request: Request) {
   }
   return Response.json(
     {
+      wordpressUrl,
       job: {
         id: article.id,
         version: article.version,

@@ -31,12 +31,15 @@ const failed = z
     version: z.number().int().min(1),
     ok: z.literal(false),
     message: z.string().trim().min(1).max(1000),
+    /** WordPress never answered (off the VPN, firewall): not a try, the article waits. */
+    unreachable: z.literal(true).optional(),
   })
   .strict();
 
 /**
  * The Mac publisher reports what WordPress answered: the post (recorded like a browser send, by
- * the Autopilot account) or why it failed (a try; held after three). { trash: true }: the article
+ * the Autopilot account) or why it failed (a try, held after three; not when WordPress couldn't be
+ * reached at all: then the article waits and the chats are told). { trash: true }: the article
  * changed meanwhile, so the publisher removes the post it just made.
  */
 export async function POST(request: Request) {

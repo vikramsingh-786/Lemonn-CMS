@@ -73,6 +73,8 @@ const EDITOR_KINDS = new Set(["saved", "ready", "rejected", "restored", "reopene
 /** The publisher's last call (WorkerTick row), and the last time the chats were told it's away. */
 const PUBLISHER_ROW = "publisher";
 const PUBLISHER_WARNED_ROW = "publisher-warned";
+/** When the publisher last couldn't reach WordPress at all (off the VPN); reset by a send. */
+const PUBLISHER_BLOCKED_ROW = "publisher-blocked";
 /** Not heard from this long: away (it asks every minute). */
 const PUBLISHER_AWAY_MS = 10 * 60_000;
 const PUBLISHER_WARN_EVERY_MS = 60 * 60_000;
@@ -398,6 +400,12 @@ export async function publisherLastSeen(): Promise<string | null> {
   return at === null ? null : new Date(at).toISOString();
 }
 
+/** When the publisher last couldn't reach WordPress at all (null: not since its last send). */
+export async function publisherLastBlocked(): Promise<string | null> {
+  const at = await tickAt(PUBLISHER_BLOCKED_ROW);
+  return at ? new Date(at).toISOString() : null;
+}
+
 export type PublisherJob = { article: Article; test: boolean };
 
 /**
@@ -438,7 +446,8 @@ export async function publisherResult(
         result: WordPressResult & { created: boolean };
         mediaId?: number | null;
       }
-    | { id: string; version: number; ok: false; message: string },
+    | { id: string; version: number; ok: false; message: string; unreachable?: true },
+  now = Date.now,
 ): Promise<{ recorded: boolean; trash: boolean; message?: string }> {
   const article = await getArticle(input.id);
   if (!article) return { recorded: false, trash: input.ok && input.result.created };
@@ -456,28 +465,42 @@ export async function publisherResult(
       userId,
     );
     if (!saved.ok) return { recorded: false, trash: input.result.created, message: saved.message };
+    await setTick(PUBLISHER_BLOCKED_ROW, 0); // it reaches WordPress again
     await tellChats(
       `${test ? "Published (test, saved as a WordPress draft)" : "Published"}: ${article.headline}\n${input.result.link}`,
     );
     return { recorded: true, trash: false };
   }
   const message = input.message.slice(0, 300);
+  // WordPress never answered (Mac off the VPN, firewall): not the article's fault, so not a try;
+  // it waits, and the chats are told (warnIfPublisherAway).
+  if (input.unreachable) {
+    await setTick(PUBLISHER_BLOCKED_ROW, now());
+    return { recorded: true, trash: false };
+  }
   if (tries(article, "Send to WordPress") + 1 >= MAX_SEND_TRIES)
     await hold(article, `Send to WordPress failed: ${message}`, userId);
   else await note(article, `Send to WordPress failed: ${message}`, userId);
   return { recorded: true, trash: false };
 }
 
-/** Articles wait and the publisher hasn't called for a while: the chats are told, hourly at most. */
+/**
+ * Articles wait and the publisher hasn't called for a while, or calls but can't reach WordPress
+ * (off the VPN): the chats are told, hourly at most.
+ */
 async function warnIfPublisherAway(now: () => number): Promise<void> {
   const seen = await tickAt(PUBLISHER_ROW);
-  if (seen !== null && now() - seen < PUBLISHER_AWAY_MS) return;
+  const blocked = await tickAt(PUBLISHER_BLOCKED_ROW);
+  const cutOff = blocked !== null && blocked > 0 && now() - blocked < PUBLISHER_AWAY_MS;
+  if (!cutOff && seen !== null && now() - seen < PUBLISHER_AWAY_MS) return;
   const job = await nextForPublisher(now);
   if (!job || !("article" in job)) return;
   const warned = await tickAt(PUBLISHER_WARNED_ROW);
   if (warned !== null && now() - warned < PUBLISHER_WARN_EVERY_MS) return;
   await setTick(PUBLISHER_WARNED_ROW, now());
   await tellChats(
-    `Waiting for the publisher Mac: "${job.article.headline}" is ready, but the Mac that sends to WordPress (on the company VPN) hasn't been heard from${seen === null ? "" : " for a while"}. Turn it on and connect the VPN; it goes on from there.`,
+    cutOff
+      ? `Waiting for the publisher Mac: "${job.article.headline}" is ready, but the Mac can't reach WordPress. Connect it to the company VPN; it goes on from there.`
+      : `Waiting for the publisher Mac: "${job.article.headline}" is ready, but the Mac that sends to WordPress (on the company VPN) hasn't been heard from${seen === null ? "" : " for a while"}. Turn it on and connect the VPN; it goes on from there.`,
   );
 }
