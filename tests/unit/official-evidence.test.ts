@@ -228,4 +228,79 @@ describe("official document index in verification", () => {
     expect(sebiSearches().length).toBeGreaterThan(0);
     expect(r.candidates[0]!.status).not.toBe("verification_failed");
   });
+
+  it("reads BSE's copy of a filing when NSE's PDF refuses us, and stops asking NSE", async () => {
+    const NSE_PDF = "https://nsearchives.nseindia.com/corporate/INFY_buyback_02122026.pdf";
+    const NSE_PDF_2 = "https://nsearchives.nseindia.com/corporate/INFY_outcome_02122026.pdf";
+    const BSE_PDF = "https://www.bseindia.com/xml-data/corpfiling/AttachLive/infy-buyback.pdf";
+    const BSE_TEXT =
+      "Infosys Limited. Outcome of the board meeting held on December 2, 2026: the board approved a buyback of equity shares worth Rs 18,000 crore.";
+    const nseDoc = (id: string, url: string, subject: string) =>
+      sebiDoc({ id, source: "nse", feed: "nse", url, externalId: url, subject });
+    vi.mocked(index.findOfficialDocuments).mockResolvedValue([
+      nseDoc("n1", NSE_PDF, "Infosys Limited - Buyback approved by the board"),
+      nseDoc("n2", NSE_PDF_2, "Infosys Limited - Outcome of board meeting buyback"),
+    ]);
+    vi.mocked(safeFetch.fetchApproved).mockImplementation(async (url) => {
+      if (url.includes("nsearchives"))
+        throw new safeFetch.FetchError("blocked", "access denied (HTTP 403)");
+      return {
+        url,
+        kind: url.endsWith(".pdf") ? "text" : "html",
+        bytes: new TextEncoder().encode(
+          url === BSE_PDF
+            ? BSE_TEXT
+            : `<html><p>${"Infosys approved a buyback of shares worth Rs 18,000 crore. ".repeat(3)}</p></html>`,
+        ),
+      };
+    });
+    vi.mocked(tavily.searchOfficial).mockImplementation(async ({ domains }) =>
+      domains.join(",") === "bseindia.com"
+        ? [{ url: BSE_PDF, title: "Infosys Ltd - Outcome", snippet: "", publishedAt: null }]
+        : [],
+    );
+    const buyback: ExtractedClaim = {
+      ...claim,
+      text: "Infosys's board approved a buyback of shares worth Rs 18,000 crore",
+      type: "corporate_action",
+      entities: ["Infosys Limited"],
+      authority: "Infosys Limited",
+      authorityKind: "company",
+      authorityWebsite: "infosys.com",
+      figures: [],
+    };
+    vi.mocked(gemini.extractClaims).mockResolvedValue({
+      entities: ["Infosys Limited"],
+      claims: [buyback],
+    });
+    vi.mocked(gemini.matchEvidence).mockImplementation(async ({ claims, evidence }) =>
+      claims.flatMap((cl) =>
+        evidence
+          .filter((e) => e.url === BSE_PDF)
+          .map((e) => ({
+            claimId: cl.id,
+            evidenceId: e.id,
+            relation: "supports" as const,
+            explanation: "The filing states it.",
+            unconfirmed: "",
+          })),
+      ),
+    );
+    const r = run();
+    r.candidates[0]!.headline = "Infosys board approves Rs 18,000 crore buyback";
+    await verifyAll(r);
+
+    const fetched = vi.mocked(safeFetch.fetchApproved).mock.calls.map(([url]) => url);
+    expect(fetched.filter((u) => u.includes("nsearchives"))).toEqual([NSE_PDF]); // not asked twice
+    expect(r.blockedHosts).toEqual({ "nsearchives.nseindia.com": 1 });
+    const bseSearch = vi
+      .mocked(tavily.searchOfficial)
+      .mock.calls.find(([q]) => q.domains.join(",") === "bseindia.com");
+    expect(bseSearch![0].query).toMatch(/Infosys Limited .*Buyback approved by the board/);
+    expect(fetched).toContain(BSE_PDF);
+    expect(r.candidates[0]!.evidence.find((e) => e.url === BSE_PDF)).toMatchObject({
+      kind: "primary",
+      retrieval: "page",
+    });
+  });
 });

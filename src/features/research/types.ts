@@ -456,6 +456,11 @@ export type ResearchRun = {
     dedupPending?: boolean;
     /** Hosts that timed out this pass: not read again until the next pass (verify.ts fetchPage). */
     slowHosts?: string[];
+    /**
+     * Hosts that refused us this pass (403, 401, a redirect loop): not read again until the next
+     * pass (verify.ts fetchPage). NSE's filing PDFs refuse our server: BSE's copy is searched.
+     */
+    refusingHosts?: string[];
   };
   /**
    * Identity of each stage's current pass for the operation journal (OperationResult): saved before

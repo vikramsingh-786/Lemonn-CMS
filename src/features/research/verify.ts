@@ -103,7 +103,8 @@ const EVIDENCE_TO_MODEL = 12;
 // Per document; claims share it turn by turn (see relevantExcerpt).
 const EXCERPT_CHARS = 6000;
 // 10 s (20 until Dec 2026): 12 timeouts cost the 11 Dec evening run minutes of waiting. A host
-// that times out once is not read again in the same pass (slowHosts).
+// that times out once is not read again in the same pass (slowHosts), nor is one that refuses us
+// (refusingHosts: 21 Dec 2026, perion.com and cmegroup.com refused 5 reads each).
 const DOC_TIMEOUT_MS = 10_000;
 /** An official story's own document is the best evidence there is: it gets longer, and a retry. */
 const OWN_DOC_TIMEOUT_MS = 25_000;
@@ -1053,8 +1054,9 @@ async function fetchPage(
   if (cached && cached.until > Date.now()) return cached.text;
   const pass = ctx.run.verifyPass;
   const site = host(url);
-  // A host that timed out once this pass is slow or blocking us: waiting again wastes the pass.
-  if (!opts.always && pass?.slowHosts?.includes(site)) return null;
+  // A host that timed out or refused us once this pass would again: trying wastes the pass.
+  if (!opts.always && (pass?.slowHosts?.includes(site) || pass?.refusingHosts?.includes(site)))
+    return null;
   const { counts } = ctx.run;
   counts.pagesAttempted++;
   try {
@@ -1073,6 +1075,10 @@ async function fetchPage(
       if (host) {
         const blocked = (ctx.run.blockedHosts ??= {});
         blocked[host] = (blocked[host] ?? 0) + 1;
+      }
+      if (pass && site) {
+        pass.refusingHosts ??= [];
+        if (!pass.refusingHosts.includes(site)) pass.refusingHosts.push(site);
       }
     }
     if (e instanceof FetchError && e.kind === "timeout" && pass && site) {
@@ -1356,14 +1362,32 @@ async function lookupIndexed(
         reason: `Official ${feed.label} feed`,
       });
   }
-  const hit = [...evidence.values()].some(
-    (e) =>
-      e.claimIds.has(cl.id) &&
-      e.record.kind === "primary" &&
-      e.record.retrieval === "page" &&
-      !e.record.stale &&
-      [...feedDomains].some((dom) => isWithinDomain(e.record.publisher, dom)),
-  );
+  const officialHit = () =>
+    [...evidence.values()].some(
+      (e) =>
+        e.claimIds.has(cl.id) &&
+        e.record.kind === "primary" &&
+        e.record.retrieval === "page" &&
+        !e.record.stale &&
+        [...feedDomains].some((dom) => isWithinDomain(e.record.publisher, dom)),
+    );
+  // NSE's filing PDFs refuse our server (403, 21 Dec 2026): a company listed on both exchanges
+  // files the same document on BSE, so its copy there is searched for (one search, only then).
+  const refused = ctx.run.verifyPass?.refusingHosts ?? [];
+  const nseRefused = best.find(({ d }) => d.source === "nse" && refused.includes(host(d.url)))?.d;
+  if (!officialHit() && nseRefused && left.attempts > 0 && left.pages > 0) {
+    feedDomains.add("bseindia.com");
+    await searchAndRead(
+      c,
+      cl,
+      ["bseindia.com"],
+      evidence,
+      left,
+      ctx,
+      `${cl.parentName ?? cl.authority} ${nseRefused.subject}`,
+    );
+  }
+  const hit = officialHit();
   note(
     cl,
     label,
