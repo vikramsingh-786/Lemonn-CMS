@@ -3,6 +3,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { Article } from "@/features/articles/types";
 
+let ticks = new Map<string, number>();
 let list: { runId: string; candidateIds: string[]; headlines: string[]; sentAt: string } | null;
 let articles: Map<string, Article>;
 let sent: { chatId: string; text: string; buttons?: { text: string; callback_data: string }[][] }[];
@@ -35,6 +36,8 @@ vi.mock("@/lib/telegram", () => ({
       edits.push({ messageId, text, buttons });
     },
   ),
+  getTelegramWebhook: vi.fn(async () => ""),
+  setTelegramWebhook: vi.fn(async () => {}),
   answerTelegramButton: vi.fn(async (_c: unknown, _id: string, text: string) => {
     answers.push(text);
   }),
@@ -53,6 +56,7 @@ vi.mock("@/features/research/run-store", () => ({
   })),
 }));
 vi.mock("@/features/articles/store", () => ({
+  getArticle: vi.fn(async (id: string) => [...articles.values()].find((a) => a.id === id) ?? null),
   articleForDraft: vi.fn(async (_run: string, id: string) => {
     if (!articles.has(id))
       articles.set(id, {
@@ -69,6 +73,12 @@ vi.mock("@/features/articles/store", () => ({
 vi.mock("@/lib/db", () => ({
   db: () => ({
     researchRun: { findFirst: async () => latestRun },
+    workerTick: {
+      findUnique: async ({ where }: { where: { id: string } }) =>
+        ticks.has(where.id) ? { at: new Date(ticks.get(where.id)!) } : null,
+      upsert: async ({ where, update }: { where: { id: string }; update: { at: Date } }) =>
+        void ticks.set(where.id, update.at.getTime()),
+    },
     articleEvent: {
       create: async ({ data }: { data: { articleId: string; note: string } }) => {
         const a = [...articles.values()].find((x) => x.id === data.articleId)!;
@@ -78,8 +88,15 @@ vi.mock("@/lib/db", () => ({
   }),
 }));
 
-const { parseChoice, notifyDrafts, handleTelegramUpdate, isChosen, verifyTelegramSecret } =
-  await import("@/features/articles/telegram");
+const {
+  parseChoice,
+  notifyDrafts,
+  handleTelegramUpdate,
+  isChosen,
+  verifyTelegramSecret,
+  ensureTelegramWebhook,
+} = await import("@/features/articles/telegram");
+const tg = await import("@/lib/telegram");
 
 const ME = "111";
 const say = (text: string, chatId = ME) =>
@@ -90,6 +107,7 @@ const say = (text: string, chatId = ME) =>
 const lastReply = () => sent.at(-1)!.text;
 
 beforeEach(() => {
+  ticks = new Map();
   list = null;
   articles = new Map();
   sent = [];
@@ -224,6 +242,29 @@ describe("choosing drafts", () => {
     expect(isChosen(articles.get("c1")!)).toBe(true);
   });
 
+  it("Try again under a hold starts Fix with AI over, once", async () => {
+    const id = "0b9e3c1e-1111-4222-8333-444455556666";
+    articles.set("h1", {
+      id,
+      candidateId: "h1",
+      headline: "Buy XYZ now",
+      status: "draft",
+      version: 2,
+      history: [{ kind: "autopilot", note: "Autopilot: held for an editor: investment advice." }],
+      wordpress: null,
+    } as unknown as Article);
+    await tap(`r:${id}`);
+    expect(answers).toEqual(["Trying again."]);
+    expect(articles.get("h1")!.history.at(-1)!.note).toBe(
+      "Autopilot: try again, asked by Vikram on Telegram.",
+    );
+    expect(edits[0]!.text).toMatch(/^Held: Buy XYZ now\n🔁 Vikram asked to try again/);
+    await tap(`r:${id}`); // not held any more
+    expect(answers.at(-1)).toBe("It isn't held any more.");
+    await tap(`r:${id}`, "999");
+    expect(answers.at(-1)).toBe("This chat can't choose drafts.");
+  });
+
   it("ignores buttons of an older list and taps from other chats", async () => {
     await tap("p:oldrun00:1");
     expect(answers).toEqual(["This list is old: a newer run's list replaced it."]);
@@ -235,5 +276,26 @@ describe("choosing drafts", () => {
   it("explains what to reply to anything else", async () => {
     await say("kya hua?");
     expect(lastReply()).toMatch(/Tap Publish under a draft, or reply with the numbers/);
+  });
+});
+
+describe("connecting the bot", () => {
+  it("points the webhook at the production site by itself, checking at most hourly", async () => {
+    vi.stubEnv("VERCEL_PROJECT_PRODUCTION_URL", "lemonn-cms.vercel.app");
+    const t0 = Date.parse("2026-12-22T08:00:00Z");
+    await ensureTelegramWebhook(t0);
+    expect(tg.setTelegramWebhook).toHaveBeenCalledWith(
+      expect.anything(),
+      "https://lemonn-cms.vercel.app/api/telegram/webhook",
+    );
+    vi.mocked(tg.setTelegramWebhook).mockClear();
+    await ensureTelegramWebhook(t0 + 10 * 60_000); // within the hour: not even asked
+    expect(tg.getTelegramWebhook).toHaveBeenCalledTimes(1);
+    vi.mocked(tg.getTelegramWebhook).mockResolvedValueOnce(
+      "https://lemonn-cms.vercel.app/api/telegram/webhook",
+    );
+    await ensureTelegramWebhook(t0 + 61 * 60_000); // already right: left alone
+    expect(tg.setTelegramWebhook).not.toHaveBeenCalled();
+    vi.unstubAllEnvs();
   });
 });

@@ -8,11 +8,14 @@ import {
   answerTelegramButton,
   broadcastTelegram,
   editTelegram,
+  getTelegramWebhook,
   sendTelegram,
+  setTelegramWebhook,
   type TelegramButtons,
 } from "@/lib/telegram";
 import { getTelegramList, setTelegramList, type TelegramList } from "./autopilot-settings";
-import { articleForDraft } from "./store";
+import { articleForDraft, getArticle } from "./store";
+import { HELD_NOTE, RETRY_NOTE, sinceRetry } from "./autopilot-retry";
 import type { Article } from "./types";
 
 /**
@@ -216,6 +219,33 @@ async function handleButton(config: TelegramConfig, tap: ButtonTap, userId: () =
     return;
   }
   const messageId = tap.message.message_id;
+  const who = tap.from?.first_name || tap.from?.username || "Telegram";
+  const retry = /^r:([0-9a-f-]{36})$/.exec(tap.data ?? "");
+  if (retry) {
+    const article = await getArticle(retry[1]!);
+    const held = !!article && sinceRetry(article).some((e) => e.note.startsWith(HELD_NOTE));
+    if (!article || !held) {
+      await answer(article ? "It isn't held any more." : "Not found.");
+      return;
+    }
+    await db().articleEvent.create({
+      data: {
+        articleId: article.id,
+        kind: "autopilot",
+        note: `${RETRY_NOTE}, asked by ${who} on Telegram.`,
+        version: article.version,
+        userId: await userId(),
+      },
+    });
+    await answer("Trying again.");
+    await editTelegram(
+      config,
+      chatId,
+      messageId,
+      `Held: ${article.headline}\n🔁 ${who} asked to try again: Fix with AI and publish within 5 minutes.`,
+    );
+    return;
+  }
   const match = /^([ps]):([^:]+):(\d+)$/.exec(tap.data ?? "");
   const list = await getTelegramList();
   if (!match || !list || match[2] !== listKey(list)) {
@@ -224,7 +254,6 @@ async function handleButton(config: TelegramConfig, tap: ButtonTap, userId: () =
   }
   const n = Number(match[3]);
   const headline = list.headlines[n - 1] ?? "";
-  const who = tap.from?.first_name || tap.from?.username || "Telegram";
   if (match[1] === "s") {
     await answer("Skipped.");
     await editTelegram(config, chatId, messageId, `${n}. ${headline}\n❌ Skipped by ${who}`, [
@@ -245,11 +274,38 @@ async function handleButton(config: TelegramConfig, tap: ButtonTap, userId: () =
   await editTelegram(config, chatId, messageId, `${n}. ${headline}\n${status}`);
 }
 
+const WEBHOOK_ROW = "telegram-webhook";
+const WEBHOOK_CHECK_MS = 60 * 60_000;
+
+/**
+ * Connects the bot by itself (no button to press): at most once an hour, when the bot's webhook
+ * isn't this site's production address (VERCEL_PROJECT_PRODUCTION_URL, set by Vercel), it is
+ * pointed there, so Publish and Skip taps reach the CMS. Never throws.
+ */
+export async function ensureTelegramWebhook(now = Date.now()): Promise<void> {
+  const config = telegramConfig();
+  const host = process.env.VERCEL_PROJECT_PRODUCTION_URL;
+  if (!config || !host) return;
+  try {
+    const row = await db().workerTick.findUnique({ where: { id: WEBHOOK_ROW } });
+    if (row && now - row.at.getTime() < WEBHOOK_CHECK_MS) return;
+    await db().workerTick.upsert({
+      where: { id: WEBHOOK_ROW },
+      create: { id: WEBHOOK_ROW, at: new Date(now) },
+      update: { at: new Date(now) },
+    });
+    const url = `https://${host.replace(/^https?:\/\//, "").replace(/\/+$/, "")}/api/telegram/webhook`;
+    if ((await getTelegramWebhook(config)) !== url) await setTelegramWebhook(config, url);
+  } catch (e) {
+    console.error("telegram webhook check failed", e);
+  }
+}
+
 /** A line to the chats about an article (published, held). Never throws. */
-export async function tellChats(text: string): Promise<void> {
+export async function tellChats(text: string, buttons?: TelegramButtons): Promise<void> {
   const config = telegramConfig();
   if (!config || config.chatIds.length === 0) return;
-  await broadcastTelegram(config, text).catch((e: unknown) =>
+  await broadcastTelegram(config, text, buttons).catch((e: unknown) =>
     console.error("telegram broadcast failed", e),
   );
 }

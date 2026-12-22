@@ -96,6 +96,12 @@ export async function broadcastTelegram(
   return sent.filter((r) => r.status === "fulfilled").length;
 }
 
+/** Where the bot's updates go now ("" when nowhere). */
+export async function getTelegramWebhook(config: TelegramConfig): Promise<string> {
+  const info = await call<{ url?: string }>(config, "getWebhookInfo", {});
+  return info.url ?? "";
+}
+
 /** Points the bot's updates (messages and button taps) at `url`, signed with the webhook secret. */
 export async function setTelegramWebhook(config: TelegramConfig, url: string): Promise<void> {
   await call(config, "setWebhook", {

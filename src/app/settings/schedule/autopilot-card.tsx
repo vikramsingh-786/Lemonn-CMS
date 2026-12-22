@@ -1,8 +1,6 @@
 import { Badge } from "@/components/ui/badge";
 import { SEND_GAP_MS } from "@/features/articles/autopilot";
-import type { AutopilotSetting } from "@/features/articles/autopilot-settings";
-import { formatIst } from "@/features/dashboard/format";
-import { AutopilotToggle } from "./autopilot-toggle";
+import { AutopilotActions } from "./autopilot-actions";
 
 export type TelegramReadiness = {
   /** TELEGRAM_BOT_TOKEN and TELEGRAM_WEBHOOK_SECRET are set. */
@@ -14,23 +12,16 @@ export type TelegramReadiness = {
 export type WordPressReadiness = {
   /** WORDPRESS_SEND_FROM=server with WORDPRESS_USERNAME and WORDPRESS_APP_PASSWORD. */
   canSend: boolean;
-  /**
-   * The Mac publisher sends instead (WORDPRESS_SEND_FROM=browser with PUBLISHER_TOKEN), and when
-   * it last called (null: never).
-   */
-  publisher: { lastSeen: string | null; away: boolean; cutOff: boolean } | null;
   /** WORDPRESS_POST_STATUS: publish (live) or draft. */
   postStatus: string;
   dryRun: boolean;
 };
 
-/** Admins (/settings/schedule): the autopilot's switch and what it needs to publish. */
+/** Admins (/settings/schedule): the autopilot (always on with Telegram) and what it needs. */
 export function AutopilotCard({
-  setting,
   wordpress,
   telegram,
 }: {
-  setting: AutopilotSetting;
   wordpress: WordPressReadiness;
   telegram: TelegramReadiness;
 }) {
@@ -43,69 +34,36 @@ export function AutopilotCard({
         <div>
           <h2 className="font-display text-base font-semibold tracking-tight">Autopilot</h2>
           <p className="mt-1 max-w-2xl text-xs text-muted-foreground">
-            On, the drafts of research runs that finish after it was switched on (all of them, or
-            the ones chosen by replying to the Telegram bot&apos;s numbered list, like &ldquo;1 2
-            5&rdquo;) are fixed with AI, approved, given a banner image and sent to WordPress by
-            themselves: the first at once, then one every {SEND_GAP_MS / 60_000} minutes. A draft
-            with investment advice or an empty section that Fix with AI can&apos;t mend waits for an
-            editor, and so does a draft an editor has started editing. Everything it does is in each
-            article&apos;s history, by &ldquo;Autopilot&rdquo;.
+            When a research run finishes, the Telegram bot sends its drafts to the chats, each with
+            Publish and Skip. A draft tapped Publish is fixed with AI, approved, given a banner
+            image and sent to WordPress by itself: the first at once, then one every{" "}
+            {SEND_GAP_MS / 60_000} minutes. A draft Fix with AI can&apos;t mend (investment advice,
+            an empty section) is held, with a Try again button on Telegram; so is one an editor has
+            started editing. Everything it does is in each article&apos;s history, by
+            &ldquo;Autopilot&rdquo;.
           </p>
         </div>
-        <AutopilotToggle
-          current={setting.enabled ? setting.mode : "off"}
-          telegramReady={telegram.configured}
-        />
+        <AutopilotActions telegramReady={telegram.configured && telegram.chats > 0} />
       </div>
       <dl className="mt-3 divide-y divide-border text-sm sm:text-base">
         <div className="grid gap-1 py-3 sm:grid-cols-[11rem_1fr] sm:gap-4">
           <dt className="text-muted-foreground">Status</dt>
           <dd className="font-medium">
-            {setting.enabled ? (
-              <Badge variant="success">
-                {setting.mode === "telegram" ? "On · chosen on Telegram" : "On · all drafts"}
-              </Badge>
+            {telegram.configured && telegram.chats > 0 ? (
+              <Badge variant="success">On · drafts chosen on Telegram</Badge>
             ) : (
-              <Badge variant="neutral">Off</Badge>
-            )}
-            {setting.updatedAt && (
-              <span className="ml-2 text-xs font-normal text-muted-foreground">
-                since {formatIst(setting.updatedAt)}
-                {setting.updatedBy
-                  ? ` · by ${setting.updatedBy}`
-                  : setting.enabled && " · on by default once Telegram was set up"}
-              </span>
+              <Badge variant="neutral">Waiting for the Telegram bot</Badge>
             )}
           </dd>
         </div>
         <div className="grid gap-1 py-3 sm:grid-cols-[11rem_1fr] sm:gap-4">
           <dt className="text-muted-foreground">WordPress</dt>
           <dd className="font-medium">
-            {wordpress.publisher ? (
-              <span>
-                Sent by the publisher Mac on the company VPN, one every {SEND_GAP_MS / 60_000}{" "}
-                minutes (WORDPRESS_POST_STATUS={wordpress.postStatus}).{" "}
-                <span
-                  className={
-                    wordpress.publisher.away ? "text-warning" : "font-normal text-muted-foreground"
-                  }
-                >
-                  {wordpress.publisher.lastSeen
-                    ? `Last seen ${formatIst(wordpress.publisher.lastSeen)}`
-                    : "Not seen yet: run scripts/install-publisher.sh on the Mac"}
-                  {wordpress.publisher.cutOff
-                    ? ": it can't reach WordPress (not on the VPN?), so articles wait"
-                    : wordpress.publisher.lastSeen &&
-                      wordpress.publisher.away &&
-                      ": it's off or not on the VPN, so articles wait"}
-                  .
-                </span>
-              </span>
-            ) : !wordpress.canSend ? (
+            {!wordpress.canSend ? (
               <span className="text-warning">
                 Can&apos;t publish: set WORDPRESS_SEND_FROM=server with WORDPRESS_USERNAME and
-                WORDPRESS_APP_PASSWORD in Vercel, or run the publisher Mac (PUBLISHER_TOKEN). Until
-                then it only fixes, approves and makes images.
+                WORDPRESS_APP_PASSWORD in Vercel. Until then it only fixes, approves and makes
+                images.
               </span>
             ) : wordpress.dryRun ? (
               <span className="text-warning">Dry run (WORDPRESS_DRY_RUN=1): nothing is sent.</span>
@@ -122,7 +80,7 @@ export function AutopilotCard({
             {!telegram.configured ? (
               <span className="text-muted-foreground">
                 Not set up: TELEGRAM_BOT_TOKEN (from @BotFather) and TELEGRAM_WEBHOOK_SECRET in
-                Vercel, then Connect Telegram.
+                Vercel; the bot connects itself.
               </span>
             ) : telegram.chats === 0 ? (
               <span className="text-warning">

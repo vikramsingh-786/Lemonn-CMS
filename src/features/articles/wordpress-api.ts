@@ -44,20 +44,12 @@ export type WordPressTarget = {
 
 /** A failed WordPress call, with a message safe to show editors (no response bodies, no secrets). */
 export class WordPressError extends Error {
-  // A plain field, not a constructor parameter property: the Mac publisher runs this file with
-  // Node's type stripping (scripts/publisher.ts), which doesn't support those.
-  readonly httpStatus: number | null;
-  /**
-   * WordPress itself never answered: it couldn't be reached, or a firewall in front of it refused
-   * (403 without a WordPress error code). From the Mac publisher this means "off the VPN", not a
-   * problem with the article.
-   */
-  readonly unreachable: boolean;
-  constructor(message: string, httpStatus: number | null, unreachable = httpStatus === null) {
+  constructor(
+    message: string,
+    readonly httpStatus: number | null,
+  ) {
     super(message);
     this.name = "WordPressError";
-    this.httpStatus = httpStatus;
-    this.unreachable = unreachable;
   }
 }
 
@@ -150,9 +142,6 @@ async function call(
           ? "Couldn't reach WordPress from this browser. Connect to the company VPN and try again."
           : "Couldn't reach WordPress. Check WORDPRESS_URL and that the site is open to the internet.",
       null,
-      // A timeout isn't "unreachable": WordPress may have made the post and only answered late,
-      // so it counts as a try (held after three) instead of being re-sent every minute.
-      !timeout,
     );
   }
 }
@@ -182,7 +171,6 @@ async function failure(response: Response, postType: string): Promise<WordPressE
   return new WordPressError(
     describeFailure(response.status, code, inBrowser(), postType),
     response.status,
-    response.status === 403 && code === undefined,
   );
 }
 
@@ -299,11 +287,7 @@ export async function uploadMedia(
   const response = await call(target, "/wp/v2/media", { method: "POST", file }, fetchFn);
   if (!response.ok) {
     const error = await failure(response, "media");
-    throw new WordPressError(
-      `Uploading the image failed: ${error.message}`,
-      error.httpStatus,
-      error.unreachable,
-    );
+    throw new WordPressError(`Uploading the image failed: ${error.message}`, error.httpStatus);
   }
   const data = (await response.json().catch(() => null)) as { id?: unknown } | null;
   if (typeof data?.id !== "number")

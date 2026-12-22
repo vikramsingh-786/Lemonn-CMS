@@ -2,21 +2,10 @@ import "server-only";
 import { db } from "@/lib/db";
 
 /**
- * The autopilot switch (Settings → Schedule): drafts are fixed, approved, given a banner and
- * published to WordPress by themselves (autopilot.ts), either all of them or only the ones chosen
- * on Telegram (telegram.ts). Kept in the AppSetting table, read with SQL.
+ * The autopilot (autopilot.ts, telegram.ts) has no switch since 22 Dec 2026: with the Telegram bot
+ * set up it sends each run's drafts to the chats and publishes the ones tapped Publish. Kept in the
+ * AppSetting table, read with SQL: since when it takes runs up, and the bot's last list.
  */
-export type AutopilotMode = "all" | "telegram";
-
-export type AutopilotSetting = {
-  enabled: boolean;
-  /** all: every draft. telegram: only the drafts chosen in reply to the bot's list. */
-  mode: AutopilotMode;
-  /** When it was last switched, and by whom (null: never switched). */
-  updatedAt: string | null;
-  updatedBy: string | null;
-};
-
 const KEY = "autopilot";
 /** The account the autopilot acts as (autopilot.ts): deactivated, hidden from the users list. */
 export const AUTOPILOT_EMAIL = "autopilot@lemonn-newsroom.local";
@@ -40,44 +29,17 @@ async function write(key: string, value: unknown, userId: string | null): Promis
       SET "value" = EXCLUDED."value", "updatedAt" = now(), "updatedById" = EXCLUDED."updatedById"`;
 }
 
-export async function getAutopilot(): Promise<AutopilotSetting> {
-  const row = await read(KEY);
-  const value = (row?.value ?? {}) as { enabled?: unknown; mode?: unknown };
-  return {
-    enabled: value.enabled === true,
-    mode: value.mode === "telegram" ? "telegram" : "all",
-    updatedAt: row ? row.updatedAt.toISOString() : null,
-    updatedBy: row?.name ?? null,
-  };
-}
-
-export async function setAutopilot(
-  enabled: boolean,
-  /** Null: the app itself (the default turned on, ensureTelegramDefault). */
-  userId: string | null,
-  mode: AutopilotMode = "all",
-): Promise<void> {
-  await write(KEY, { enabled, mode }, userId);
-}
-
 /**
- * On by default in Telegram mode (21 Dec 2026): when the Telegram bot is set up
- * (`telegramReady`) and no admin has ever switched the autopilot, it is switched on as
- * "Chosen on Telegram" from now, so the next finished run's drafts come to the chats; nothing
- * is published until someone taps Publish. An admin's choice, Off included, is never changed:
- * once the setting exists this does nothing. Returns the setting to use.
+ * Since when the autopilot takes up runs' drafts: the first time it ran with Telegram set up (an
+ * older row, from the switch before 22 Dec 2026, keeps its time). Only the first caller writes it.
  */
-export async function ensureTelegramDefault(
-  setting: AutopilotSetting,
-  telegramReady: boolean,
-): Promise<AutopilotSetting> {
-  if (setting.updatedAt || !telegramReady) return setting;
-  // Only the first caller writes it (two ticks at once keep one start time).
+export async function autopilotSince(): Promise<string> {
   await db().$executeRaw`
     INSERT INTO "AppSetting" ("key", "value", "updatedAt", "updatedById")
     VALUES (${KEY}, ${JSON.stringify({ enabled: true, mode: "telegram" })}::jsonb, now(), NULL)
     ON CONFLICT ("key") DO NOTHING`;
-  return getAutopilot();
+  const row = await read(KEY);
+  return (row?.updatedAt ?? new Date()).toISOString();
 }
 
 /**

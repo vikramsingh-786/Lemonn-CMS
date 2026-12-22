@@ -3,44 +3,34 @@ import { randomUUID } from "node:crypto";
 import { bodyHoles } from "@/features/research/body-format";
 import { getRun } from "@/features/research/run-store";
 import { db } from "@/lib/db";
-import { publisherToken, telegramConfig, websiteNewsUrl, wordpressConfig } from "@/lib/env";
+import { telegramConfig, websiteNewsUrl, wordpressConfig } from "@/lib/env";
 import { hashPassword } from "@/lib/password";
-import { AUTOPILOT_EMAIL, ensureTelegramDefault, getAutopilot } from "./autopilot-settings";
+import { AUTOPILOT_EMAIL, autopilotSince } from "./autopilot-settings";
 
 export { AUTOPILOT_EMAIL };
 import { fixArticle } from "./fix";
-import { isChosen, notifyDrafts, tellChats } from "./telegram";
+import { retryButton, sinceRetry } from "./autopilot-retry";
+import { ensureTelegramWebhook, isChosen, notifyDrafts, tellChats } from "./telegram";
 import { slugOf } from "./wordpress";
-import {
-  articleForDraft,
-  generateArticleImage,
-  getArticle,
-  recordWordPressSend,
-  saveArticle,
-  sendToWordPress,
-} from "./store";
-import type { WordPressResult } from "./wordpress-api";
+import { articleForDraft, generateArticleImage, saveArticle, sendToWordPress } from "./store";
 import { ALLOWABLE_CHECKS, type Article } from "./types";
 
 /**
- * The autopilot (Settings → Schedule, on/off): every draft of a research run that finished after it
- * was switched on goes to the website by itself, the way an editor would take it:
+ * The autopilot (no switch since 22 Dec 2026; on whenever the Telegram bot is set up): when a
+ * research run finishes the bot sends its drafts to the chats (telegram.ts), and each draft tapped
+ * Publish goes to the website by itself, the way an editor would take it:
  *
- *   1. Fix with AI on whatever checks fail (one more try if the first fails or leaves the body with
- *      an empty section or an unanswered FAQ question).
+ *   1. Fix with AI on whatever checks fail (3 tries: a failed call, a body left with an empty
+ *      section or an unanswered FAQ question, or a check it can't allow still failing).
  *   2. Approve: partially verified claims and verification warnings are accepted, as are the checks
  *      a reviewer may allow (figures, copying, hype). Investment advice can't be allowed (SEBI), and
- *      a body with holes can't be sent: such an article is held for an editor.
+ *      a body with holes can't be sent: such an article is held, with a "Try again" button on
+ *      Telegram (autopilot-retry.ts).
  *   3. The banner image (two tries; then it is published without one).
  *   4. Send to WordPress (the post status is WORDPRESS_POST_STATUS): the first at once, then one
- *      every SEND_GAP_MS. WORDPRESS_SEND_FROM=server: the server sends. When WordPress's firewall
- *      lets only the company VPN in (21 Dec 2026), WORDPRESS_SEND_FROM=browser with
- *      PUBLISHER_TOKEN: a Mac on the VPN runs scripts/publisher.ts, which asks for the next article
- *      (nextForPublisher), sends it and reports back (publisherResult); the chats are told when it
- *      is away while articles wait.
+ *      every SEND_GAP_MS. Only with WORDPRESS_SEND_FROM=server: the server sends.
  *
- * Mode "telegram" (telegram.ts): only the drafts chosen in reply to the bot's list, which also tells
- * the chats what was published or held.
+ * The chats are told what was published or held.
  *
  * It runs in the background tick (every 5 minutes) when no research run is in progress, one step at
  * a time while the tick has time. Its actions are recorded in each article's history as by the
@@ -56,7 +46,8 @@ const GAP_SLACK_MS = 30_000;
 const MAX_RUN_AGE_MS = 2 * 24 * 3_600_000;
 /** Time each step needs to finish inside the tick (Fix with AI has a 115 s budget). */
 const NEEDS_MS = { fix: 130_000, image: 110_000, send: 45_000 } as const;
-const MAX_FIX_TRIES = 2;
+/** Fix with AI: a failed call, a body left with holes, or checks it didn't clear (advice) count. */
+const MAX_FIX_TRIES = 3;
 const MAX_IMAGE_TRIES = 2;
 const MAX_SEND_TRIES = 3;
 /** Two ticks at once: only one works (WorkerTick row as a lease). */
@@ -70,15 +61,6 @@ const HELD = `${NOTE}held for an editor`;
 
 /** Editors' actions that mean someone is working on the draft. */
 const EDITOR_KINDS = new Set(["saved", "ready", "rejected", "restored", "reopened"]);
-
-/** The publisher's last call (WorkerTick row), and the last time the chats were told it's away. */
-const PUBLISHER_ROW = "publisher";
-const PUBLISHER_WARNED_ROW = "publisher-warned";
-/** When the publisher last couldn't reach WordPress at all (off the VPN); reset by a send. */
-const PUBLISHER_BLOCKED_ROW = "publisher-blocked";
-/** Not heard from this long: away (it asks every minute). */
-const PUBLISHER_AWAY_MS = 10 * 60_000;
-const PUBLISHER_WARN_EVERY_MS = 60 * 60_000;
 
 export type AutopilotReport = {
   status: "off" | "busy" | "idle" | "worked";
@@ -130,9 +112,9 @@ async function unlock(): Promise<void> {
   await db().workerTick.update({ where: { id: LOCK_ROW }, data: { at: new Date(0) } });
 }
 
-/** Its own notes on an article, newest last. */
+/** Its own notes on an article since the last "Try again" (telegram.ts), newest last. */
 const notes = (a: Article) =>
-  a.history.filter((e) => e.kind === "autopilot" || e.note.startsWith(NOTE));
+  sinceRetry(a).filter((e) => e.kind === "autopilot" || e.note.startsWith(NOTE));
 const tries = (a: Article, what: string) =>
   notes(a).filter((e) => e.note.startsWith(`${NOTE}${what} failed`)).length;
 const held = (a: Article) => notes(a).some((e) => e.note.startsWith(HELD));
@@ -191,15 +173,12 @@ function nextStep(
   article: Article,
   canSend: boolean,
   sendDue: boolean,
-  onlyChosen: boolean,
   /** A test run's article: no banner (no Gemini), sent as a WordPress draft. */
   test = false,
 ): Step | null {
   if (held(article) || article.status === "rejected") return null;
   if (article.status === "draft")
-    return editorWorking(article) || (onlyChosen && !isChosen(article))
-      ? null
-      : { kind: "fix", article, test };
+    return editorWorking(article) || !isChosen(article) ? null : { kind: "fix", article, test };
   if (article.wordpress) return null; // sent: done
   if (!test && !article.image && tries(article, "Banner image") < MAX_IMAGE_TRIES)
     return { kind: "image", article, test };
@@ -207,10 +186,13 @@ function nextStep(
   return { kind: "send", article, test };
 }
 
-/** Stops the autopilot on an article: an editor takes it from here (the chats are told). */
+/**
+ * Stops the autopilot on an article: an editor takes it from here, or the chats tap "Try again",
+ * which starts Fix with AI and the tries over (telegram.ts).
+ */
 async function hold(article: Article, reason: string, userId: string): Promise<void> {
   await note(article, `held for an editor: ${reason}`, userId);
-  await tellChats(`Held for an editor: ${article.headline}\n${reason}`);
+  await tellChats(`Held for an editor: ${article.headline}\n${reason}`, retryButton(article.id));
 }
 
 /** Fix with AI, then approve. Holds the article when it can't be approved. */
@@ -262,6 +244,12 @@ async function fixAndApprove(article: Article, userId: string, test = false): Pr
   );
   if (!saved.ok) {
     if (saved.status === 409) return `changed meanwhile (${article.headline})`;
+    // A check that can't be allowed still fails (investment advice): Fix with AI again on the next
+    // tick, so it can rewrite those lines; held only once its tries are used.
+    if (!test && tries(article, "Fix with AI") + 1 < MAX_FIX_TRIES) {
+      await note(article, `Fix with AI failed to clear: ${saved.message}`, userId);
+      return `fix didn't clear (${article.headline})`;
+    }
     await hold(article, saved.message, userId);
     return `held (${article.headline})`;
   }
@@ -322,23 +310,20 @@ async function send(article: Article, userId: string, test = false): Promise<str
  * Never throws for one article: its failure is in its history and the others go on.
  */
 export async function autopilotStep(deadline: number, now = Date.now): Promise<AutopilotReport> {
-  const setting = await ensureTelegramDefault(
-    await getAutopilot(),
-    (telegramConfig()?.chatIds.length ?? 0) > 0,
-  );
-  if (!setting.enabled || !setting.updatedAt) return { status: "off", actions: [] };
+  // Always on once the Telegram bot is set up (22 Dec 2026: no switch): drafts are published only
+  // when tapped Publish on Telegram (or approved by an editor).
+  if ((telegramConfig()?.chatIds.length ?? 0) === 0) return { status: "off", actions: [] };
   if (!(await lock())) return { status: "busy", actions: [] };
   const actions: string[] = [];
   try {
+    const since = await autopilotSince();
     const userId = await autopilotUserId();
-    if (setting.mode === "telegram")
-      await notifyDrafts(setting.updatedAt).catch((e: unknown) =>
-        console.error("telegram list failed", e),
-      );
+    await ensureTelegramWebhook(now());
+    await notifyDrafts(since).catch((e: unknown) => console.error("telegram list failed", e));
     const config = wordpressConfig();
     const canSend =
       !!config && config.sendFrom === "server" && !!config.credentials && !config.dryRun;
-    const list = await drafts(setting.updatedAt);
+    const list = await drafts(since);
     // Each kind of step at most once an article a tick: a failed one waits for the next tick.
     const tried = new Set<string>();
     for (;;) {
@@ -348,7 +333,7 @@ export async function autopilotStep(deadline: number, now = Date.now): Promise<A
       for (const d of list) {
         const article = await articleForDraft(d.runId, d.candidateId, userId);
         if (!article) continue;
-        step = nextStep(article, canSend, sendDue, setting.mode === "telegram", d.test);
+        step = nextStep(article, canSend, sendDue, d.test);
         if (
           step &&
           !tried.has(`${article.id}:${step.kind}`) &&
@@ -372,149 +357,8 @@ export async function autopilotStep(deadline: number, now = Date.now): Promise<A
         actions.push(`${step.kind} error (${step.article.headline})`);
       }
     }
-    if (viaPublisher())
-      await warnIfPublisherAway(now).catch((e: unknown) =>
-        console.error("publisher check failed", e),
-      );
   } finally {
     await unlock().catch((e: unknown) => console.error("autopilot unlock failed", e));
   }
   return { status: actions.length > 0 ? "worked" : "idle", actions };
-}
-
-// ---------- the Mac publisher (scripts/publisher.ts) ----------
-
-/** Sends are made by the Mac publisher: WORDPRESS_SEND_FROM=browser with PUBLISHER_TOKEN. */
-export function viaPublisher(): boolean {
-  const config = wordpressConfig();
-  return !!config && config.sendFrom === "browser" && !!publisherToken() && !config.dryRun;
-}
-
-async function tickAt(id: string): Promise<number | null> {
-  const row = await db().workerTick.findUnique({ where: { id }, select: { at: true } });
-  return row?.at.getTime() ?? null;
-}
-
-async function setTick(id: string, at: number): Promise<void> {
-  await db().workerTick.upsert({
-    where: { id },
-    create: { id, at: new Date(at) },
-    update: { at: new Date(at) },
-  });
-}
-
-/** The publisher called: it's on (Settings shows when it was last seen). */
-export async function publisherSeen(now = Date.now()): Promise<void> {
-  await setTick(PUBLISHER_ROW, now);
-}
-
-/** When the publisher last called (null: never). */
-export async function publisherLastSeen(): Promise<string | null> {
-  const at = await tickAt(PUBLISHER_ROW);
-  return at === null ? null : new Date(at).toISOString();
-}
-
-/** When the publisher last couldn't reach WordPress at all (null: not since its last send). */
-export async function publisherLastBlocked(): Promise<string | null> {
-  const at = await tickAt(PUBLISHER_BLOCKED_ROW);
-  return at ? new Date(at).toISOString() : null;
-}
-
-export type PublisherJob = { article: Article; test: boolean };
-
-/**
- * The article the publisher should send now, in the autopilot's order: approved by it (or by an
- * editor), banner made or given up on, not held. `waitMs`: one is ready but the last send was less
- * than SEND_GAP_MS ago. Null: nothing to send.
- */
-export async function nextForPublisher(
-  now = Date.now,
-): Promise<PublisherJob | { waitMs: number } | null> {
-  const setting = await getAutopilot();
-  if (!setting.enabled || !setting.updatedAt) return null;
-  const userId = await autopilotUserId();
-  const last = await lastSend(userId);
-  const waitMs = last === null ? 0 : SEND_GAP_MS - GAP_SLACK_MS - (now() - last);
-  for (const d of await drafts(setting.updatedAt)) {
-    const article = await articleForDraft(d.runId, d.candidateId, userId);
-    if (!article) continue;
-    const step = nextStep(article, true, true, setting.mode === "telegram", d.test);
-    if (step?.kind !== "send") continue;
-    return waitMs > 0 ? { waitMs } : { article, test: d.test };
-  }
-  return null;
-}
-
-/**
- * What WordPress answered the publisher: recorded like a browser send (by the Autopilot account),
- * the chats told. A failure counts as a try (held after MAX_SEND_TRIES). `trash`: the send wasn't
- * recorded (the article changed meanwhile), so the publisher removes the post it just made.
- */
-export async function publisherResult(
-  input:
-    | {
-        id: string;
-        version: number;
-        ok: true;
-        existingId: number | null;
-        result: WordPressResult & { created: boolean };
-        mediaId?: number | null;
-      }
-    | { id: string; version: number; ok: false; message: string; unreachable?: true },
-  now = Date.now,
-): Promise<{ recorded: boolean; trash: boolean; message?: string }> {
-  const article = await getArticle(input.id);
-  if (!article) return { recorded: false, trash: input.ok && input.result.created };
-  const userId = await autopilotUserId();
-  const test = (await getRun(article.runId))?.test === true;
-  if (input.ok) {
-    const saved = await recordWordPressSend(
-      input.id,
-      {
-        version: input.version,
-        existingId: input.existingId,
-        result: input.result,
-        mediaId: input.mediaId ?? null,
-      },
-      userId,
-    );
-    if (!saved.ok) return { recorded: false, trash: input.result.created, message: saved.message };
-    await setTick(PUBLISHER_BLOCKED_ROW, 0); // it reaches WordPress again
-    await tellChats(
-      `${test ? "Published (test, saved as a WordPress draft)" : "Published"}: ${article.headline}\n${sentLink(article, input.result.postId, test) ?? input.result.link}`,
-    );
-    return { recorded: true, trash: false };
-  }
-  const message = input.message.slice(0, 300);
-  // WordPress never answered (Mac off the VPN, firewall): not the article's fault, so not a try;
-  // it waits, and the chats are told (warnIfPublisherAway).
-  if (input.unreachable) {
-    await setTick(PUBLISHER_BLOCKED_ROW, now());
-    return { recorded: true, trash: false };
-  }
-  if (tries(article, "Send to WordPress") + 1 >= MAX_SEND_TRIES)
-    await hold(article, `Send to WordPress failed: ${message}`, userId);
-  else await note(article, `Send to WordPress failed: ${message}`, userId);
-  return { recorded: true, trash: false };
-}
-
-/**
- * Articles wait and the publisher hasn't called for a while, or calls but can't reach WordPress
- * (off the VPN): the chats are told, hourly at most.
- */
-async function warnIfPublisherAway(now: () => number): Promise<void> {
-  const seen = await tickAt(PUBLISHER_ROW);
-  const blocked = await tickAt(PUBLISHER_BLOCKED_ROW);
-  const cutOff = blocked !== null && blocked > 0 && now() - blocked < PUBLISHER_AWAY_MS;
-  if (!cutOff && seen !== null && now() - seen < PUBLISHER_AWAY_MS) return;
-  const job = await nextForPublisher(now);
-  if (!job || !("article" in job)) return;
-  const warned = await tickAt(PUBLISHER_WARNED_ROW);
-  if (warned !== null && now() - warned < PUBLISHER_WARN_EVERY_MS) return;
-  await setTick(PUBLISHER_WARNED_ROW, now());
-  await tellChats(
-    cutOff
-      ? `Waiting for the publisher Mac: "${job.article.headline}" is ready, but the Mac can't reach WordPress. Connect it to the company VPN; it goes on from there.`
-      : `Waiting for the publisher Mac: "${job.article.headline}" is ready, but the Mac that sends to WordPress (on the company VPN) hasn't been heard from${seen === null ? "" : " for a while"}. Turn it on and connect the VPN; it goes on from there.`,
-  );
 }

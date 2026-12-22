@@ -9,13 +9,12 @@ import { SESSION_COOKIE } from "@/lib/session-cookie";
 export function proxy(request: NextRequest) {
   if (request.cookies.has(SESSION_COOKIE)) return NextResponse.next();
   const { pathname, search } = request.nextUrl;
-  // The cron routes, Telegram's webhook and the Mac publisher have no session; they authenticate in
-  // the route itself (CRON_SECRET, TELEGRAM_WEBHOOK_SECRET, PUBLISHER_TOKEN).
+  // The cron routes and Telegram's webhook have no session; they authenticate in the route itself
+  // (CRON_SECRET, TELEGRAM_WEBHOOK_SECRET).
   if (
     pathname === "/api/research/tick" ||
     pathname === "/api/research/feeds" ||
-    pathname === "/api/telegram/webhook" ||
-    pathname.startsWith("/api/publisher/")
+    pathname === "/api/telegram/webhook"
   )
     return NextResponse.next();
   if (pathname.startsWith("/api/"))
