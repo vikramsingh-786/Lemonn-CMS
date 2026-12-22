@@ -2,23 +2,13 @@
 
 import { useState, useTransition } from "react";
 import { Button } from "@/components/ui/button";
-import { connectTelegram, sendTestRun } from "./actions";
+import { sendTestRun } from "./actions";
 
-/** Trying the flow with a test run, and connecting the bot by hand if it ever needs it. */
+/** Trying the flow with a test run (the bot connects itself: ensureTelegramWebhook). */
 export function AutopilotActions({ telegramReady }: { telegramReady: boolean }) {
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
-
-  function connect() {
-    setError(null);
-    setNotice(null);
-    startTransition(async () => {
-      const result = await connectTelegram().catch(() => ({ error: "Couldn't reach Telegram." }));
-      if (result.error) setError(result.error);
-      else setNotice("Connected: send /start to the bot to check.");
-    });
-  }
 
   function test() {
     if (
@@ -45,9 +35,6 @@ export function AutopilotActions({ telegramReady }: { telegramReady: boolean }) 
       <div className="flex flex-wrap gap-2">
         <Button type="button" variant="outline" size="sm" disabled={pending} onClick={test}>
           Send a test run
-        </Button>
-        <Button type="button" variant="ghost" size="sm" disabled={pending} onClick={connect}>
-          Connect Telegram
         </Button>
       </div>
       {pending && <p className="text-xs text-muted-foreground">Working…</p>}

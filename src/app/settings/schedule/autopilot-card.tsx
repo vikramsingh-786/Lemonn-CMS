@@ -7,6 +7,8 @@ export type TelegramReadiness = {
   configured: boolean;
   /** TELEGRAM_CHAT_IDS: the chats whose replies choose drafts. */
   chats: number;
+  /** Vercel tells the production address (VERCEL_PROJECT_PRODUCTION_URL), so the bot connects itself. */
+  autoConnect: boolean;
 };
 
 export type WordPressReadiness = {
@@ -81,6 +83,12 @@ export function AutopilotCard({
               <span className="text-muted-foreground">
                 Not set up: TELEGRAM_BOT_TOKEN (from @BotFather) and TELEGRAM_WEBHOOK_SECRET in
                 Vercel; the bot connects itself.
+              </span>
+            ) : !telegram.autoConnect ? (
+              <span className="text-warning">
+                The bot can&apos;t connect itself: Vercel doesn&apos;t expose
+                VERCEL_PROJECT_PRODUCTION_URL. Turn on &ldquo;Automatically expose System
+                Environment Variables&rdquo; in the project&apos;s settings, then redeploy.
               </span>
             ) : telegram.chats === 0 ? (
               <span className="text-warning">
