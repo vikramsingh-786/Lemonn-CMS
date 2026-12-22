@@ -20,15 +20,23 @@ type Report = {
   failures: { id: string; headline: string; message: string }[];
 };
 
+/**
+ * The list's tabs (22 Dec 2026): Published = sent to WordPress, Unpublished = drafts still being
+ * edited, Ready to send = approved and not (or no longer) in WordPress.
+ */
 const FILTERS: { value: ListView | "all"; label: string; empty: string }[] = [
   { value: "all", label: "All", empty: "Articles will appear here." },
-  { value: "draft", label: "In editing", empty: "No article is being edited." },
+  { value: "sent", label: "Published", empty: "No article has been published to WordPress yet." },
+  {
+    value: "draft",
+    label: "Unpublished",
+    empty: "No draft is waiting: every article is approved or rejected.",
+  },
   {
     value: "to_send",
     label: "Ready to send",
     empty: "Nothing to send: every approved article is in WordPress and unchanged.",
   },
-  { value: "sent", label: "In WordPress", empty: "No article has been sent to WordPress yet." },
   { value: "rejected", label: "Rejected", empty: "No rejected articles." },
 ];
 
