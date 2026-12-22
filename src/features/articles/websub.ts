@@ -20,9 +20,10 @@ export async function pingWebSub(
   now = Date.now(),
   fetchFn: typeof fetch = fetch,
 ): Promise<boolean> {
-  const feed = websubFeedUrl();
-  if (!feed) return false;
   try {
+    // Inside the try: a bad WEBSUB_FEED_URL is logged, it never fails the tick.
+    const feed = websubFeedUrl();
+    if (!feed) return false;
     const upTo = new Date(now - WEBSUB_DELAY_MS);
     const row = await db().workerTick.findUnique({ where: { id: ROW } });
     if (!row) {

@@ -5,7 +5,12 @@ let sends: { wpStatus: string; wpSentAt: Date }[];
 let feed: string | null;
 
 vi.mock("server-only", () => ({}));
-vi.mock("@/lib/env", () => ({ websubFeedUrl: () => feed }));
+vi.mock("@/lib/env", () => ({
+  websubFeedUrl: () => {
+    if (feed === "invalid") throw new Error("WEBSUB_FEED_URL must be an https address");
+    return feed;
+  },
+}));
 vi.mock("@/lib/db", () => ({
   db: () => ({
     workerTick: {
@@ -73,6 +78,16 @@ describe("WebSub ping", () => {
     vi.spyOn(console, "error").mockImplementation(() => {});
     expect(await pingWebSub(now, down)).toBe(false);
     expect(await pingWebSub(now + 5 * 60_000, hub())).toBe(true);
+    vi.restoreAllMocks();
+  });
+
+  it("never fails the tick when WEBSUB_FEED_URL is invalid", async () => {
+    feed = "invalid";
+    sends = [{ wpStatus: "publish", wpSentAt: ago(4) }];
+    const fetchFn = hub();
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    expect(await pingWebSub(now, fetchFn)).toBe(false);
+    expect(fetchFn).not.toHaveBeenCalled();
     vi.restoreAllMocks();
   });
 
