@@ -4,7 +4,7 @@ import { handleTelegramUpdate, verifyTelegramSecret } from "@/features/articles/
 import { telegramConfig } from "@/lib/env";
 
 /**
- * Telegram's webhook (Settings → Schedule → Connect Telegram registers it): replies to the bot's
+ * Telegram's webhook (the autopilot's tick registers it: ensureTelegramWebhook): replies to the bot's
  * draft lists. Only Telegram knows the secret header. Always answers 200 once verified, so
  * Telegram doesn't send the same message again; failures are logged.
  */

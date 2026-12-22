@@ -13,6 +13,7 @@ let articles: Map<string, Article>;
 let sentAt: number[];
 let clock: number;
 let enabled: boolean;
+let noChats: boolean;
 let wpServer: boolean;
 let told: string[];
 let testRun: boolean;
@@ -65,7 +66,7 @@ vi.mock("@/features/articles/autopilot-settings", () => ({
 }));
 vi.mock("@/lib/env", () => ({
   // The bot set up (with a chat) is what turns the autopilot on.
-  telegramConfig: () => (enabled ? { chatIds: ["111"] } : null),
+  telegramConfig: () => (enabled ? { chatIds: noChats ? [] : ["111"] } : null),
   websiteNewsUrl: () => "https://lemonn.co.in/news",
   wordpressConfig: () => ({
     url: "https://zing.trade/blog",
@@ -170,6 +171,7 @@ beforeEach(() => {
   sentAt = [];
   clock = Date.parse("2026-12-17T03:00:00Z");
   enabled = true;
+  noChats = false;
   wpServer = true;
   told = [];
   testRun = false;
@@ -191,6 +193,15 @@ describe("autopilot", () => {
     enabled = false;
     articles.set("c1", makeArticle("c1"));
     expect(await tick()).toEqual({ status: "off", actions: [] });
+    expect(store.saveArticle).not.toHaveBeenCalled();
+  });
+
+  it("connects the bot before any chat is listed, so /start can answer", async () => {
+    noChats = true;
+    articles.set("c1", makeArticle("c1"));
+    expect(await tick()).toEqual({ status: "off", actions: [] });
+    const telegram = await import("@/features/articles/telegram");
+    expect(telegram.ensureTelegramWebhook).toHaveBeenCalled();
     expect(store.saveArticle).not.toHaveBeenCalled();
   });
 

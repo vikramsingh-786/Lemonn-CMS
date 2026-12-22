@@ -312,13 +312,15 @@ async function send(article: Article, userId: string, test = false): Promise<str
 export async function autopilotStep(deadline: number, now = Date.now): Promise<AutopilotReport> {
   // Always on once the Telegram bot is set up (22 Dec 2026: no switch): drafts are published only
   // when tapped Publish on Telegram (or approved by an editor).
-  if ((telegramConfig()?.chatIds.length ?? 0) === 0) return { status: "off", actions: [] };
+  const telegram = telegramConfig();
+  // Connected before any chat is listed, so /start can tell a new chat its id.
+  if (telegram) await ensureTelegramWebhook(now());
+  if ((telegram?.chatIds.length ?? 0) === 0) return { status: "off", actions: [] };
   if (!(await lock())) return { status: "busy", actions: [] };
   const actions: string[] = [];
   try {
     const since = await autopilotSince();
     const userId = await autopilotUserId();
-    await ensureTelegramWebhook(now());
     await notifyDrafts(since).catch((e: unknown) => console.error("telegram list failed", e));
     const config = wordpressConfig();
     const canSend =

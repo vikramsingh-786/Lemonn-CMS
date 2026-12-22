@@ -29,7 +29,11 @@ async function Schedule() {
           postStatus: config?.status ?? "draft",
           dryRun: config?.dryRun ?? false,
         }}
-        telegram={{ configured: !!telegram, chats: telegram?.chatIds.length ?? 0 }}
+        telegram={{
+          configured: !!telegram,
+          chats: telegram?.chatIds.length ?? 0,
+          autoConnect: !!process.env.VERCEL_PROJECT_PRODUCTION_URL,
+        }}
       />
       <ScheduleCard status={await backgroundStatus()} />
     </div>
