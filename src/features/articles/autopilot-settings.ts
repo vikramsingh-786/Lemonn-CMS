@@ -52,6 +52,8 @@ export type TelegramList = {
   candidateIds: string[];
   headlines: string[];
   sentAt: string;
+  /** When its run was made: only a newer run gets a list (lists from before 22 Dec 2026: none). */
+  runCreatedAt?: string;
 };
 
 const LIST_KEY = "telegram-list";
@@ -65,6 +67,7 @@ export async function getTelegramList(): Promise<TelegramList | null> {
     candidateIds: v.candidateIds,
     headlines: Array.isArray(v.headlines) ? v.headlines : [],
     sentAt: v.sentAt ?? "",
+    ...(typeof v.runCreatedAt === "string" && { runCreatedAt: v.runCreatedAt }),
   };
 }
 

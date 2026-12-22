@@ -55,6 +55,11 @@ export async function notifyDrafts(since: string): Promise<boolean> {
   if (!latest) return false;
   const current = await getTelegramList();
   if (current?.runId === latest.id) return false;
+  // Only a run newer than the last list's: when that run is deleted (a test run, say), the run
+  // before it is the latest again, and its list was already sent. (A list saved before 22 Dec 2026
+  // has no run time: its sending time stands in.)
+  const lastAt = Date.parse(current?.runCreatedAt ?? current?.sentAt ?? "");
+  if (Number.isFinite(lastAt) && latest.createdAt.getTime() <= lastAt) return false;
   const run = await getRun(latest.id);
   const drafts = run?.drafts ?? [];
   if (drafts.length === 0) return false;
@@ -63,6 +68,7 @@ export async function notifyDrafts(since: string): Promise<boolean> {
     candidateIds: drafts.map((d) => d.candidateId),
     headlines: drafts.map((d) => d.headline),
     sentAt: new Date().toISOString(),
+    runCreatedAt: latest.createdAt.toISOString(),
   };
   // Saved before sending: a second tick never sends the same list twice.
   await setTelegramList(list);
