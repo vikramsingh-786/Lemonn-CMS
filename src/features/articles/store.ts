@@ -564,10 +564,8 @@ const STALE = "This article was saved in another tab or window. Reload to see th
  * what they see), the article ready, its research run present. Then the post, built here from the
  * article (never from the browser).
  */
-/** `asDraft`: saved in WordPress as a draft whatever WORDPRESS_POST_STATUS says (a test run). */
-async function prepare(id: string, version: number, asDraft = false) {
-  const configured = wordpressConfig();
-  const config = configured && asDraft ? { ...configured, status: "draft" as const } : configured;
+async function prepare(id: string, version: number) {
+  const config = wordpressConfig();
   if (!config)
     return {
       ok: false as const,
@@ -678,10 +676,8 @@ export async function sendToWordPress(
   id: string,
   version: number,
   userId: string,
-  /** asDraft: saved in WordPress as a draft whatever WORDPRESS_POST_STATUS says (a test run). */
-  opts: { asDraft?: boolean } = {},
 ): Promise<SendResult> {
-  const ready = await prepare(id, version, opts.asDraft);
+  const ready = await prepare(id, version);
   if (!ready.ok) return ready;
   const { config, existingId } = ready;
   if (config.sendFrom !== "server" || !config.credentials)
