@@ -142,10 +142,11 @@ const DISCLAIMER =
 
 /**
  * Sending articles to WordPress (REST API + an Application Password). WORDPRESS_SEND_FROM decides
- * who connects to WordPress: "browser" (the admin's own browser, which must be on a network the
- * site's firewall allows, e.g. the company VPN; each admin enters their own Application Password
- * there, never stored on the server) or "server" (Vercel, with WORDPRESS_USERNAME and
- * WORDPRESS_APP_PASSWORD; needs the site to accept requests from Vercel). Categories and post
+ * who connects to WordPress: "server" (the default since 22 Dec 2026: Vercel, with
+ * WORDPRESS_USERNAME and WORDPRESS_APP_PASSWORD; needs the site to accept requests from Vercel, as
+ * zing.trade/blog does) or "browser" (the admin's own browser, which must be on a network the
+ * site's firewall allows; each admin enters their own Application Password there, never stored on
+ * the server; the autopilot can't publish). Categories and post
  * status are settings, so moving from the test category and drafts to live posts needs no code change.
  */
 const wordpressSchema = z.object({
@@ -155,7 +156,7 @@ const wordpressSchema = z.object({
       "WORDPRESS_URL must be an https:// address, like https://example.com/wordpress",
     )
     .transform((v) => v?.replace(/\/+$/, "")),
-  WORDPRESS_SEND_FROM: optional.pipe(z.enum(["browser", "server"]).default("browser")),
+  WORDPRESS_SEND_FROM: optional.pipe(z.enum(["browser", "server"]).default("server")),
   /** The post type's REST base: lemonn_news (default, the news post type) or posts. */
   WORDPRESS_POST_TYPE: optional
     .refine(
