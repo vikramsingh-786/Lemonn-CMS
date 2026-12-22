@@ -434,7 +434,7 @@ export type ResearchRun = {
   /**
    * A test run (Settings → Schedule → Send a test run, test-run.ts): sample drafts made with no
    * provider calls, to try the Telegram and WordPress flow. The autopilot makes no banner for its
-   * articles and sends them to WordPress as drafts only; it isn't the "previous run" for freshness.
+   * articles and sends them like real ones; it isn't the "previous run" for freshness.
    */
   test?: true;
   /** Account id of the owner: only they continue, retry or cancel the run (admins may cancel). */

@@ -9,7 +9,8 @@ import type { CandidateReport, ResearchDraft, ResearchRun } from "./types";
  * made with no provider calls (no discovery, Gemini or Tavily), so the Telegram list, choosing,
  * the autopilot's spacing and the WordPress send can be tried for free. Its drafts say [TEST], are
  * in the fixed format and pass the checks that block approval; the autopilot runs no Fix with AI
- * and makes no banner for them, and sends them to WordPress as drafts only (autopilot.ts).
+ * and makes no banner for them, and sends them to WordPress like real ones (WORDPRESS_POST_STATUS;
+ * since 22 Dec 2026, live with publish), so the whole flow can be tried (autopilot.ts).
  * Cleanup deletes it like any run.
  */
 
