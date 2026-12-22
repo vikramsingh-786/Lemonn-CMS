@@ -53,6 +53,7 @@ vi.mock("@/features/research/run-store", () => ({
   })),
 }));
 vi.mock("@/features/articles/store", () => ({
+  getArticle: vi.fn(async (id: string) => [...articles.values()].find((a) => a.id === id) ?? null),
   articleForDraft: vi.fn(async (_run: string, id: string) => {
     if (!articles.has(id))
       articles.set(id, {
@@ -222,6 +223,29 @@ describe("choosing drafts", () => {
     });
     await tap("p:run1:1");
     expect(isChosen(articles.get("c1")!)).toBe(true);
+  });
+
+  it("Try again under a hold starts Fix with AI over, once", async () => {
+    const id = "0b9e3c1e-1111-4222-8333-444455556666";
+    articles.set("h1", {
+      id,
+      candidateId: "h1",
+      headline: "Buy XYZ now",
+      status: "draft",
+      version: 2,
+      history: [{ kind: "autopilot", note: "Autopilot: held for an editor: investment advice." }],
+      wordpress: null,
+    } as unknown as Article);
+    await tap(`r:${id}`);
+    expect(answers).toEqual(["Trying again."]);
+    expect(articles.get("h1")!.history.at(-1)!.note).toBe(
+      "Autopilot: try again, asked by Vikram on Telegram.",
+    );
+    expect(edits[0]!.text).toMatch(/^Held: Buy XYZ now\n🔁 Vikram asked to try again/);
+    await tap(`r:${id}`); // not held any more
+    expect(answers.at(-1)).toBe("It isn't held any more.");
+    await tap(`r:${id}`, "999");
+    expect(answers.at(-1)).toBe("This chat can't choose drafts.");
   });
 
   it("ignores buttons of an older list and taps from other chats", async () => {

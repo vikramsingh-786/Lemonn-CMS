@@ -9,6 +9,7 @@ import { AUTOPILOT_EMAIL, ensureTelegramDefault, getAutopilot } from "./autopilo
 
 export { AUTOPILOT_EMAIL };
 import { fixArticle } from "./fix";
+import { retryButton, sinceRetry } from "./autopilot-retry";
 import { isChosen, notifyDrafts, tellChats } from "./telegram";
 import { slugOf } from "./wordpress";
 import { articleForDraft, generateArticleImage, saveArticle, sendToWordPress } from "./store";
@@ -44,7 +45,8 @@ const GAP_SLACK_MS = 30_000;
 const MAX_RUN_AGE_MS = 2 * 24 * 3_600_000;
 /** Time each step needs to finish inside the tick (Fix with AI has a 115 s budget). */
 const NEEDS_MS = { fix: 130_000, image: 110_000, send: 45_000 } as const;
-const MAX_FIX_TRIES = 2;
+/** Fix with AI: a failed call, a body left with holes, or checks it didn't clear (advice) count. */
+const MAX_FIX_TRIES = 3;
 const MAX_IMAGE_TRIES = 2;
 const MAX_SEND_TRIES = 3;
 /** Two ticks at once: only one works (WorkerTick row as a lease). */
@@ -109,9 +111,9 @@ async function unlock(): Promise<void> {
   await db().workerTick.update({ where: { id: LOCK_ROW }, data: { at: new Date(0) } });
 }
 
-/** Its own notes on an article, newest last. */
+/** Its own notes on an article since the last "Try again" (telegram.ts), newest last. */
 const notes = (a: Article) =>
-  a.history.filter((e) => e.kind === "autopilot" || e.note.startsWith(NOTE));
+  sinceRetry(a).filter((e) => e.kind === "autopilot" || e.note.startsWith(NOTE));
 const tries = (a: Article, what: string) =>
   notes(a).filter((e) => e.note.startsWith(`${NOTE}${what} failed`)).length;
 const held = (a: Article) => notes(a).some((e) => e.note.startsWith(HELD));
@@ -186,10 +188,13 @@ function nextStep(
   return { kind: "send", article, test };
 }
 
-/** Stops the autopilot on an article: an editor takes it from here (the chats are told). */
+/**
+ * Stops the autopilot on an article: an editor takes it from here, or the chats tap "Try again",
+ * which starts Fix with AI and the tries over (telegram.ts).
+ */
 async function hold(article: Article, reason: string, userId: string): Promise<void> {
   await note(article, `held for an editor: ${reason}`, userId);
-  await tellChats(`Held for an editor: ${article.headline}\n${reason}`);
+  await tellChats(`Held for an editor: ${article.headline}\n${reason}`, retryButton(article.id));
 }
 
 /** Fix with AI, then approve. Holds the article when it can't be approved. */
@@ -241,6 +246,12 @@ async function fixAndApprove(article: Article, userId: string, test = false): Pr
   );
   if (!saved.ok) {
     if (saved.status === 409) return `changed meanwhile (${article.headline})`;
+    // A check that can't be allowed still fails (investment advice): Fix with AI again on the next
+    // tick, so it can rewrite those lines; held only once its tries are used.
+    if (!test && tries(article, "Fix with AI") + 1 < MAX_FIX_TRIES) {
+      await note(article, `Fix with AI failed to clear: ${saved.message}`, userId);
+      return `fix didn't clear (${article.headline})`;
+    }
     await hold(article, saved.message, userId);
     return `held (${article.headline})`;
   }

@@ -104,7 +104,7 @@ vi.mock("@/features/articles/telegram", () => ({
   isChosen: (a: Article) =>
     a.history.some((e) => e.note.startsWith("Autopilot: chosen on Telegram")),
   notifyDrafts: vi.fn(async () => true),
-  tellChats: vi.fn(async (text: string) => void told.push(text)),
+  tellChats: vi.fn(async (...args: [text: string, buttons?: unknown]) => void told.push(args[0])),
 }));
 vi.mock("@/features/articles/store", () => ({
   articleForDraft: vi.fn(async (_run: string, candidateId: string) =>
@@ -154,6 +154,7 @@ vi.mock("@/features/articles/store", () => ({
 const { autopilotStep, SEND_GAP_MS } = await import("@/features/articles/autopilot");
 const store = await import("@/features/articles/store");
 const { fixArticle } = await import("@/features/articles/fix");
+const { tellChats } = await import("@/features/articles/telegram");
 
 const now = () => clock;
 /** One background tick with plenty of time. */
@@ -223,21 +224,36 @@ describe("autopilot", () => {
     expect(sentAt[2]! - sentAt[1]!).toBe(SEND_GAP_MS);
   });
 
-  it("holds a draft with investment advice it can't approve for an editor", async () => {
+  it("tries Fix with AI 3 times on investment advice, then holds it with a Try again button", async () => {
     articles.set("c1", makeArticle("c1", { checks: [check("no_advice", false)] }));
-    await tick();
+    expect((await tick()).actions).toEqual(["fix didn't clear (Story c1)"]);
+    expect((await tick()).actions).toEqual(["fix didn't clear (Story c1)"]);
+    expect((await tick()).actions).toEqual(["held (Story c1)"]);
+    expect(fixArticle).toHaveBeenCalledTimes(3);
     const a = articles.get("c1")!;
     expect(a.status).toBe("draft");
     expect(a.history.at(-1)!.note).toMatch(/^Autopilot: held for an editor: .*no advice/);
+    expect(told[0]).toMatch(/^Held for an editor: Story c1\n.*no advice/);
+    expect(vi.mocked(tellChats).mock.calls[0]![1]).toEqual([
+      [{ text: "🔁 Try again (Fix with AI)", callback_data: "r:a-c1" }],
+    ]);
     vi.mocked(fixArticle).mockClear();
     await tick(); // held: not tried again
     expect(fixArticle).not.toHaveBeenCalled();
+    // "Try again" on Telegram: Fix with AI and its tries start over.
+    event(a, "autopilot", "Autopilot: try again, asked by Ashu on Telegram.");
+    expect((await tick()).actions).toEqual(["fix didn't clear (Story c1)"]);
+    expect(fixArticle).toHaveBeenCalledTimes(1);
   });
 
-  it("tries Fix with AI again on the next tick, then approves what there is", async () => {
+  it("tries Fix with AI again on later ticks, then approves what there is", async () => {
     const slow = { ok: false as const, status: 502 as const, message: "Gemini took too long." };
-    vi.mocked(fixArticle).mockResolvedValueOnce(slow).mockResolvedValueOnce(slow);
+    vi.mocked(fixArticle)
+      .mockResolvedValueOnce(slow)
+      .mockResolvedValueOnce(slow)
+      .mockResolvedValueOnce(slow);
     articles.set("c1", makeArticle("c1", { checks: [check("figures", false)] }));
+    expect((await tick()).actions).toEqual(["fix failed (Story c1)"]);
     expect((await tick()).actions).toEqual(["fix failed (Story c1)"]);
     expect(articles.get("c1")!.status).toBe("draft");
     expect((await tick()).actions[0]).toBe("approved (Story c1)");
@@ -314,12 +330,6 @@ describe("autopilot", () => {
     ]);
     expect(articles.get("c1")!.status).toBe("draft");
     expect(told).toEqual(["Published: Story c2\nhttps://lemonn.co.in/news/story-c2"]);
-  });
-
-  it("tells the chats when it holds an article", async () => {
-    articles.set("c1", makeArticle("c1", { checks: [check("no_advice", false)] }));
-    await tick();
-    expect(told[0]).toMatch(/^Held for an editor: Story c1\n.*no advice/);
   });
 
   it("on a test run calls no AI, makes no banner and sends a WordPress draft", async () => {
