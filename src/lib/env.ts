@@ -355,3 +355,20 @@ const websiteSchema = z.object({
 export function websiteNewsUrl(): string {
   return websiteSchema.parse(process.env).WEBSITE_NEWS_URL;
 }
+
+const websubSchema = z.object({
+  WEBSUB_FEED_URL: optional.refine(
+    (v) => v === undefined || v === "off" || /^https:\/\/[^\s#]+$/.test(v),
+    'WEBSUB_FEED_URL must be an https address (the website\'s news feed) or "off"',
+  ),
+});
+
+/**
+ * The website's news feed, which the WebSub hub is told about after each publish (websub.ts):
+ * WEBSUB_FEED_URL, else WEBSITE_NEWS_URL + "/feed.xml". Null with WEBSUB_FEED_URL=off.
+ */
+export function websubFeedUrl(): string | null {
+  const v = websubSchema.parse(process.env).WEBSUB_FEED_URL;
+  if (v === "off") return null;
+  return v ?? `${websiteNewsUrl()}/feed.xml`;
+}

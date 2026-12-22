@@ -1,5 +1,6 @@
 import { connection } from "next/server";
 import { autopilotStep } from "@/features/articles/autopilot";
+import { pingWebSub } from "@/features/articles/websub";
 import { recordTick } from "@/features/research/background";
 import { driveRun } from "@/features/research/pipeline";
 import { pollOfficialFeeds } from "@/features/research/official-index";
@@ -39,6 +40,8 @@ export async function GET(request: Request) {
   await pollOfficialFeeds().catch((e: unknown) => console.error("official feed poll failed", e));
   // Every 3 days, on the first tick of the day: delete runs older than the previous run day.
   await cleanupOldRuns().catch((e: unknown) => console.error("cleaning up old runs failed", e));
+  // A few minutes after an article goes live: Google's WebSub hub is told the news feed changed.
+  await pingWebSub();
   if (RESEARCH_DRIVER !== "worker")
     return Response.json(
       { status: "browser_driver", autopilot: await autopilot(started) },

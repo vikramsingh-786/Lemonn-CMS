@@ -9,6 +9,7 @@ vi.mock("@/features/research/run-store", () => ({
   activeRunId: vi.fn(async () => null),
   FINISHED_STAGES: ["completed", "failed", "cancelled"],
 }));
+vi.mock("@/features/articles/websub", () => ({ pingWebSub: vi.fn(async () => false) }));
 vi.mock("@/features/articles/autopilot", () => ({
   autopilotStep: vi.fn(async () => ({ status: "off", actions: [] })),
 }));
