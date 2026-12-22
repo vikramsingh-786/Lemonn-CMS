@@ -3,6 +3,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { Article } from "@/features/articles/types";
 
+let ticks = new Map<string, number>();
 let list: { runId: string; candidateIds: string[]; headlines: string[]; sentAt: string } | null;
 let articles: Map<string, Article>;
 let sent: { chatId: string; text: string; buttons?: { text: string; callback_data: string }[][] }[];
@@ -35,6 +36,8 @@ vi.mock("@/lib/telegram", () => ({
       edits.push({ messageId, text, buttons });
     },
   ),
+  getTelegramWebhook: vi.fn(async () => ""),
+  setTelegramWebhook: vi.fn(async () => {}),
   answerTelegramButton: vi.fn(async (_c: unknown, _id: string, text: string) => {
     answers.push(text);
   }),
@@ -70,6 +73,12 @@ vi.mock("@/features/articles/store", () => ({
 vi.mock("@/lib/db", () => ({
   db: () => ({
     researchRun: { findFirst: async () => latestRun },
+    workerTick: {
+      findUnique: async ({ where }: { where: { id: string } }) =>
+        ticks.has(where.id) ? { at: new Date(ticks.get(where.id)!) } : null,
+      upsert: async ({ where, update }: { where: { id: string }; update: { at: Date } }) =>
+        void ticks.set(where.id, update.at.getTime()),
+    },
     articleEvent: {
       create: async ({ data }: { data: { articleId: string; note: string } }) => {
         const a = [...articles.values()].find((x) => x.id === data.articleId)!;
@@ -79,8 +88,15 @@ vi.mock("@/lib/db", () => ({
   }),
 }));
 
-const { parseChoice, notifyDrafts, handleTelegramUpdate, isChosen, verifyTelegramSecret } =
-  await import("@/features/articles/telegram");
+const {
+  parseChoice,
+  notifyDrafts,
+  handleTelegramUpdate,
+  isChosen,
+  verifyTelegramSecret,
+  ensureTelegramWebhook,
+} = await import("@/features/articles/telegram");
+const tg = await import("@/lib/telegram");
 
 const ME = "111";
 const say = (text: string, chatId = ME) =>
@@ -91,6 +107,7 @@ const say = (text: string, chatId = ME) =>
 const lastReply = () => sent.at(-1)!.text;
 
 beforeEach(() => {
+  ticks = new Map();
   list = null;
   articles = new Map();
   sent = [];
@@ -259,5 +276,26 @@ describe("choosing drafts", () => {
   it("explains what to reply to anything else", async () => {
     await say("kya hua?");
     expect(lastReply()).toMatch(/Tap Publish under a draft, or reply with the numbers/);
+  });
+});
+
+describe("connecting the bot", () => {
+  it("points the webhook at the production site by itself, checking at most hourly", async () => {
+    vi.stubEnv("VERCEL_PROJECT_PRODUCTION_URL", "lemonn-cms.vercel.app");
+    const t0 = Date.parse("2026-12-22T08:00:00Z");
+    await ensureTelegramWebhook(t0);
+    expect(tg.setTelegramWebhook).toHaveBeenCalledWith(
+      expect.anything(),
+      "https://lemonn-cms.vercel.app/api/telegram/webhook",
+    );
+    vi.mocked(tg.setTelegramWebhook).mockClear();
+    await ensureTelegramWebhook(t0 + 10 * 60_000); // within the hour: not even asked
+    expect(tg.getTelegramWebhook).toHaveBeenCalledTimes(1);
+    vi.mocked(tg.getTelegramWebhook).mockResolvedValueOnce(
+      "https://lemonn-cms.vercel.app/api/telegram/webhook",
+    );
+    await ensureTelegramWebhook(t0 + 61 * 60_000); // already right: left alone
+    expect(tg.setTelegramWebhook).not.toHaveBeenCalled();
+    vi.unstubAllEnvs();
   });
 });

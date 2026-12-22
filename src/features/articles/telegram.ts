@@ -8,7 +8,9 @@ import {
   answerTelegramButton,
   broadcastTelegram,
   editTelegram,
+  getTelegramWebhook,
   sendTelegram,
+  setTelegramWebhook,
   type TelegramButtons,
 } from "@/lib/telegram";
 import { getTelegramList, setTelegramList, type TelegramList } from "./autopilot-settings";
@@ -270,6 +272,33 @@ async function handleButton(config: TelegramConfig, tap: ButtonTap, userId: () =
           : "Not found";
   await answer(status.replace(/^✅ /, ""));
   await editTelegram(config, chatId, messageId, `${n}. ${headline}\n${status}`);
+}
+
+const WEBHOOK_ROW = "telegram-webhook";
+const WEBHOOK_CHECK_MS = 60 * 60_000;
+
+/**
+ * Connects the bot by itself (no button to press): at most once an hour, when the bot's webhook
+ * isn't this site's production address (VERCEL_PROJECT_PRODUCTION_URL, set by Vercel), it is
+ * pointed there, so Publish and Skip taps reach the CMS. Never throws.
+ */
+export async function ensureTelegramWebhook(now = Date.now()): Promise<void> {
+  const config = telegramConfig();
+  const host = process.env.VERCEL_PROJECT_PRODUCTION_URL;
+  if (!config || !host) return;
+  try {
+    const row = await db().workerTick.findUnique({ where: { id: WEBHOOK_ROW } });
+    if (row && now - row.at.getTime() < WEBHOOK_CHECK_MS) return;
+    await db().workerTick.upsert({
+      where: { id: WEBHOOK_ROW },
+      create: { id: WEBHOOK_ROW, at: new Date(now) },
+      update: { at: new Date(now) },
+    });
+    const url = `https://${host.replace(/^https?:\/\//, "").replace(/\/+$/, "")}/api/telegram/webhook`;
+    if ((await getTelegramWebhook(config)) !== url) await setTelegramWebhook(config, url);
+  } catch (e) {
+    console.error("telegram webhook check failed", e);
+  }
 }
 
 /** A line to the chats about an article (published, held). Never throws. */

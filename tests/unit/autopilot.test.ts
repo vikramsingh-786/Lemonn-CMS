@@ -14,7 +14,6 @@ let sentAt: number[];
 let clock: number;
 let enabled: boolean;
 let wpServer: boolean;
-let mode: "all" | "telegram";
 let told: string[];
 let testRun: boolean;
 let ticks: Map<string, number>;
@@ -41,7 +40,16 @@ function makeArticle(candidateId: string, over: Partial<Article> = {}): Article 
     createdAt: "",
     updatedAt: "",
     updatedByName: null,
-    history: [],
+    // Tapped Publish on Telegram (the autopilot takes up only chosen drafts).
+    history: [
+      {
+        kind: "autopilot",
+        note: "Autopilot: chosen on Telegram by Vikram.",
+        version: 1,
+        at: "",
+        userName: AUTOPILOT,
+      } as unknown as Ev,
+    ],
     wordpress: null,
     image: null,
     ...over,
@@ -53,16 +61,11 @@ const event = (a: Article, kind: string, note: string, userName = AUTOPILOT) =>
 
 vi.mock("@/features/articles/autopilot-settings", () => ({
   AUTOPILOT_EMAIL: "autopilot@x",
-  ensureTelegramDefault: vi.fn(async (setting: unknown) => setting),
-  getAutopilot: vi.fn(async () => ({
-    enabled,
-    mode,
-    updatedAt: enabled ? "2026-12-17T00:00:00.000Z" : null,
-    updatedBy: null,
-  })),
+  autopilotSince: vi.fn(async () => "2026-12-17T00:00:00.000Z"),
 }));
 vi.mock("@/lib/env", () => ({
-  telegramConfig: () => null,
+  // The bot set up (with a chat) is what turns the autopilot on.
+  telegramConfig: () => (enabled ? { chatIds: ["111"] } : null),
   websiteNewsUrl: () => "https://lemonn.co.in/news",
   wordpressConfig: () => ({
     url: "https://zing.trade/blog",
@@ -104,6 +107,7 @@ vi.mock("@/features/articles/telegram", () => ({
   isChosen: (a: Article) =>
     a.history.some((e) => e.note.startsWith("Autopilot: chosen on Telegram")),
   notifyDrafts: vi.fn(async () => true),
+  ensureTelegramWebhook: vi.fn(async () => {}),
   tellChats: vi.fn(async (...args: [text: string, buttons?: unknown]) => void told.push(args[0])),
 }));
 vi.mock("@/features/articles/store", () => ({
@@ -167,7 +171,6 @@ beforeEach(() => {
   clock = Date.parse("2026-12-17T03:00:00Z");
   enabled = true;
   wpServer = true;
-  mode = "all";
   told = [];
   testRun = false;
   ticks = new Map();
@@ -184,7 +187,7 @@ beforeEach(() => {
 });
 
 describe("autopilot", () => {
-  it("does nothing while switched off", async () => {
+  it("does nothing until the Telegram bot is set up", async () => {
     enabled = false;
     articles.set("c1", makeArticle("c1"));
     expect(await tick()).toEqual({ status: "off", actions: [] });
@@ -315,9 +318,8 @@ describe("autopilot", () => {
     expect(store.sendToWordPress).not.toHaveBeenCalled();
   });
 
-  it("in Telegram mode publishes only the chosen drafts, and tells the chats", async () => {
-    mode = "telegram";
-    for (const id of ["c1", "c2"]) articles.set(id, makeArticle(id));
+  it("publishes only the drafts chosen on Telegram, and tells the chats", async () => {
+    for (const id of ["c1", "c2"]) articles.set(id, makeArticle(id, { history: [] }));
     await tick();
     const telegram = await import("@/features/articles/telegram");
     expect(telegram.notifyDrafts).toHaveBeenCalledWith("2026-12-17T00:00:00.000Z");

@@ -5,31 +5,32 @@ import { getRun } from "@/features/research/run-store";
 import { db } from "@/lib/db";
 import { telegramConfig, websiteNewsUrl, wordpressConfig } from "@/lib/env";
 import { hashPassword } from "@/lib/password";
-import { AUTOPILOT_EMAIL, ensureTelegramDefault, getAutopilot } from "./autopilot-settings";
+import { AUTOPILOT_EMAIL, autopilotSince } from "./autopilot-settings";
 
 export { AUTOPILOT_EMAIL };
 import { fixArticle } from "./fix";
 import { retryButton, sinceRetry } from "./autopilot-retry";
-import { isChosen, notifyDrafts, tellChats } from "./telegram";
+import { ensureTelegramWebhook, isChosen, notifyDrafts, tellChats } from "./telegram";
 import { slugOf } from "./wordpress";
 import { articleForDraft, generateArticleImage, saveArticle, sendToWordPress } from "./store";
 import { ALLOWABLE_CHECKS, type Article } from "./types";
 
 /**
- * The autopilot (Settings → Schedule, on/off): every draft of a research run that finished after it
- * was switched on goes to the website by itself, the way an editor would take it:
+ * The autopilot (no switch since 22 Dec 2026; on whenever the Telegram bot is set up): when a
+ * research run finishes the bot sends its drafts to the chats (telegram.ts), and each draft tapped
+ * Publish goes to the website by itself, the way an editor would take it:
  *
- *   1. Fix with AI on whatever checks fail (one more try if the first fails or leaves the body with
- *      an empty section or an unanswered FAQ question).
+ *   1. Fix with AI on whatever checks fail (3 tries: a failed call, a body left with an empty
+ *      section or an unanswered FAQ question, or a check it can't allow still failing).
  *   2. Approve: partially verified claims and verification warnings are accepted, as are the checks
  *      a reviewer may allow (figures, copying, hype). Investment advice can't be allowed (SEBI), and
- *      a body with holes can't be sent: such an article is held for an editor.
+ *      a body with holes can't be sent: such an article is held, with a "Try again" button on
+ *      Telegram (autopilot-retry.ts).
  *   3. The banner image (two tries; then it is published without one).
  *   4. Send to WordPress (the post status is WORDPRESS_POST_STATUS): the first at once, then one
  *      every SEND_GAP_MS. Only with WORDPRESS_SEND_FROM=server: the server sends.
  *
- * Mode "telegram" (telegram.ts): only the drafts chosen in reply to the bot's list, which also tells
- * the chats what was published or held.
+ * The chats are told what was published or held.
  *
  * It runs in the background tick (every 5 minutes) when no research run is in progress, one step at
  * a time while the tick has time. Its actions are recorded in each article's history as by the
@@ -172,15 +173,12 @@ function nextStep(
   article: Article,
   canSend: boolean,
   sendDue: boolean,
-  onlyChosen: boolean,
   /** A test run's article: no banner (no Gemini), sent as a WordPress draft. */
   test = false,
 ): Step | null {
   if (held(article) || article.status === "rejected") return null;
   if (article.status === "draft")
-    return editorWorking(article) || (onlyChosen && !isChosen(article))
-      ? null
-      : { kind: "fix", article, test };
+    return editorWorking(article) || !isChosen(article) ? null : { kind: "fix", article, test };
   if (article.wordpress) return null; // sent: done
   if (!test && !article.image && tries(article, "Banner image") < MAX_IMAGE_TRIES)
     return { kind: "image", article, test };
@@ -312,23 +310,20 @@ async function send(article: Article, userId: string, test = false): Promise<str
  * Never throws for one article: its failure is in its history and the others go on.
  */
 export async function autopilotStep(deadline: number, now = Date.now): Promise<AutopilotReport> {
-  const setting = await ensureTelegramDefault(
-    await getAutopilot(),
-    (telegramConfig()?.chatIds.length ?? 0) > 0,
-  );
-  if (!setting.enabled || !setting.updatedAt) return { status: "off", actions: [] };
+  // Always on once the Telegram bot is set up (22 Dec 2026: no switch): drafts are published only
+  // when tapped Publish on Telegram (or approved by an editor).
+  if ((telegramConfig()?.chatIds.length ?? 0) === 0) return { status: "off", actions: [] };
   if (!(await lock())) return { status: "busy", actions: [] };
   const actions: string[] = [];
   try {
+    const since = await autopilotSince();
     const userId = await autopilotUserId();
-    if (setting.mode === "telegram")
-      await notifyDrafts(setting.updatedAt).catch((e: unknown) =>
-        console.error("telegram list failed", e),
-      );
+    await ensureTelegramWebhook(now());
+    await notifyDrafts(since).catch((e: unknown) => console.error("telegram list failed", e));
     const config = wordpressConfig();
     const canSend =
       !!config && config.sendFrom === "server" && !!config.credentials && !config.dryRun;
-    const list = await drafts(setting.updatedAt);
+    const list = await drafts(since);
     // Each kind of step at most once an article a tick: a failed one waits for the next tick.
     const tried = new Set<string>();
     for (;;) {
@@ -338,7 +333,7 @@ export async function autopilotStep(deadline: number, now = Date.now): Promise<A
       for (const d of list) {
         const article = await articleForDraft(d.runId, d.candidateId, userId);
         if (!article) continue;
-        step = nextStep(article, canSend, sendDue, setting.mode === "telegram", d.test);
+        step = nextStep(article, canSend, sendDue, d.test);
         if (
           step &&
           !tried.has(`${article.id}:${step.kind}`) &&

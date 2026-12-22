@@ -1,7 +1,6 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
 import { AppShell } from "@/components/layout/app-shell";
-import { getAutopilot } from "@/features/articles/autopilot-settings";
 import { backgroundStatus } from "@/features/research/background";
 import { telegramConfig, wordpressConfig } from "@/lib/env";
 import { requireUser } from "@/lib/auth";
@@ -25,7 +24,6 @@ async function Schedule() {
   return (
     <div className="flex flex-col gap-4">
       <AutopilotCard
-        setting={await getAutopilot()}
         wordpress={{
           canSend: !!config && config.sendFrom === "server" && !!config.credentials,
           postStatus: config?.status ?? "draft",
