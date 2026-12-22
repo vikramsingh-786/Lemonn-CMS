@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { bodyHoles } from "@/features/research/body-format";
 import { getRun } from "@/features/research/run-store";
 import { db } from "@/lib/db";
-import { publisherToken, telegramConfig, websiteNewsUrl, wordpressConfig } from "@/lib/env";
+import { telegramConfig, websiteNewsUrl, wordpressConfig } from "@/lib/env";
 import { hashPassword } from "@/lib/password";
 import { AUTOPILOT_EMAIL, ensureTelegramDefault, getAutopilot } from "./autopilot-settings";
 
@@ -11,15 +11,7 @@ export { AUTOPILOT_EMAIL };
 import { fixArticle } from "./fix";
 import { isChosen, notifyDrafts, tellChats } from "./telegram";
 import { slugOf } from "./wordpress";
-import {
-  articleForDraft,
-  generateArticleImage,
-  getArticle,
-  recordWordPressSend,
-  saveArticle,
-  sendToWordPress,
-} from "./store";
-import type { WordPressResult } from "./wordpress-api";
+import { articleForDraft, generateArticleImage, saveArticle, sendToWordPress } from "./store";
 import { ALLOWABLE_CHECKS, type Article } from "./types";
 
 /**
@@ -33,11 +25,7 @@ import { ALLOWABLE_CHECKS, type Article } from "./types";
  *      a body with holes can't be sent: such an article is held for an editor.
  *   3. The banner image (two tries; then it is published without one).
  *   4. Send to WordPress (the post status is WORDPRESS_POST_STATUS): the first at once, then one
- *      every SEND_GAP_MS. WORDPRESS_SEND_FROM=server: the server sends. When WordPress's firewall
- *      lets only the company VPN in (21 Dec 2026), WORDPRESS_SEND_FROM=browser with
- *      PUBLISHER_TOKEN: a Mac on the VPN runs scripts/publisher.ts, which asks for the next article
- *      (nextForPublisher), sends it and reports back (publisherResult); the chats are told when it
- *      is away while articles wait.
+ *      every SEND_GAP_MS. Only with WORDPRESS_SEND_FROM=server: the server sends.
  *
  * Mode "telegram" (telegram.ts): only the drafts chosen in reply to the bot's list, which also tells
  * the chats what was published or held.
@@ -70,15 +58,6 @@ const HELD = `${NOTE}held for an editor`;
 
 /** Editors' actions that mean someone is working on the draft. */
 const EDITOR_KINDS = new Set(["saved", "ready", "rejected", "restored", "reopened"]);
-
-/** The publisher's last call (WorkerTick row), and the last time the chats were told it's away. */
-const PUBLISHER_ROW = "publisher";
-const PUBLISHER_WARNED_ROW = "publisher-warned";
-/** When the publisher last couldn't reach WordPress at all (off the VPN); reset by a send. */
-const PUBLISHER_BLOCKED_ROW = "publisher-blocked";
-/** Not heard from this long: away (it asks every minute). */
-const PUBLISHER_AWAY_MS = 10 * 60_000;
-const PUBLISHER_WARN_EVERY_MS = 60 * 60_000;
 
 export type AutopilotReport = {
   status: "off" | "busy" | "idle" | "worked";
@@ -372,149 +351,8 @@ export async function autopilotStep(deadline: number, now = Date.now): Promise<A
         actions.push(`${step.kind} error (${step.article.headline})`);
       }
     }
-    if (viaPublisher())
-      await warnIfPublisherAway(now).catch((e: unknown) =>
-        console.error("publisher check failed", e),
-      );
   } finally {
     await unlock().catch((e: unknown) => console.error("autopilot unlock failed", e));
   }
   return { status: actions.length > 0 ? "worked" : "idle", actions };
-}
-
-// ---------- the Mac publisher (scripts/publisher.ts) ----------
-
-/** Sends are made by the Mac publisher: WORDPRESS_SEND_FROM=browser with PUBLISHER_TOKEN. */
-export function viaPublisher(): boolean {
-  const config = wordpressConfig();
-  return !!config && config.sendFrom === "browser" && !!publisherToken() && !config.dryRun;
-}
-
-async function tickAt(id: string): Promise<number | null> {
-  const row = await db().workerTick.findUnique({ where: { id }, select: { at: true } });
-  return row?.at.getTime() ?? null;
-}
-
-async function setTick(id: string, at: number): Promise<void> {
-  await db().workerTick.upsert({
-    where: { id },
-    create: { id, at: new Date(at) },
-    update: { at: new Date(at) },
-  });
-}
-
-/** The publisher called: it's on (Settings shows when it was last seen). */
-export async function publisherSeen(now = Date.now()): Promise<void> {
-  await setTick(PUBLISHER_ROW, now);
-}
-
-/** When the publisher last called (null: never). */
-export async function publisherLastSeen(): Promise<string | null> {
-  const at = await tickAt(PUBLISHER_ROW);
-  return at === null ? null : new Date(at).toISOString();
-}
-
-/** When the publisher last couldn't reach WordPress at all (null: not since its last send). */
-export async function publisherLastBlocked(): Promise<string | null> {
-  const at = await tickAt(PUBLISHER_BLOCKED_ROW);
-  return at ? new Date(at).toISOString() : null;
-}
-
-export type PublisherJob = { article: Article; test: boolean };
-
-/**
- * The article the publisher should send now, in the autopilot's order: approved by it (or by an
- * editor), banner made or given up on, not held. `waitMs`: one is ready but the last send was less
- * than SEND_GAP_MS ago. Null: nothing to send.
- */
-export async function nextForPublisher(
-  now = Date.now,
-): Promise<PublisherJob | { waitMs: number } | null> {
-  const setting = await getAutopilot();
-  if (!setting.enabled || !setting.updatedAt) return null;
-  const userId = await autopilotUserId();
-  const last = await lastSend(userId);
-  const waitMs = last === null ? 0 : SEND_GAP_MS - GAP_SLACK_MS - (now() - last);
-  for (const d of await drafts(setting.updatedAt)) {
-    const article = await articleForDraft(d.runId, d.candidateId, userId);
-    if (!article) continue;
-    const step = nextStep(article, true, true, setting.mode === "telegram", d.test);
-    if (step?.kind !== "send") continue;
-    return waitMs > 0 ? { waitMs } : { article, test: d.test };
-  }
-  return null;
-}
-
-/**
- * What WordPress answered the publisher: recorded like a browser send (by the Autopilot account),
- * the chats told. A failure counts as a try (held after MAX_SEND_TRIES). `trash`: the send wasn't
- * recorded (the article changed meanwhile), so the publisher removes the post it just made.
- */
-export async function publisherResult(
-  input:
-    | {
-        id: string;
-        version: number;
-        ok: true;
-        existingId: number | null;
-        result: WordPressResult & { created: boolean };
-        mediaId?: number | null;
-      }
-    | { id: string; version: number; ok: false; message: string; unreachable?: true },
-  now = Date.now,
-): Promise<{ recorded: boolean; trash: boolean; message?: string }> {
-  const article = await getArticle(input.id);
-  if (!article) return { recorded: false, trash: input.ok && input.result.created };
-  const userId = await autopilotUserId();
-  const test = (await getRun(article.runId))?.test === true;
-  if (input.ok) {
-    const saved = await recordWordPressSend(
-      input.id,
-      {
-        version: input.version,
-        existingId: input.existingId,
-        result: input.result,
-        mediaId: input.mediaId ?? null,
-      },
-      userId,
-    );
-    if (!saved.ok) return { recorded: false, trash: input.result.created, message: saved.message };
-    await setTick(PUBLISHER_BLOCKED_ROW, 0); // it reaches WordPress again
-    await tellChats(
-      `${test ? "Published (test, saved as a WordPress draft)" : "Published"}: ${article.headline}\n${sentLink(article, input.result.postId, test) ?? input.result.link}`,
-    );
-    return { recorded: true, trash: false };
-  }
-  const message = input.message.slice(0, 300);
-  // WordPress never answered (Mac off the VPN, firewall): not the article's fault, so not a try;
-  // it waits, and the chats are told (warnIfPublisherAway).
-  if (input.unreachable) {
-    await setTick(PUBLISHER_BLOCKED_ROW, now());
-    return { recorded: true, trash: false };
-  }
-  if (tries(article, "Send to WordPress") + 1 >= MAX_SEND_TRIES)
-    await hold(article, `Send to WordPress failed: ${message}`, userId);
-  else await note(article, `Send to WordPress failed: ${message}`, userId);
-  return { recorded: true, trash: false };
-}
-
-/**
- * Articles wait and the publisher hasn't called for a while, or calls but can't reach WordPress
- * (off the VPN): the chats are told, hourly at most.
- */
-async function warnIfPublisherAway(now: () => number): Promise<void> {
-  const seen = await tickAt(PUBLISHER_ROW);
-  const blocked = await tickAt(PUBLISHER_BLOCKED_ROW);
-  const cutOff = blocked !== null && blocked > 0 && now() - blocked < PUBLISHER_AWAY_MS;
-  if (!cutOff && seen !== null && now() - seen < PUBLISHER_AWAY_MS) return;
-  const job = await nextForPublisher(now);
-  if (!job || !("article" in job)) return;
-  const warned = await tickAt(PUBLISHER_WARNED_ROW);
-  if (warned !== null && now() - warned < PUBLISHER_WARN_EVERY_MS) return;
-  await setTick(PUBLISHER_WARNED_ROW, now());
-  await tellChats(
-    cutOff
-      ? `Waiting for the publisher Mac: "${job.article.headline}" is ready, but the Mac can't reach WordPress. Connect it to the company VPN; it goes on from there.`
-      : `Waiting for the publisher Mac: "${job.article.headline}" is ready, but the Mac that sends to WordPress (on the company VPN) hasn't been heard from${seen === null ? "" : " for a while"}. Turn it on and connect the VPN; it goes on from there.`,
-  );
 }

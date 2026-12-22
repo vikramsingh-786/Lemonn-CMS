@@ -17,7 +17,6 @@ let wpServer: boolean;
 let mode: "all" | "telegram";
 let told: string[];
 let testRun: boolean;
-let publisher: boolean;
 let ticks: Map<string, number>;
 const AUTOPILOT = "Autopilot";
 
@@ -64,7 +63,6 @@ vi.mock("@/features/articles/autopilot-settings", () => ({
 }));
 vi.mock("@/lib/env", () => ({
   telegramConfig: () => null,
-  publisherToken: () => (publisher ? "t".repeat(40) : null),
   websiteNewsUrl: () => "https://lemonn.co.in/news",
   wordpressConfig: () => ({
     url: "https://zing.trade/blog",
@@ -153,8 +151,7 @@ vi.mock("@/features/articles/store", () => ({
   }),
 }));
 
-const { autopilotStep, SEND_GAP_MS, nextForPublisher, publisherResult, publisherSeen } =
-  await import("@/features/articles/autopilot");
+const { autopilotStep, SEND_GAP_MS } = await import("@/features/articles/autopilot");
 const store = await import("@/features/articles/store");
 const { fixArticle } = await import("@/features/articles/fix");
 
@@ -172,7 +169,6 @@ beforeEach(() => {
   mode = "all";
   told = [];
   testRun = false;
-  publisher = false;
   ticks = new Map();
   vi.mocked(fixArticle).mockImplementation(async (id) => {
     const a = [...articles.values()].find((x) => x.id === id)!;
@@ -337,99 +333,6 @@ describe("autopilot", () => {
     expect(told[0]).toBe(
       "Published (test, saved as a WordPress draft): Story c1\nhttps://zing.trade/blog/wp-admin/post.php?post=1&action=edit",
     );
-  });
-
-  describe("with the Mac publisher (WordPress only reachable on the company VPN)", () => {
-    beforeEach(() => {
-      wpServer = false;
-      publisher = true;
-    });
-
-    it("prepares articles on the server and leaves the sending to the publisher, 5 minutes apart", async () => {
-      for (const id of ["c1", "c2"]) articles.set(id, makeArticle(id));
-      await publisherSeen(clock); // the Mac is on
-      expect((await tick()).actions).toEqual([
-        "approved (Story c1)",
-        "image (Story c1)",
-        "approved (Story c2)",
-        "image (Story c2)",
-      ]);
-      expect(store.sendToWordPress).not.toHaveBeenCalled();
-      const job = await nextForPublisher(now);
-      expect(job).toMatchObject({ article: { candidateId: "c1" }, test: false });
-      const ok = await publisherResult({
-        id: "a-c1",
-        version: 2,
-        ok: true,
-        existingId: null,
-        result: {
-          postId: 9,
-          link: "https://lemonn.co.in/news/x",
-          status: "publish",
-          created: true,
-        },
-      });
-      expect(ok).toEqual({ recorded: true, trash: false });
-      expect(told).toEqual(["Published: Story c1\nhttps://lemonn.co.in/news/story-c1"]);
-      expect(await nextForPublisher(now)).toEqual({ waitMs: SEND_GAP_MS - 30_000 });
-      clock += SEND_GAP_MS;
-      expect(await nextForPublisher(now)).toMatchObject({ article: { candidateId: "c2" } });
-    });
-
-    it("holds an article WordPress refused three times", async () => {
-      articles.set("c1", makeArticle("c1", { status: "ready", image: {} as Article["image"] }));
-      for (let i = 0; i < 3; i++)
-        await publisherResult({ id: "a-c1", version: 1, ok: false, message: "Blocked (403)." });
-      expect(articles.get("c1")!.history.at(-1)!.note).toBe(
-        "Autopilot: held for an editor: Send to WordPress failed: Blocked (403).",
-      );
-      expect(await nextForPublisher(now)).toBeNull();
-    });
-
-    it("lets an article wait, without counting tries, while the Mac can't reach WordPress", async () => {
-      articles.set("c1", makeArticle("c1", { status: "ready", image: {} as Article["image"] }));
-      await publisherSeen(clock);
-      for (let i = 0; i < 5; i++)
-        await publisherResult(
-          { id: "a-c1", version: 1, ok: false, message: "A firewall…", unreachable: true },
-          now,
-        );
-      expect(articles.get("c1")!.history).toEqual([]); // no tries, not held
-      expect(await nextForPublisher(now)).toMatchObject({ article: { candidateId: "c1" } });
-      await tick();
-      expect(told).toEqual([
-        expect.stringMatching(/the Mac can't reach WordPress\. Connect it to the company VPN/),
-      ]);
-      // Back on the VPN: the send goes through and the warning stops.
-      await publisherResult({
-        id: "a-c1",
-        version: 1,
-        ok: true,
-        existingId: null,
-        result: {
-          postId: 9,
-          link: "https://lemonn.co.in/news/x",
-          status: "publish",
-          created: true,
-        },
-      });
-      expect(told.at(-1)).toBe("Published: Story c1\nhttps://lemonn.co.in/news/story-c1");
-    });
-
-    it("tells the chats, once an hour, when articles wait and the Mac is away", async () => {
-      articles.set("c1", makeArticle("c1", { status: "ready", image: {} as Article["image"] }));
-      await publisherSeen(clock - 20 * 60_000); // last heard 20 minutes ago
-      await tick();
-      expect(told).toEqual([expect.stringMatching(/^Waiting for the publisher Mac: "Story c1"/)]);
-      clock += 10 * 60_000;
-      await tick();
-      expect(told).toHaveLength(1); // not again within the hour
-      await publisherSeen(clock);
-      clock += 61 * 60_000;
-      await publisherSeen(clock - 60_000); // on again
-      await tick();
-      expect(told).toHaveLength(1);
-    });
   });
 
   it("starts no step it can't finish before the tick ends", async () => {

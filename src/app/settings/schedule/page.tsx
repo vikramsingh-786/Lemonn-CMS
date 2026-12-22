@@ -1,11 +1,6 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
 import { AppShell } from "@/components/layout/app-shell";
-import {
-  publisherLastBlocked,
-  publisherLastSeen,
-  viaPublisher,
-} from "@/features/articles/autopilot";
 import { getAutopilot } from "@/features/articles/autopilot-settings";
 import { backgroundStatus } from "@/features/research/background";
 import { telegramConfig, wordpressConfig } from "@/lib/env";
@@ -14,15 +9,6 @@ import { can } from "@/lib/roles";
 import { ScheduleCard } from "../background-cards";
 import { SettingsTabs } from "../settings-tabs";
 import { AutopilotCard } from "./autopilot-card";
-
-/** When the Mac publisher last called, and whether it's away (not heard from for 10 minutes). */
-async function publisherStatus() {
-  const lastSeen = await publisherLastSeen();
-  const blocked = await publisherLastBlocked();
-  const cutOff = !!blocked && Date.now() - Date.parse(blocked) < 10 * 60_000;
-  const away = cutOff || !lastSeen || Date.now() - Date.parse(lastSeen) > 10 * 60_000;
-  return { lastSeen, away, cutOff };
-}
 
 export const metadata: Metadata = { title: "Schedule · Lemonn Newsroom" };
 
@@ -42,7 +28,6 @@ async function Schedule() {
         setting={await getAutopilot()}
         wordpress={{
           canSend: !!config && config.sendFrom === "server" && !!config.credentials,
-          publisher: viaPublisher() ? await publisherStatus() : null,
           postStatus: config?.status ?? "draft",
           dryRun: config?.dryRun ?? false,
         }}
