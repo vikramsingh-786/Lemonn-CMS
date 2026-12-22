@@ -13,7 +13,7 @@ export function AutopilotActions({ telegramReady }: { telegramReady: boolean }) 
   function test() {
     if (
       !window.confirm(
-        "Send a test run? Three sample [TEST] drafts, made with no AI or search calls. Chosen ones go to WordPress like real articles (live when WORDPRESS_POST_STATUS=publish): delete them there after the test.",
+        "Send a test run? Three sample [TEST] drafts, made with no AI or search calls. Chosen ones go to WordPress as drafts only, never live.",
       )
     )
       return;

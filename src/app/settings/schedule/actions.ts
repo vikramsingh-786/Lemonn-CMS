@@ -9,7 +9,7 @@ import { can } from "@/lib/roles";
 
 /**
  * A test run (test-run.ts): three sample drafts, no provider calls, so the Telegram list, choosing
- * and the WordPress send can be tried for free (admins). The list is sent at once.
+ * and the WordPress send (as drafts) can be tried for free (admins). The list is sent at once.
  */
 export async function sendTestRun(): Promise<{ error: string | null; notice?: string }> {
   const me = await getCurrentUser();

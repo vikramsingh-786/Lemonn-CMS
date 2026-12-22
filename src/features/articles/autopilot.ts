@@ -173,7 +173,7 @@ function nextStep(
   article: Article,
   canSend: boolean,
   sendDue: boolean,
-  /** A test run's article: no Fix with AI and no banner (no Gemini); sent like the others. */
+  /** A test run's article: no banner (no Gemini), sent as a WordPress draft. */
   test = false,
 ): Step | null {
   if (held(article) || article.status === "rejected") return null;
@@ -278,20 +278,23 @@ async function image(article: Article, userId: string): Promise<string> {
 
 /**
  * The link the chats get once an article is sent: where lemonn-website shows it (lemonn_news has no
- * WordPress page).
+ * WordPress page), or, for a test run's WordPress draft, the post in wp-admin.
  */
-function sentLink(article: Article): string | null {
+function sentLink(article: Article, postId: number | undefined, test: boolean): string | null {
+  if (test) {
+    const wp = wordpressConfig()?.url;
+    return wp && postId ? `${wp}/wp-admin/post.php?post=${postId}&action=edit` : null;
+  }
   const slug = slugOf(article.headline);
   return slug ? `${websiteNewsUrl()}/${slug}` : null;
 }
 
 async function send(article: Article, userId: string, test = false): Promise<string> {
-  // A test run's articles go out like the others (WORDPRESS_POST_STATUS), to try the whole flow.
-  const sent = await sendToWordPress(article.id, article.version, userId);
+  const sent = await sendToWordPress(article.id, article.version, userId, { asDraft: test });
   if (sent.ok) {
-    const link = sentLink(article);
+    const link = sentLink(article, sent.article.wordpress?.postId, test);
     await tellChats(
-      `${test ? "Published (test)" : "Published"}: ${article.headline}${link ? `\n${link}` : ""}`,
+      `${test ? "Published (test, saved as a WordPress draft)" : "Published"}: ${article.headline}${link ? `\n${link}` : ""}`,
     );
     return `sent (${article.headline})`;
   }

@@ -345,14 +345,17 @@ describe("autopilot", () => {
     expect(told).toEqual(["Published: Story c2\nhttps://lemonn.co.in/news/story-c2"]);
   });
 
-  it("on a test run calls no AI, makes no banner and sends it like a real article", async () => {
+  it("on a test run calls no AI, makes no banner and sends a WordPress draft", async () => {
     testRun = true;
     articles.set("c1", makeArticle("c1", { checks: [check("traceable", false)] }));
     expect((await tick()).actions).toEqual(["approved (Story c1)", "sent (Story c1)"]);
     expect(fixArticle).not.toHaveBeenCalled();
     expect(store.generateArticleImage).not.toHaveBeenCalled();
-    expect(vi.mocked(store.sendToWordPress).mock.calls[0]).toHaveLength(3); // no draft-only option
-    expect(told[0]).toBe("Published (test): Story c1\nhttps://lemonn.co.in/news/story-c1");
+    expect(vi.mocked(store.sendToWordPress).mock.calls[0]![3]).toEqual({ asDraft: true });
+    // A draft has no page on the website: the chats get the post in wp-admin.
+    expect(told[0]).toBe(
+      "Published (test, saved as a WordPress draft): Story c1\nhttps://zing.trade/blog/wp-admin/post.php?post=1&action=edit",
+    );
   });
 
   it("starts no step it can't finish before the tick ends", async () => {
