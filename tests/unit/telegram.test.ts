@@ -156,6 +156,31 @@ describe("the draft list", () => {
     expect(sent).toHaveLength(4);
   });
 
+  it("never goes back to an older run's list when the newest run is deleted", async () => {
+    const morning = { id: "run1", createdAt: new Date("2026-12-22T02:30:00Z") };
+    latestRun = morning;
+    await notifyDrafts("2026-12-17T00:00:00Z");
+    latestRun = { id: "test9", createdAt: new Date("2026-12-22T08:00:00Z") }; // a test run
+    expect(await notifyDrafts("2026-12-17T00:00:00Z")).toBe(true);
+    sent = [];
+    latestRun = morning; // the test run deleted: the morning run is the latest again
+    expect(await notifyDrafts("2026-12-17T00:00:00Z")).toBe(false);
+    expect(sent).toEqual([]);
+    latestRun = { id: "run2", createdAt: new Date("2026-12-22T13:00:00Z") }; // the evening run
+    expect(await notifyDrafts("2026-12-17T00:00:00Z")).toBe(true);
+  });
+
+  it("goes by the sending time for a list saved before the run time was kept", async () => {
+    list = {
+      runId: "gone",
+      candidateIds: [],
+      headlines: [],
+      sentAt: "2026-12-22T08:00:00.000Z",
+    };
+    latestRun = { id: "run1", createdAt: new Date("2026-12-22T02:30:00Z") };
+    expect(await notifyDrafts("2026-12-17T00:00:00Z")).toBe(false);
+  });
+
   it("isn't sent without a finished run or without chats", async () => {
     latestRun = null;
     expect(await notifyDrafts("2026-12-17T00:00:00Z")).toBe(false);
