@@ -149,8 +149,8 @@ export function ScheduleCard({ status }: { status: BackgroundStatus }) {
       )}
       {status.offHours && (
         <p className="mt-auto rounded-2xl bg-muted px-4 py-3 text-sm text-muted-foreground">
-          The trigger calls only Monday to Friday, 08:00–20:55 IST, so the free database can sleep
-          the rest of the time. Runs started now move only while their page is open.
+          The trigger calls only 08:00–20:55 IST on run days, so the free database can sleep the
+          rest of the time. Runs started now move only while their page is open.
         </p>
       )}
     </Card>

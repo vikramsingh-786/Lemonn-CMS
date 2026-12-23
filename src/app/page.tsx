@@ -11,7 +11,7 @@ async function Home() {
   const user = await requireUser("/");
   const env = workerEnv();
   const worker = env.RESEARCH_DRIVER === "worker";
-  const next = worker ? nextSlot(new Date(), env.RESEARCH_SCHEDULE) : null;
+  const next = worker ? nextSlot(new Date(), env.RESEARCH_SCHEDULE, env.RESEARCH_DAYS) : null;
   const [defaultSources, articles, unreviewed] = await Promise.all([
     configuredSources(),
     homeArticles(),

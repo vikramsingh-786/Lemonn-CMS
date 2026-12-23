@@ -42,12 +42,17 @@ describe.skipIf(!hasDb)("background status and API usage (PostgreSQL)", () => {
     expect((await backgroundStatus(now)).tickStale).toBe(false);
     await recordTick(new Date(now.getTime() - 20 * MIN));
     expect(await backgroundStatus(now)).toMatchObject({ tickStale: true, offHours: false });
-    // Night, weekend, and the first minutes of the day: no call expected, so no warning.
-    for (const t of ["2026-12-04T01:00:00", "2026-12-05T10:00:00", "2026-12-04T08:10:00"])
+    // Night and the first minutes of the day: no call expected, so no warning.
+    for (const t of ["2026-12-04T01:00:00", "2026-12-04T08:10:00"])
       expect(await backgroundStatus(new Date(`${t}+05:30`))).toMatchObject({
         tickStale: false,
         offHours: !t.endsWith("08:10:00"),
       });
+    // A Saturday: off hours only when the weekend isn't a run day.
+    const saturday = new Date("2026-12-05T10:00:00+05:30");
+    expect(await backgroundStatus(saturday)).toMatchObject({ offHours: false });
+    vi.stubEnv("RESEARCH_DAYS", "mon-fri");
+    expect(await backgroundStatus(saturday)).toMatchObject({ tickStale: false, offHours: true });
   });
 
   it("knows the trigger's hours: weekdays 08:00 to 20:55 IST", () => {
@@ -56,7 +61,8 @@ describe.skipIf(!hasDb)("background status and API usage (PostgreSQL)", () => {
     expect(inTriggerHours(at("2026-12-09T20:59:00"))).toBe(true);
     expect(inTriggerHours(at("2026-12-09T21:00:00"))).toBe(false);
     expect(inTriggerHours(at("2026-12-09T07:59:00"))).toBe(false);
-    expect(inTriggerHours(at("2026-12-12T12:00:00"))).toBe(false); // Saturday
+    expect(inTriggerHours(at("2026-12-12T12:00:00"))).toBe(false); // Saturday, by default
+    expect(inTriggerHours(at("2026-12-12T12:00:00"), [0, 1, 2, 3, 4, 5, 6])).toBe(true);
   });
 
   it("never warns about the trigger in browser mode", async () => {

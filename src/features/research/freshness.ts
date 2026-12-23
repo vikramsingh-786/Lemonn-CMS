@@ -53,11 +53,12 @@ export function freshFrom(
   window: { start: string; end: string },
   times: readonly string[],
   previousRun?: number,
+  days?: readonly number[],
 ): string | undefined {
   const end = Date.parse(window.end);
   const start = Date.parse(window.start);
   if (Number.isNaN(end) || Number.isNaN(start)) return undefined;
-  const slot = previousRun ?? previousSlot(end, times);
+  const slot = previousRun ?? previousSlot(end, times, days);
   const from = slot === null ? end - FRESH_HOURS_UNSCHEDULED * 3_600_000 : slot - FRESH_MARGIN_MS;
   return new Date(Math.max(from, start)).toISOString();
 }

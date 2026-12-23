@@ -119,6 +119,17 @@ const workerSchema = z.object({
         ),
       ].sort(),
     ),
+  /**
+   * The days (IST) scheduled runs happen on, as weekdays 0 Sunday … 6 Saturday: "all" (the default
+   * since 23 Dec 2026: Saturday and Sunday too), "mon-fri", or names and ranges like "mon-sat" or
+   * "mon,wed,sat". Runs by hand work on any day.
+   */
+  RESEARCH_DAYS: optional
+    .transform((v) => parseDays(v ?? "all"))
+    .refine(
+      (v) => v.length > 0,
+      'RESEARCH_DAYS must be days like "all", "mon-fri", "mon-sat" or "mon,wed,sat"',
+    ),
   /** At most this many scheduled runs start per IST day (a guard against a mistyped schedule). */
   RESEARCH_SCHEDULE_MAX_PER_DAY: optional
     .transform((v) => (v === undefined ? 4 : Number(v)))
@@ -132,6 +143,28 @@ const workerSchema = z.object({
 });
 
 export type WorkerEnv = z.infer<typeof workerSchema>;
+
+const DAY_CODES = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"];
+
+/** "all", "mon-fri", "mon,wed,sat" → sorted weekdays (0 Sunday … 6 Saturday); [] when not valid. */
+export function parseDays(text: string): number[] {
+  const t = text.trim().toLowerCase();
+  if (t === "all" || t === "daily") return [0, 1, 2, 3, 4, 5, 6];
+  if (t === "weekdays") return [1, 2, 3, 4, 5];
+  const days = new Set<number>();
+  for (const part of t.split(",").map((p) => p.trim())) {
+    const range = /^([a-z]{3})[a-z]*\s*(?:-\s*([a-z]{3})[a-z]*)?$/.exec(part);
+    const from = range ? DAY_CODES.indexOf(range[1]!) : -1;
+    const to = range?.[2] ? DAY_CODES.indexOf(range[2]) : from;
+    if (from < 0 || to < 0) return [];
+    // A range wraps past Saturday ("fri-mon": Friday to Monday).
+    for (let d = from; ; d = (d + 1) % 7) {
+      days.add(d);
+      if (d === to) break;
+    }
+  }
+  return [...days].sort((a, b) => a - b);
+}
 
 export function workerEnv(): WorkerEnv {
   return workerSchema.parse(process.env);

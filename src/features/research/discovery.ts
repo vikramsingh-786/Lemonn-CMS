@@ -91,8 +91,9 @@ export function newRun(
  */
 export async function freshStart(run: ResearchRun): Promise<string | undefined> {
   let times: readonly string[] = [];
+  let days: readonly number[] | undefined;
   try {
-    times = workerEnv().RESEARCH_SCHEDULE;
+    ({ RESEARCH_SCHEDULE: times, RESEARCH_DAYS: days } = workerEnv());
   } catch {
     // A bad schedule is reported by the tick; without a previous run, the last 16 hours.
   }
@@ -116,7 +117,7 @@ export async function freshStart(run: ResearchRun): Promise<string | undefined> 
   } catch {
     // The database can't be read: the schedule decides.
   }
-  return freshFrom(run.window, times, previous?.createdAt.getTime());
+  return freshFrom(run.window, times, previous?.createdAt.getTime(), days);
 }
 
 /** Step 3 on a run: every chosen source, 3 at a time; the run fails only if every source failed. */
