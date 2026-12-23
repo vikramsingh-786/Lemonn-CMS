@@ -24,15 +24,27 @@ describe.skipIf(!hasDb)("autopilot start and account (PostgreSQL)", () => {
     await db().$executeRaw`DELETE FROM "AppSetting" WHERE "key" = 'autopilot'`;
   });
 
-  it("keeps the Telegram list the replies' numbers point into", async () => {
-    const { getTelegramList, setTelegramList } =
+  it("keeps the latest Telegram list, and older ones for their buttons", async () => {
+    const { getTelegramList, setTelegramList, findTelegramList } =
       await import("@/features/articles/autopilot-settings");
     await db().$executeRaw`DELETE FROM "AppSetting" WHERE "key" = 'telegram-list'`;
     expect(await getTelegramList()).toBeNull();
-    const list = { runId: "r1", candidateIds: ["c1", "c2"], headlines: ["A", "B"], sentAt: "x" };
+    await db().$executeRaw`DELETE FROM "AppSetting" WHERE "key" = 'telegram-lists'`;
+    const list = {
+      runId: "morning-run",
+      candidateIds: ["c1", "c2"],
+      headlines: ["A", "B"],
+      sentAt: "2026-12-22T03:00:00Z",
+    };
     await setTelegramList(list);
     expect(await getTelegramList()).toEqual(list);
-    await db().$executeRaw`DELETE FROM "AppSetting" WHERE "key" = 'telegram-list'`;
+    // A newer run's list: the older one's buttons still find it.
+    await setTelegramList({ ...list, runId: "evening-run", sentAt: "2026-12-22T13:00:00Z" });
+    expect((await getTelegramList())!.runId).toBe("evening-run");
+    expect(await findTelegramList("morning-")).toEqual(list);
+    expect(await findTelegramList("gone0000")).toBeNull();
+    await db()
+      .$executeRaw`DELETE FROM "AppSetting" WHERE "key" IN ('telegram-list', 'telegram-lists')`;
   });
 
   it("makes a test run its articles open from, which isn't the previous run for freshness", async () => {

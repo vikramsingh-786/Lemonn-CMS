@@ -13,17 +13,23 @@ import {
   setTelegramWebhook,
   type TelegramButtons,
 } from "@/lib/telegram";
-import { getTelegramList, setTelegramList, type TelegramList } from "./autopilot-settings";
+import {
+  findTelegramList,
+  getTelegramList,
+  setTelegramList,
+  telegramListKey,
+  type TelegramList,
+} from "./autopilot-settings";
 import { articleForDraft, getArticle } from "./store";
 import { HELD_NOTE, RETRY_NOTE, sinceRetry } from "./autopilot-retry";
 import type { Article } from "./types";
 
 /**
- * Choosing drafts on Telegram (autopilot mode "telegram"). When a research run finishes, the bot
+ * Choosing drafts on Telegram (the autopilot is always on with the bot). When a research run finishes, the bot
  * sends its drafts numbered, one message each with "Publish" and "Skip" buttons; tapping Publish
  * (or replying with numbers, "1 2 5") chooses those for the autopilot, which fixes, approves and
- * publishes them one every 5 minutes. More can be chosen until the next run's list replaces this
- * one. "all" and "none" work as replies too.
+ * publishes them one every 5 minutes. A list's buttons work at any time, after later runs too (23 Dec
+ * 2026), until cleanup deletes the run; typed replies ("1 2 5", "all", "none") are for the latest list.
  * Only replies from TELEGRAM_CHAT_IDS count; anyone may send /start to learn their chat id.
  */
 
@@ -76,7 +82,7 @@ export async function notifyDrafts(since: string): Promise<boolean> {
     config,
     `${run?.test ? "[TEST] " : ""}Drafts of the ${formatIst(latest.createdAt.toISOString())} ${run?.test ? "test run (sample drafts, saved in WordPress as drafts only)" : "run"} (${drafts.length}). ` +
       'Tap Publish under the ones to put on the website, or reply with their numbers ("1 2 5", ' +
-      '"all", "none"). You can add more until the next run\'s list. They go live one every 5 ' +
+      '"all", "none"). The buttons keep working after later runs too. They go live one every 5 ' +
       "minutes.",
   );
   for (const [i, headline] of list.headlines.entries())
@@ -84,11 +90,8 @@ export async function notifyDrafts(since: string): Promise<boolean> {
   return true;
 }
 
-/** The list a button belongs to: a button from an older list does nothing. */
-const listKey = (list: TelegramList) => list.runId.slice(0, 8);
-
 function draftButtons(list: TelegramList, n: number): TelegramButtons {
-  const key = listKey(list);
+  const key = telegramListKey(list);
   return [
     [
       { text: "✅ Publish", callback_data: `p:${key}:${n}` },
@@ -252,10 +255,11 @@ async function handleButton(config: TelegramConfig, tap: ButtonTap, userId: () =
     );
     return;
   }
+  // Any list's buttons, at any time (23 Dec 2026): its run's drafts until cleanup deletes the run.
   const match = /^([ps]):([^:]+):(\d+)$/.exec(tap.data ?? "");
-  const list = await getTelegramList();
-  if (!match || !list || match[2] !== listKey(list)) {
-    await answer("This list is old: a newer run's list replaced it.");
+  const list = match ? await findTelegramList(match[2]!) : null;
+  if (!match || !list) {
+    await answer("This run's drafts are no longer kept (old runs are cleaned up).");
     return;
   }
   const n = Number(match[3]);

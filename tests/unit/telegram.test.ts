@@ -5,6 +5,7 @@ import type { Article } from "@/features/articles/types";
 
 let ticks = new Map<string, number>();
 let list: { runId: string; candidateIds: string[]; headlines: string[]; sentAt: string } | null;
+let archive = new Map<string, NonNullable<typeof list>>();
 let articles: Map<string, Article>;
 let sent: { chatId: string; text: string; buttons?: { text: string; callback_data: string }[][] }[];
 let edits: { messageId: number; text: string; buttons: unknown[] }[];
@@ -44,7 +45,14 @@ vi.mock("@/lib/telegram", () => ({
 }));
 vi.mock("@/features/articles/autopilot-settings", () => ({
   getTelegramList: vi.fn(async () => list),
-  setTelegramList: vi.fn(async (l: typeof list) => void (list = l)),
+  setTelegramList: vi.fn(async (l: NonNullable<typeof list>) => {
+    list = l;
+    archive.set(l.runId.slice(0, 8), l);
+  }),
+  telegramListKey: (l: { runId: string }) => l.runId.slice(0, 8),
+  findTelegramList: vi.fn(async (key: string) =>
+    list && list.runId.slice(0, 8) === key ? list : (archive.get(key) ?? null),
+  ),
 }));
 vi.mock("@/features/research/run-store", () => ({
   getRun: vi.fn(async () => ({
@@ -109,6 +117,7 @@ const lastReply = () => sent.at(-1)!.text;
 beforeEach(() => {
   ticks = new Map();
   list = null;
+  archive = new Map();
   articles = new Map();
   sent = [];
   edits = [];
@@ -290,9 +299,23 @@ describe("choosing drafts", () => {
     expect(answers.at(-1)).toBe("This chat can't choose drafts.");
   });
 
-  it("ignores buttons of an older list and taps from other chats", async () => {
+  it("keeps an older list's buttons working after a newer run's list", async () => {
+    const morning = list!;
+    archive.set("run1", morning);
+    list = {
+      runId: "run2-evening",
+      candidateIds: ["e1"],
+      headlines: ["Evening story"],
+      sentAt: "2026-12-22T13:00:00Z",
+    };
+    await tap("p:run1:3"); // the morning list's third draft, tapped after the evening list
+    expect(isChosen(articles.get("c3")!)).toBe(true);
+    expect(edits.at(-1)!.text).toMatch(/^3\. Camlin plans a rights issue\n✅ Chosen by Vikram/);
+  });
+
+  it("says when a run's drafts are gone, and ignores taps from other chats", async () => {
     await tap("p:oldrun00:1");
-    expect(answers).toEqual(["This list is old: a newer run's list replaced it."]);
+    expect(answers).toEqual(["This run's drafts are no longer kept (old runs are cleaned up)."]);
     await tap("p:run1:1", "999");
     expect(answers.at(-1)).toBe("This chat can't choose drafts.");
     expect(articles.size).toBe(0);
