@@ -42,8 +42,11 @@ import { ALLOWABLE_CHECKS, type Article } from "./types";
 export const SEND_GAP_MS = 5 * 60_000;
 /** The tick comes every 5 minutes, give or take: a send this close to the gap is due. */
 const GAP_SLACK_MS = 30_000;
-/** Runs this old are no longer taken up (a switch turned on doesn't publish last week's drafts). */
-const MAX_RUN_AGE_MS = 2 * 24 * 3_600_000;
+/**
+ * Past this age a run's drafts are taken up only when chosen on Telegram: an article an editor
+ * approved long ago isn't sent by itself.
+ */
+const RECENT_RUN_MS = 2 * 24 * 3_600_000;
 /** Time each step needs to finish inside the tick (Fix with AI has a 115 s budget). */
 const NEEDS_MS = { fix: 130_000, image: 110_000, send: 45_000 } as const;
 /** Fix with AI: a failed call, a body left with holes, or checks it didn't clear (advice) count. */
@@ -134,21 +137,29 @@ async function note(article: Article, text: string, userId: string): Promise<voi
   });
 }
 
-type DraftRef = { runId: string; candidateId: string; test: boolean };
+type DraftRef = {
+  runId: string;
+  candidateId: string;
+  test: boolean;
+  /** Older than RECENT_RUN_MS: only a draft chosen on Telegram is taken up. */
+  old: boolean;
+};
 
 /** The drafts the autopilot takes up, oldest run first, each run's drafts in its queue order. */
 async function drafts(enabledAt: string): Promise<DraftRef[]> {
-  const since = Math.max(Date.parse(enabledAt), Date.now() - MAX_RUN_AGE_MS);
+  // Every kept run (cleanup leaves about a week): a draft tapped Publish days later still goes out
+  // (23 Dec 2026). Only drafts chosen on Telegram (or approved by an editor) are taken up.
   const runs = await db().researchRun.findMany({
-    where: { stage: "completed", createdAt: { gte: new Date(since) } },
+    where: { stage: "completed", createdAt: { gte: new Date(enabledAt) } },
     orderBy: { createdAt: "asc" },
-    select: { id: true },
+    select: { id: true, createdAt: true },
   });
   const out: DraftRef[] = [];
-  for (const { id } of runs) {
+  for (const { id, createdAt } of runs) {
     const run = await getRun(id);
+    const old = Date.now() - createdAt.getTime() > RECENT_RUN_MS;
     for (const d of run?.drafts ?? [])
-      out.push({ runId: id, candidateId: d.candidateId, test: run?.test === true });
+      out.push({ runId: id, candidateId: d.candidateId, test: run?.test === true, old });
   }
   return out;
 }
@@ -333,8 +344,17 @@ export async function autopilotStep(deadline: number, now = Date.now): Promise<A
       const sendDue = last === null || now() - last >= SEND_GAP_MS - GAP_SLACK_MS;
       let step: Step | null = null;
       for (const d of list) {
+        // An old run's draft that was never opened can't have been chosen: no article made for it.
+        if (
+          d.old &&
+          !(await db().article.findUnique({
+            where: { runId_candidateId: { runId: d.runId, candidateId: d.candidateId } },
+            select: { id: true },
+          }))
+        )
+          continue;
         const article = await articleForDraft(d.runId, d.candidateId, userId);
-        if (!article) continue;
+        if (!article || (d.old && !isChosen(article))) continue;
         step = nextStep(article, canSend, sendDue, d.test);
         if (
           step &&

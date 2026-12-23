@@ -43,8 +43,8 @@ export async function autopilotSince(): Promise<string> {
 }
 
 /**
- * The list the bot last sent (telegram.ts): replies' numbers are positions in it, until the next
- * run's list replaces it.
+ * A list the bot sent (telegram.ts). The latest one is what typed replies' numbers point into; every
+ * list's buttons keep working (23 Dec 2026), found by their run's key in the archive.
  */
 export type TelegramList = {
   runId: string;
@@ -71,6 +71,35 @@ export async function getTelegramList(): Promise<TelegramList | null> {
   };
 }
 
+const ARCHIVE_KEY = "telegram-lists";
+/** Lists kept for their buttons: far more than the runs cleanup leaves (about a week). */
+const ARCHIVE_SIZE = 40;
+
+/** A list's key in its buttons (p:<key>:<n>): the first 8 characters of its run's id. */
+export const telegramListKey = (list: Pick<TelegramList, "runId">) => list.runId.slice(0, 8);
+
+/** Saves the latest list, and keeps it in the archive for its buttons. */
 export async function setTelegramList(list: TelegramList): Promise<void> {
   await write(LIST_KEY, list, null);
+  const archive = await readArchive();
+  archive[telegramListKey(list)] = list;
+  const kept = Object.entries(archive)
+    .sort(([, a], [, b]) => Date.parse(b.sentAt) - Date.parse(a.sentAt))
+    .slice(0, ARCHIVE_SIZE);
+  await write(ARCHIVE_KEY, Object.fromEntries(kept), null);
+}
+
+/** The list a button belongs to, the latest or an older one; null when it is no longer kept. */
+export async function findTelegramList(key: string): Promise<TelegramList | null> {
+  const latest = await getTelegramList();
+  if (latest && telegramListKey(latest) === key) return latest;
+  const list = (await readArchive())[key];
+  return list?.runId && Array.isArray(list.candidateIds)
+    ? { ...list, headlines: Array.isArray(list.headlines) ? list.headlines : [] }
+    : null;
+}
+
+async function readArchive(): Promise<Record<string, TelegramList>> {
+  const v = (await read(ARCHIVE_KEY))?.value;
+  return v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, TelegramList>) : {};
 }

@@ -26,8 +26,8 @@ export const SCHEDULE_NAME = "Schedule";
 const STALLED = "Stopped: no progress";
 
 /**
- * Scheduled runs happen on weekdays only (IST): markets are shut on Saturday and Sunday. Runs can
- * still be started by hand on any day.
+ * The pure helpers' default: weekdays only. The tick passes RESEARCH_DAYS (env.ts; every day by
+ * default since 23 Dec 2026). Runs can be started by hand on any day.
  */
 export const WEEKDAYS: readonly number[] = [1, 2, 3, 4, 5];
 const DAY_NAMES = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
@@ -98,7 +98,7 @@ export type ScheduledAction = { action: "started" | "resumed"; runId: string };
 export async function scheduledTick(
   worker: Pick<WorkerEnv, "RESEARCH_SCHEDULE" | "RESEARCH_SCHEDULE_MAX_PER_DAY"> & {
     /** Weekdays (0 Sunday … 6 Saturday) scheduled runs happen on; default Monday to Friday. */
-    days?: readonly number[];
+    RESEARCH_DAYS?: readonly number[];
   },
   env: ServerEnv,
   now = new Date(),
@@ -137,12 +137,12 @@ async function resumeStalled(env: ServerEnv, now: Date): Promise<ScheduledAction
 async function startDue(
   worker: Pick<WorkerEnv, "RESEARCH_SCHEDULE" | "RESEARCH_SCHEDULE_MAX_PER_DAY"> & {
     /** Weekdays (0 Sunday … 6 Saturday) scheduled runs happen on; default Monday to Friday. */
-    days?: readonly number[];
+    RESEARCH_DAYS?: readonly number[];
   },
   env: ServerEnv,
   now: Date,
 ): Promise<ScheduledAction | null> {
-  const slot = dueSlot(now, worker.RESEARCH_SCHEDULE, worker.days);
+  const slot = dueSlot(now, worker.RESEARCH_SCHEDULE, worker.RESEARCH_DAYS);
   if (!slot) return null;
   if (await db().scheduledRun.findUnique({ where: { slot } })) return null;
   const today = await db().scheduledRun.count({

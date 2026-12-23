@@ -27,7 +27,7 @@ function dueNow(max = 4) {
   return {
     RESEARCH_SCHEDULE: [ist.slice(11, 16)],
     RESEARCH_SCHEDULE_MAX_PER_DAY: max,
-    days: [0, 1, 2, 3, 4, 5, 6],
+    RESEARCH_DAYS: [0, 1, 2, 3, 4, 5, 6],
   };
 }
 const slotFor = (w: ReturnType<typeof dueNow>) =>

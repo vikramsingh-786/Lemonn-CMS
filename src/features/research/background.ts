@@ -16,23 +16,20 @@ const DAY_MS = 24 * 3_600_000;
 const IST_MS = 5.5 * 3_600_000;
 
 /**
- * When the trigger calls: Monday to Friday, 08:00 to 20:55 IST (cron-job.org `*\/5 8-20 * * 1-5`,
- * Asia/Kolkata), so Neon's free compute sleeps the rest of the
- * time. Outside these hours no call is expected, so the panel shows "Off hours", not a warning.
+ * When the trigger calls: 08:00 to 20:55 IST on the run days (RESEARCH_DAYS; cron-job.org
+ * `*\/5 8-20 * * *` for every day, `... 1-5` for Monday to Friday, Asia/Kolkata), so Neon's free
+ * compute sleeps the rest of the time. Outside these hours no call is expected, so the panel shows
+ * "Off hours", not a warning. TRIGGER_DAYS is the default when no days are given.
  */
 export const TRIGGER_DAYS = [1, 2, 3, 4, 5] as const;
 export const TRIGGER_FROM_MIN = 8 * 60;
 export const TRIGGER_TO_MIN = 21 * 60;
 
 /** True when the triggers are meant to be calling at `ms`. */
-export function inTriggerHours(ms: number): boolean {
+export function inTriggerHours(ms: number, days: readonly number[] = TRIGGER_DAYS): boolean {
   const ist = new Date(ms + IST_MS);
   const minute = ist.getUTCHours() * 60 + ist.getUTCMinutes();
-  return (
-    (TRIGGER_DAYS as readonly number[]).includes(ist.getUTCDay()) &&
-    minute >= TRIGGER_FROM_MIN &&
-    minute < TRIGGER_TO_MIN
-  );
+  return days.includes(ist.getUTCDay()) && minute >= TRIGGER_FROM_MIN && minute < TRIGGER_TO_MIN;
 }
 
 /** Records a tick (called by the tick route once its secret is checked). */
@@ -74,14 +71,14 @@ export async function backgroundStatus(now = new Date()): Promise<BackgroundStat
     worker,
     schedule: worker ? env.RESEARCH_SCHEDULE : [],
     maxPerDay: env.RESEARCH_SCHEDULE_MAX_PER_DAY,
-    next: worker ? nextSlot(now, env.RESEARCH_SCHEDULE) : null,
+    next: worker ? nextSlot(now, env.RESEARCH_SCHEDULE, env.RESEARCH_DAYS) : null,
     lastTickAt: tick?.at.toISOString() ?? null,
     tickStale:
       worker &&
-      inTriggerHours(now.getTime()) &&
-      inTriggerHours(now.getTime() - TICK_STALE_MS) &&
+      inTriggerHours(now.getTime(), env.RESEARCH_DAYS) &&
+      inTriggerHours(now.getTime() - TICK_STALE_MS, env.RESEARCH_DAYS) &&
       (!tick || now.getTime() - tick.at.getTime() > TICK_STALE_MS),
-    offHours: worker && !inTriggerHours(now.getTime()),
+    offHours: worker && !inTriggerHours(now.getTime(), env.RESEARCH_DAYS),
     lastScheduled: last ? { slot: last.slot, runId: last.runId, stage: run?.stage ?? null } : null,
   };
 }

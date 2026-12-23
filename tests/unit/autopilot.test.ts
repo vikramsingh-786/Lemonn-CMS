@@ -13,6 +13,7 @@ let articles: Map<string, Article>;
 let sentAt: number[];
 let clock: number;
 let enabled: boolean;
+let runCreatedAt: number;
 let noChats: boolean;
 let wpServer: boolean;
 let told: string[];
@@ -93,7 +94,11 @@ vi.mock("@/lib/db", () => ({
         void ticks.set(where.id, update.at.getTime()),
     },
     user: { findUnique: async () => ({ id: "autopilot-user" }) },
-    researchRun: { findMany: async () => [{ id: "run1" }] },
+    researchRun: { findMany: async () => [{ id: "run1", createdAt: new Date(runCreatedAt) }] },
+    article: {
+      findUnique: async ({ where }: { where: { runId_candidateId: { candidateId: string } } }) =>
+        articles.has(where.runId_candidateId.candidateId) ? { id: "x" } : null,
+    },
     articleEvent: {
       findFirst: async () => (sentAt.length > 0 ? { at: new Date(sentAt.at(-1)!) } : null),
       create: async ({ data }: { data: { articleId: string; kind: string; note: string } }) => {
@@ -171,6 +176,7 @@ beforeEach(() => {
   sentAt = [];
   clock = Date.parse("2026-12-17T03:00:00Z");
   enabled = true;
+  runCreatedAt = Date.now();
   noChats = false;
   wpServer = true;
   told = [];
@@ -194,6 +200,16 @@ describe("autopilot", () => {
     articles.set("c1", makeArticle("c1"));
     expect(await tick()).toEqual({ status: "off", actions: [] });
     expect(store.saveArticle).not.toHaveBeenCalled();
+  });
+
+  it("publishes a draft chosen days later, but not an old run's unchosen approved article", async () => {
+    runCreatedAt = Date.now() - 4 * 24 * 3_600_000; // e.g. Friday evening's run, tapped on Tuesday
+    articles.set("c1", makeArticle("c1")); // chosen
+    articles.set("c2", makeArticle("c2", { status: "ready", history: [] })); // an editor's, unchosen
+    const { actions } = await tick();
+    expect(actions[0]).toBe("approved (Story c1)");
+    expect(actions.join(" ")).not.toMatch(/Story c2/);
+    expect(articles.get("c2")!.wordpress).toBeNull();
   });
 
   it("connects the bot before any chat is listed, so /start can answer", async () => {
