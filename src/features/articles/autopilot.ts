@@ -1,7 +1,6 @@
 import "server-only";
 import { randomUUID } from "node:crypto";
 import { bodyHoles } from "@/features/research/body-format";
-import { getRun } from "@/features/research/run-store";
 import { db } from "@/lib/db";
 import { telegramConfig, websiteNewsUrl, wordpressConfig } from "@/lib/env";
 import { hashPassword } from "@/lib/password";
@@ -10,7 +9,7 @@ import { AUTOPILOT_EMAIL, autopilotSince } from "./autopilot-settings";
 export { AUTOPILOT_EMAIL };
 import { fixArticle } from "./fix";
 import { retryButton, sinceRetry } from "./autopilot-retry";
-import { ensureTelegramWebhook, isChosen, notifyDrafts, tellChats } from "./telegram";
+import { CHOSEN_NOTE, ensureTelegramWebhook, isChosen, notifyDrafts, tellChats } from "./telegram";
 import { slugOf } from "./wordpress";
 import { articleForDraft, generateArticleImage, saveArticle, sendToWordPress } from "./store";
 import { ALLOWABLE_CHECKS, type Article } from "./types";
@@ -145,23 +144,50 @@ type DraftRef = {
   old: boolean;
 };
 
-/** The drafts the autopilot takes up, oldest run first, each run's drafts in its queue order. */
+/**
+ * The articles the autopilot has a step for, oldest run first: drafts chosen on Telegram, and
+ * approved articles not yet in WordPress, from every kept run (cleanup leaves about a week).
+ * Light rows only (25 Dec 2026): reading every run's JSON and every draft each tick, every 5
+ * minutes, used up the free database's monthly network transfer. A draft no one chose has no step.
+ */
 async function drafts(enabledAt: string): Promise<DraftRef[]> {
-  // Every kept run (cleanup leaves about a week): a draft tapped Publish days later still goes out
-  // (23 Dec 2026). Only drafts chosen on Telegram (or approved by an editor) are taken up.
   const runs = await db().researchRun.findMany({
     where: { stage: "completed", createdAt: { gte: new Date(enabledAt) } },
-    orderBy: { createdAt: "asc" },
     select: { id: true, createdAt: true },
   });
-  const out: DraftRef[] = [];
-  for (const { id, createdAt } of runs) {
-    const run = await getRun(id);
-    const old = Date.now() - createdAt.getTime() > RECENT_RUN_MS;
-    for (const d of run?.drafts ?? [])
-      out.push({ runId: id, candidateId: d.candidateId, test: run?.test === true, old });
-  }
-  return out;
+  if (runs.length === 0) return [];
+  const made = new Map(runs.map((r) => [r.id, r.createdAt.getTime()]));
+  const rows = await db().article.findMany({
+    where: {
+      runId: { in: [...made.keys()] },
+      OR: [
+        { status: "draft", events: { some: { note: { startsWith: CHOSEN_NOTE } } } },
+        { status: "ready", wpPostId: null },
+      ],
+    },
+    select: { runId: true, candidateId: true, createdAt: true },
+  });
+  if (rows.length === 0) return [];
+  // Test runs (test-run.ts) are marked in their JSON: only that key is read.
+  const ids = [...new Set(rows.map((r) => r.runId))];
+  const tests = new Set(
+    (
+      await db().$queryRaw<{ id: string }[]>`
+        SELECT id::text AS id FROM "ResearchRun"
+        WHERE id = ANY(${ids}::uuid[]) AND data->>'test' = 'true'`
+    ).map((r) => r.id),
+  );
+  return rows
+    .sort(
+      (a, b) =>
+        made.get(a.runId)! - made.get(b.runId)! || a.createdAt.getTime() - b.createdAt.getTime(),
+    )
+    .map((r) => ({
+      runId: r.runId,
+      candidateId: r.candidateId,
+      test: tests.has(r.runId),
+      old: Date.now() - made.get(r.runId)! > RECENT_RUN_MS,
+    }));
 }
 
 /** When the autopilot last sent an article (null: never). */
@@ -344,15 +370,6 @@ export async function autopilotStep(deadline: number, now = Date.now): Promise<A
       const sendDue = last === null || now() - last >= SEND_GAP_MS - GAP_SLACK_MS;
       let step: Step | null = null;
       for (const d of list) {
-        // An old run's draft that was never opened can't have been chosen: no article made for it.
-        if (
-          d.old &&
-          !(await db().article.findUnique({
-            where: { runId_candidateId: { runId: d.runId, candidateId: d.candidateId } },
-            select: { id: true },
-          }))
-        )
-          continue;
         const article = await articleForDraft(d.runId, d.candidateId, userId);
         if (!article || (d.old && !isChosen(article))) continue;
         step = nextStep(article, canSend, sendDue, d.test);
