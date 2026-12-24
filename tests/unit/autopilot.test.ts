@@ -85,7 +85,9 @@ vi.mock("@/features/research/run-store", () => ({
 }));
 vi.mock("@/lib/db", () => ({
   db: () => ({
-    $queryRaw: async () => [{ id: "lock" }],
+    // The lock (a row back), or which runs are test runs (only that key of their JSON is read).
+    $queryRaw: async (sql: TemplateStringsArray) =>
+      sql.join("").includes("data->>'test'") ? (testRun ? [{ id: "run1" }] : []) : [{ id: "lock" }],
     workerTick: {
       update: async () => ({}),
       findUnique: async ({ where }: { where: { id: string } }) =>
@@ -95,9 +97,16 @@ vi.mock("@/lib/db", () => ({
     },
     user: { findUnique: async () => ({ id: "autopilot-user" }) },
     researchRun: { findMany: async () => [{ id: "run1", createdAt: new Date(runCreatedAt) }] },
+    // Only the articles with a step: chosen drafts, approved ones not yet in WordPress.
     article: {
-      findUnique: async ({ where }: { where: { runId_candidateId: { candidateId: string } } }) =>
-        articles.has(where.runId_candidateId.candidateId) ? { id: "x" } : null,
+      findMany: async () =>
+        [...articles.values()]
+          .filter((a) =>
+            a.status === "draft"
+              ? a.history.some((e) => e.note.startsWith("Autopilot: chosen on Telegram"))
+              : a.status === "ready" && !a.wordpress,
+          )
+          .map((a) => ({ runId: "run1", candidateId: a.candidateId, createdAt: new Date(0) })),
     },
     articleEvent: {
       findFirst: async () => (sentAt.length > 0 ? { at: new Date(sentAt.at(-1)!) } : null),
@@ -110,6 +119,7 @@ vi.mock("@/lib/db", () => ({
 }));
 vi.mock("@/features/articles/fix", () => ({ fixArticle: vi.fn() }));
 vi.mock("@/features/articles/telegram", () => ({
+  CHOSEN_NOTE: "Autopilot: chosen on Telegram",
   isChosen: (a: Article) =>
     a.history.some((e) => e.note.startsWith("Autopilot: chosen on Telegram")),
   notifyDrafts: vi.fn(async () => true),
