@@ -1,7 +1,20 @@
 // The cron tick route: authentication, driver mode, and what it drives. Pipeline and store mocked.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-vi.mock("next/server", () => ({ connection: async () => {} }));
+// after(): the work a response leaves behind, run by the test when it wants (flushAfter).
+let pending: (() => unknown)[] = [];
+vi.mock("next/server", () => ({
+  connection: async () => {},
+  after: (fn: () => unknown) => void pending.push(fn),
+}));
+const flushAfter = async () => {
+  while (pending.length) await pending.shift()!();
+};
+vi.mock("@/features/research/continue", () => ({
+  MAX_WAIT_MS: 200_000,
+  scheduleTick: vi.fn(async () => true),
+  release: vi.fn(async () => {}),
+}));
 vi.mock("@/features/research/pipeline", () => ({
   driveRun: vi.fn(async () => ({ status: "done", run: { stage: "processing" } })),
 }));
@@ -15,7 +28,7 @@ vi.mock("@/lib/db-errors", () => ({
 }));
 vi.mock("@/features/articles/websub", () => ({ pingWebSub: vi.fn(async () => false) }));
 vi.mock("@/features/articles/autopilot", () => ({
-  autopilotStep: vi.fn(async () => ({ status: "off", actions: [] })),
+  autopilotStep: vi.fn(async () => ({ status: "off", actions: [], nextInMs: null })),
 }));
 vi.mock("@/features/research/official-index", () => ({
   pollOfficialFeeds: vi.fn(async () => []),
@@ -33,12 +46,15 @@ const feeds = await import("@/features/research/official-index");
 const schedule = await import("@/features/research/schedule");
 const background = await import("@/features/research/background");
 const retention = await import("@/features/research/retention");
+const chain = await import("@/features/research/continue");
+const autopilotModule = await import("@/features/articles/autopilot");
 
 const SECRET = "abcdefghijklmnop1234";
 const call = (auth?: string) =>
   GET(new Request("http://x/api/research/tick", auth ? { headers: { authorization: auth } } : {}));
 
 beforeEach(() => {
+  pending = [];
   dbDown = null;
   vi.clearAllMocks();
   vi.stubEnv("CRON_SECRET", SECRET);
@@ -63,6 +79,7 @@ describe("GET /api/research/tick", () => {
     expect((await (await call(`Bearer ${SECRET}`)).json()).autopilot).toEqual({
       status: "off",
       actions: [],
+      nextInMs: null,
     });
   });
 
@@ -90,7 +107,7 @@ describe("GET /api/research/tick", () => {
     const res = await call(`Bearer ${SECRET}`);
     expect(await res.json()).toEqual({
       status: "browser_driver",
-      autopilot: { status: "off", actions: [] },
+      autopilot: { status: "off", actions: [], nextInMs: null },
     });
     expect(store.activeRunId).not.toHaveBeenCalled();
   });
@@ -98,7 +115,7 @@ describe("GET /api/research/tick", () => {
   it("is idle without a run in progress, and drives the active run otherwise", async () => {
     expect(await (await call(`Bearer ${SECRET}`)).json()).toEqual({
       status: "idle",
-      autopilot: { status: "off", actions: [] },
+      autopilot: { status: "off", actions: [], nextInMs: null },
     });
     vi.mocked(store.activeRunId).mockResolvedValueOnce("run-1");
     const body = await (await call(`Bearer ${SECRET}`)).json();
@@ -137,7 +154,7 @@ describe("GET /api/research/tick", () => {
     vi.mocked(schedule.scheduledTick).mockRejectedValueOnce(new Error("db down"));
     expect(await (await call(`Bearer ${SECRET}`)).json()).toEqual({
       status: "idle",
-      autopilot: { status: "off", actions: [] },
+      autopilot: { status: "off", actions: [], nextInMs: null },
     });
   });
 });
@@ -156,5 +173,59 @@ describe("with the database down", () => {
     expect(feeds.pollOfficialFeeds).not.toHaveBeenCalled();
     expect(pipeline.driveRun).not.toHaveBeenCalled();
     vi.restoreAllMocks();
+  });
+});
+
+describe("calling itself back while there is work", () => {
+  it("goes on at once with a run in progress, and stops when there's nothing to do", async () => {
+    vi.mocked(store.activeRunId).mockResolvedValueOnce("run-1");
+    await call(`Bearer ${SECRET}`);
+    await flushAfter();
+    expect(chain.scheduleTick).toHaveBeenCalledWith("http://x", 0);
+    vi.mocked(chain.scheduleTick).mockClear();
+    await call(`Bearer ${SECRET}`); // idle, autopilot off
+    await flushAfter();
+    expect(chain.scheduleTick).not.toHaveBeenCalled();
+  });
+
+  it("calls back when the autopilot's next send is due (the 5-minute gap)", async () => {
+    vi.mocked(autopilotModule.autopilotStep).mockResolvedValueOnce({
+      status: "worked",
+      actions: ["sent (A)"],
+      nextInMs: 270_000,
+    });
+    await call(`Bearer ${SECRET}`);
+    await flushAfter();
+    expect(chain.scheduleTick).toHaveBeenCalledWith("http://x", 270_000);
+  });
+
+  it("a call back answers 202 at once, then waits, works and schedules the next hop", async () => {
+    vi.useFakeTimers();
+    vi.mocked(autopilotModule.autopilotStep).mockResolvedValueOnce({
+      status: "worked",
+      actions: ["sent (B)"],
+      nextInMs: 270_000,
+    });
+    const res = await GET(
+      new Request("http://x/api/research/tick?wait=5000&hop=3", {
+        headers: { authorization: `Bearer ${SECRET}` },
+      }),
+    );
+    expect(res.status).toBe(202);
+    expect(await res.json()).toEqual({ status: "continuing", wait: 5000 });
+    expect(autopilotModule.autopilotStep).not.toHaveBeenCalled(); // not yet: after the wait
+    const done = flushAfter();
+    await vi.advanceTimersByTimeAsync(5000);
+    await done;
+    vi.useRealTimers();
+    expect(chain.release).toHaveBeenCalled();
+    expect(autopilotModule.autopilotStep).toHaveBeenCalledTimes(1);
+    expect(chain.scheduleTick).toHaveBeenCalledWith("http://x", 270_000, 3);
+  });
+
+  it("refuses a call back without the secret", async () => {
+    const res = await GET(new Request("http://x/api/research/tick?wait=0&hop=1"));
+    expect(res.status).toBe(401);
+    expect(pending).toEqual([]);
   });
 });
