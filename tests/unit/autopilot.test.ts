@@ -208,7 +208,7 @@ describe("autopilot", () => {
   it("does nothing until the Telegram bot is set up", async () => {
     enabled = false;
     articles.set("c1", makeArticle("c1"));
-    expect(await tick()).toEqual({ status: "off", actions: [] });
+    expect(await tick()).toEqual({ status: "off", actions: [], nextInMs: null });
     expect(store.saveArticle).not.toHaveBeenCalled();
   });
 
@@ -225,7 +225,7 @@ describe("autopilot", () => {
   it("connects the bot before any chat is listed, so /start can answer", async () => {
     noChats = true;
     articles.set("c1", makeArticle("c1"));
-    expect(await tick()).toEqual({ status: "off", actions: [] });
+    expect(await tick()).toEqual({ status: "off", actions: [], nextInMs: null });
     const telegram = await import("@/features/articles/telegram");
     expect(telegram.ensureTelegramWebhook).toHaveBeenCalled();
     expect(store.saveArticle).not.toHaveBeenCalled();

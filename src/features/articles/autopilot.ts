@@ -67,6 +67,12 @@ const EDITOR_KINDS = new Set(["saved", "ready", "rejected", "restored", "reopene
 export type AutopilotReport = {
   status: "off" | "busy" | "idle" | "worked";
   actions: string[];
+  /**
+   * When there is more to do (ms from now): 0 for a step that ran out of time, else when the next
+   * send is due (the gap). Null when nothing is left, or only steps that failed this go (a later
+   * tick retries them). The tick calls itself back then (research/continue.ts).
+   */
+  nextInMs: number | null;
 };
 
 /**
@@ -352,9 +358,10 @@ export async function autopilotStep(deadline: number, now = Date.now): Promise<A
   const telegram = telegramConfig();
   // Connected before any chat is listed, so /start can tell a new chat its id.
   if (telegram) await ensureTelegramWebhook(now());
-  if ((telegram?.chatIds.length ?? 0) === 0) return { status: "off", actions: [] };
-  if (!(await lock())) return { status: "busy", actions: [] };
+  if ((telegram?.chatIds.length ?? 0) === 0) return { status: "off", actions: [], nextInMs: null };
+  if (!(await lock())) return { status: "busy", actions: [], nextInMs: null };
   const actions: string[] = [];
+  let nextInMs: number | null = null;
   try {
     const since = await autopilotSince();
     const userId = await autopilotUserId();
@@ -396,8 +403,22 @@ export async function autopilotStep(deadline: number, now = Date.now): Promise<A
         actions.push(`${step.kind} error (${step.article.headline})`);
       }
     }
+    // What is left, and when it can go: the tick calls itself back then, so a draft tapped Publish
+    // any time goes out with the 5-minute gap without a tick every 5 minutes all day (30 Dec 2026).
+    const last = await lastSend(userId);
+    for (const d of list) {
+      const article = await articleForDraft(d.runId, d.candidateId, userId);
+      if (!article || (d.old && !isChosen(article))) continue;
+      const step = nextStep(article, canSend, true, d.test);
+      if (!step || tried.has(`${article.id}:${step.kind}`)) continue;
+      const wait =
+        step.kind === "send" && last !== null
+          ? Math.max(0, last + SEND_GAP_MS - GAP_SLACK_MS - now())
+          : 0;
+      nextInMs = nextInMs === null ? wait : Math.min(nextInMs, wait);
+    }
   } finally {
     await unlock().catch((e: unknown) => console.error("autopilot unlock failed", e));
   }
-  return { status: actions.length > 0 ? "worked" : "idle", actions };
+  return { status: actions.length > 0 ? "worked" : "idle", actions, nextInMs };
 }

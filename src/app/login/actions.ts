@@ -11,12 +11,15 @@ import {
   takeAttempt,
 } from "@/lib/auth";
 import { db } from "@/lib/db";
+import { isDatabaseUnavailable } from "@/lib/db-errors";
 import { DUMMY_HASH, verifyPassword } from "@/lib/password";
 
 /** The form's result; `values` refill the fields React clears after a submission (never passwords). */
 export type AuthFormState = { error: string | null; values?: { email?: string; name?: string } };
 
 const UNAVAILABLE = "Sign-in is unavailable right now. Try again in a minute.";
+const DATABASE_DOWN =
+  "The newsroom's database is unavailable right now (its monthly limit may be used up). Try again later.";
 
 const loginSchema = z.object({
   email: z.string().trim().toLowerCase().email().max(200),
@@ -64,7 +67,7 @@ export async function login(_previous: AuthFormState, form: FormData): Promise<A
     await createSession(user.id);
   } catch (e) {
     console.error("sign-in failed", e);
-    return { error: UNAVAILABLE, values: typed };
+    return { error: isDatabaseUnavailable(e) ? DATABASE_DOWN : UNAVAILABLE, values: typed };
   }
   redirect(safeNextPath(next));
 }
