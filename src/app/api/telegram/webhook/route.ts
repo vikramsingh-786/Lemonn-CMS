@@ -1,7 +1,9 @@
 import { connection } from "next/server";
 import { autopilotUserId } from "@/features/articles/autopilot";
 import { handleTelegramUpdate, verifyTelegramSecret } from "@/features/articles/telegram";
+import { isDatabaseUnavailable } from "@/lib/db-errors";
 import { telegramConfig } from "@/lib/env";
+import { answerTelegramButton } from "@/lib/telegram";
 
 /**
  * Telegram's webhook (the autopilot's tick registers it: ensureTelegramWebhook): replies to the bot's
@@ -18,8 +20,16 @@ export async function POST(request: Request) {
     return new Response(null, { status: 401 });
   const update = await request.json().catch(() => null);
   if (update && typeof update === "object")
-    await handleTelegramUpdate(update, autopilotUserId).catch((e: unknown) =>
-      console.error("telegram update failed", e),
-    );
+    await handleTelegramUpdate(update, autopilotUserId).catch(async (e: unknown) => {
+      console.error("telegram update failed", e);
+      // The database down: the tapper is told, instead of a button that seems to do nothing.
+      const tap = (update as { callback_query?: { id?: unknown } }).callback_query;
+      if (isDatabaseUnavailable(e) && typeof tap?.id === "string")
+        await answerTelegramButton(
+          config,
+          tap.id,
+          "The newsroom's database is unavailable right now: tap again later.",
+        ).catch(() => {});
+    });
   return new Response(null, { status: 200 });
 }

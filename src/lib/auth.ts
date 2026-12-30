@@ -4,6 +4,7 @@ import { cookies, headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { cache } from "react";
 import { db } from "@/lib/db";
+import { isDatabaseUnavailable } from "@/lib/db-errors";
 import { ROLE_LABEL, can, toRole, type Permission, type SessionUser } from "@/lib/roles";
 import { SESSION_COOKIE } from "@/lib/session-cookie";
 
@@ -38,7 +39,14 @@ export const getCurrentUser = cache(async (): Promise<SessionUser | null> => {
   const token = (await cookies()).get(SESSION_COOKIE)?.value;
   if (!token || token.length > 100) return null;
   const id = tokenId(token);
-  const session = await db().session.findUnique({ where: { id }, include: { user: true } });
+  let session;
+  try {
+    session = await db().session.findUnique({ where: { id }, include: { user: true } });
+  } catch (e) {
+    // The database is down (e.g. Neon's monthly quota used up): a page that says so, not a crash.
+    if (isDatabaseUnavailable(e)) redirect("/unavailable");
+    throw e;
+  }
   if (!session) return null;
   const now = Date.now();
   const hardEnd = session.createdAt.getTime() + ABSOLUTE_MS;

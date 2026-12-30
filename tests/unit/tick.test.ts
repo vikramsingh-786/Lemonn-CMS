@@ -9,6 +9,10 @@ vi.mock("@/features/research/run-store", () => ({
   activeRunId: vi.fn(async () => null),
   FINISHED_STAGES: ["completed", "failed", "cancelled"],
 }));
+let dbDown: string | null = null;
+vi.mock("@/lib/db-errors", () => ({
+  databaseReachable: vi.fn(async () => (dbDown ? { ok: false, reason: dbDown } : { ok: true })),
+}));
 vi.mock("@/features/articles/websub", () => ({ pingWebSub: vi.fn(async () => false) }));
 vi.mock("@/features/articles/autopilot", () => ({
   autopilotStep: vi.fn(async () => ({ status: "off", actions: [] })),
@@ -35,6 +39,7 @@ const call = (auth?: string) =>
   GET(new Request("http://x/api/research/tick", auth ? { headers: { authorization: auth } } : {}));
 
 beforeEach(() => {
+  dbDown = null;
   vi.clearAllMocks();
   vi.stubEnv("CRON_SECRET", SECRET);
   vi.stubEnv("RESEARCH_DRIVER", "worker");
@@ -134,5 +139,22 @@ describe("GET /api/research/tick", () => {
       status: "idle",
       autopilot: { status: "off", actions: [] },
     });
+  });
+});
+
+describe("with the database down", () => {
+  it("answers 200 'database unavailable' (so cron-job.org keeps the job) and does nothing", async () => {
+    dbDown = "Your account or project has exceeded the quota.";
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const res = await call(`Bearer ${SECRET}`);
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({
+      status: "database unavailable",
+      reason: "Your account or project has exceeded the quota.",
+    });
+    expect(background.recordTick).not.toHaveBeenCalled();
+    expect(feeds.pollOfficialFeeds).not.toHaveBeenCalled();
+    expect(pipeline.driveRun).not.toHaveBeenCalled();
+    vi.restoreAllMocks();
   });
 });

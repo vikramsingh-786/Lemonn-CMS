@@ -8,6 +8,7 @@ import { cleanupOldRuns } from "@/features/research/retention";
 import { activeRunId, FINISHED_STAGES } from "@/features/research/run-store";
 import { scheduledTick, type ScheduledAction } from "@/features/research/schedule";
 import { cronAuthorized } from "@/lib/cron-auth";
+import { databaseReachable } from "@/lib/db-errors";
 import { serverEnv, workerEnv } from "@/lib/env";
 
 /** Vercel's default and the Pro plan's standard limit. */
@@ -34,6 +35,16 @@ export async function GET(request: Request) {
   const { RESEARCH_DRIVER, CRON_SECRET } = worker;
   if (!cronAuthorized(request, CRON_SECRET))
     return Response.json({ status: "unauthorized" }, { status: 401, headers: NO_STORE });
+  // The database down (Neon's monthly quota used up, say): nothing to do, and a 200 so cron-job.org
+  // doesn't disable the job; the ticks pick up again by themselves once it is back.
+  const database = await databaseReachable();
+  if (!database.ok) {
+    console.warn("tick skipped: database unavailable:", database.reason);
+    return Response.json(
+      { status: "database unavailable", reason: database.reason },
+      { headers: NO_STORE },
+    );
+  }
   // Shown on the Runs page, so admins see the trigger is alive; never blocks the tick.
   await recordTick().catch((e: unknown) => console.error("recording the tick failed", e));
   // Official feeds for verification, each at most every 15 minutes; never blocks the run.
